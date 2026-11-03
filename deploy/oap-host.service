@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
+# STAGED FOR DEV/OPS. Install as /etc/systemd/system/oap-host.service, root:root, 0644.
+# LabLynx OAP Host: its own service and account, separate from LabLynx OAP. It listens on nothing. It
+# starts when the platform is down too: it does not depend on oap-api, because finishing or undoing an
+# update is exactly what it is for then.
+[Unit]
+Description=LabLynx OAP Host
+After=network.target
+
+[Service]
+Type=exec
+User=oap-host
+Group=oap-host
+Environment=PYTHONPATH=/opt/lablynx/oap-host-current/server
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/lablynx/oap-host-env/bin/python -m oap_host serve
+Restart=always
+RestartSec=5
+UMask=0022
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+# /opt/lablynx is here for the two links the Host replaces. The folder is sticky, so the account can change
+# only what it made (INSTALL-oap-host.md, step 1).
+ReadWritePaths=/var/lib/oap-host /var/lib/oap-apps /etc/oap-apps /etc/oap-host/routes /opt/lablynx
+
+[Install]
+WantedBy=multi-user.target

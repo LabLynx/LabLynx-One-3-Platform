@@ -1,0 +1,16 @@
+{
+ "run_utc": "2026-11-02 03:42",
+ "source": "the nightly dump lablynx-nightly.dump",
+ "tables": 66,
+ "rows": 343792,
+ "tables_differing": [],
+ "tables_moving_during_dump": [],
+ "chain": {
+  "ok": true,
+  "checked": 127102,
+  "first_bad_id": null
+ },
+ "blobs_checked": 10,
+ "blobs_bad": [],
+ "restore_warnings": ""
+}

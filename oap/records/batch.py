@@ -1,0 +1,243 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
+# oap-vocabulary: begin compatibility-api - describes the Compatibility API's /batch, whose lists are eLabFTW's names (Charter Article 8)
+"""Many records at once: batch actions (POST /batch), a team's counts and the demo purge.
+
+Batch actions (team admin of the current team): the records chosen are the experiments and resources of
+the caller's current team, not deleted, that match ANY of the lists sent (the lists combine with OR):
+experiments_categories[] and experiments_status[] select experiments by category or status;
+items_types[] and items_status[] select resources by category (the 2.x name for a resource's
+category) or status; tags[] selects records of either kind carrying one of those tag ids; users[]
+selects records of either kind those people own. The action is applied to each, each change is
+audited on its own, and the whole batch is one transaction: one refusal undoes all of it. A locked
+record among those chosen refuses every action but the four lock actions, before anything changes:
+a team admin unlocks first, as on one record. The answer is 201 with the number of records changed in the id position of Location (reproduced).
+"""
+# oap-vocabulary: end
+from .. import errors, timefmt
+from ..audit import writer as audit
+from . import kinds as K
+from . import service as S
+from . import subs
+
+BATCH_ACTIONS = frozenset(("forcelock", "forceunlock", "lock", "unlock", "archive", "unarchive", "updatecategory",
+                           "updatestatus", "updatecanread", "updatecanwrite", "addtag", "delete"))
+LOCK_ACTIONS = frozenset(("forcelock", "forceunlock", "lock", "unlock"))
+_FIELD_OF = {"updatecategory": "category", "updatestatus": "status", "updatecanread": "canread",
+             "updatecanwrite": "canwrite"}
+
+
+def _ids(body, name):
+    v = body.get(name, body.get(name + "[]"))
+    if v in (None, ""):
+        return []
+    if not isinstance(v, list):
+        v = [v]
+    try:
+        return sorted({int(x) for x in v})
+    except (TypeError, ValueError):
+        raise errors.bad("Incorrect value for %s: a list of ids" % name)
+
+
+def _select(tx, team_id, body):
+    """[(kind_id, public id, locked)] of the records the lists choose, in a stable order."""
+    # oap-vocabulary: begin compatibility-api - the Compatibility API's /batch lists, in eLabFTW's names (Charter Article 8)
+    exp_cat, exp_st = _ids(body, "experiments_categories"), _ids(body, "experiments_status")
+    it_cat, it_st = _ids(body, "items_types"), _ids(body, "items_status")
+    tags, users = _ids(body, "tags"), _ids(body, "users")
+    if not any((exp_cat, exp_st, it_cat, it_st, tags, users)):
+        raise errors.bad("Choose the records: experiments_categories, experiments_status, items_types, "
+                         "items_status, tags or users")
+    # oap-vocabulary: end
+    rows = tx.all("""
+        SELECT r.kind_id, r.id, r.locked FROM oap.records r
+         WHERE r.team_id = :t AND r.state IN (1, 2) AND r.kind_id IN (1, 2)
+           AND ((r.kind_id = 1 AND r.category_id = ANY(CAST(:ec AS int[])))
+             OR (r.kind_id = 1 AND r.status_id = ANY(CAST(:es AS int[])))
+             OR (r.kind_id = 2 AND r.category_id = ANY(CAST(:ic AS int[])))
+             OR (r.kind_id = 2 AND r.status_id = ANY(CAST(:ist AS int[])))
+             OR r.owner_id = ANY(CAST(:us AS int[]))
+             OR EXISTS (SELECT 1 FROM oap.record_tags rt WHERE rt.rid = r.rid AND rt.tag_id = ANY(CAST(:tg AS int[]))))
+         ORDER BY r.kind_id, r.id FOR UPDATE""", t=team_id, ec=exp_cat, es=exp_st, ic=it_cat, ist=it_st, us=users,
+                  tg=tags)
+    return [(r["kind_id"], r["id"], r["locked"]) for r in rows]
+
+
+def _set_lock(tx, p, actor, kind, row, locked):
+    if bool(row["locked"]) == locked:
+        return False
+    if locked:
+        tx.run("UPDATE oap.records SET locked = true, locked_by = :u, locked_at = now() WHERE rid = :rid",
+               u=p.user_id, rid=row["rid"])
+    else:
+        tx.run("UPDATE oap.records SET locked = false, locked_by = NULL, locked_at = NULL WHERE rid = :rid",
+               rid=row["rid"])
+    audit.write(tx, actor, "record.lock", kind_id=kind.id, record_id=row["id"], rid=row["rid"],
+                team_id=row["team_id"], target="locked", old="1" if row["locked"] else "0",
+                new="1" if locked else "0", detail={"batch": True})
+    return True
+
+
+def _set_state(tx, actor, kind, row, state, category="record.update"):
+    if row["state"] == state:
+        return False
+    tx.run("UPDATE oap.records SET state = :s WHERE rid = :rid", s=state, rid=row["rid"])
+    audit.write(tx, actor, category, kind_id=kind.id, record_id=row["id"], rid=row["rid"], team_id=row["team_id"],
+                target="state", old=row["state"], new=state, detail={"batch": True})
+    return True
+
+
+def run(tx, p, actor, body):
+    if not p.can_write:
+        raise errors.forbidden("This API key is read-only.")
+    body = body or {}
+    if p.team_id not in p.admin_teams:
+        raise errors.forbidden("Sorry, you are not allowed to perform that action.")
+    action = body.get("action")
+    if action not in BATCH_ACTIONS:
+        raise errors.bad("Incorrect value for action: %s" % ", ".join(sorted(BATCH_ACTIONS)))
+    target = body.get("target")
+    if action in _FIELD_OF or action == "addtag":
+        if target in (None, ""):
+            raise errors.bad("This action needs a target")
+    chosen = _select(tx, p.team_id, body)
+    if action not in LOCK_ACTIONS:
+        held = sum(1 for _kind, _id, locked in chosen if locked)
+        if held:
+            raise errors.locked(description="Locked records among those chosen: %d. Unlock them first." % held)
+    changed = 0
+    for kind_id, rec_id, _locked in chosen:
+        kind = K.BY_ID[kind_id]
+        row = S.fetch(tx, p, kind, rec_id, full=True)
+        did = False
+        if action in ("forcelock", "lock"):
+            did = _set_lock(tx, p, actor, kind, row, True)
+        elif action in ("forceunlock", "unlock"):
+            did = _set_lock(tx, p, actor, kind, row, False)
+        elif action == "archive":
+            did = _set_state(tx, actor, kind, row, 2)
+        elif action == "unarchive":
+            did = _set_state(tx, actor, kind, row, 1)
+        elif action == "delete":
+            did = _set_state(tx, actor, kind, row, 3, "record.delete")
+        elif action == "addtag":
+            before = tx.val("SELECT count(*) FROM oap.record_tags WHERE rid = :rid", rid=row["rid"])
+            subs.attach_tag(tx, p, actor, kind, row, str(target))
+            did = tx.val("SELECT count(*) FROM oap.record_tags WHERE rid = :rid", rid=row["rid"]) != before
+        else:
+            fields = S.validate_fields(tx, p, kind, row, {_FIELD_OF[action]: target})
+            did = bool(S.apply_fields(tx, p, actor, kind, row, fields))
+        if did:
+            changed += 1
+            S.touch(tx, p, row["rid"])
+    return changed
+
+
+# ----------------------------------------------------------------------------- a team's counts
+def team_stats(tx, p, team_id):
+    if not (p.is_sysadmin or p.site_scope or team_id in p.admin_teams):
+        raise errors.forbidden("Only an admin of that team can read its counts.")
+    if not tx.val("SELECT 1 FROM oap.teams WHERE id = :t", t=team_id):
+        raise errors.not_found()
+    counts = {r["kind_id"]: r["n"] for r in tx.all(
+        "SELECT kind_id, count(*) AS n FROM oap.records WHERE team_id = :t AND state <> 3 GROUP BY kind_id",
+        t=team_id)}
+    mem = tx.one("SELECT count(*) FILTER (WHERE NOT is_archived) AS members, "
+                 "count(*) FILTER (WHERE is_admin AND NOT is_archived) AS admins FROM oap.memberships "
+                 "WHERE team_id = :t", t=team_id)
+    size = tx.val("SELECT coalesce(sum(u.size), 0) FROM oap.uploads u JOIN oap.records r ON r.rid = u.rid "
+                  "WHERE r.team_id = :t AND u.state <> 3", t=team_id)
+    by_cat, by_st = {}, {}
+    for r in tx.all("""SELECT r.kind_id, c.title AS cat, s.title AS st, count(*) AS n FROM oap.records r
+                        LEFT JOIN oap.categories c ON c.lookup_group = r.lookup_group AND c.id = r.category_id
+                        LEFT JOIN oap.statuses s ON s.lookup_group = r.lookup_group AND s.id = r.status_id
+                       WHERE r.team_id = :t AND r.state <> 3 AND r.kind_id IN (1, 2)
+                       GROUP BY r.kind_id, c.title, s.title""", t=team_id):
+        k = K.own_name(K.BY_ID[r["kind_id"]])
+        by_cat.setdefault(k, {})
+        by_st.setdefault(k, {})
+        ck, sk = r["cat"] or "(none)", r["st"] or "(none)"
+        by_cat[k][ck] = by_cat[k].get(ck, 0) + r["n"]
+        by_st[k][sk] = by_st[k].get(sk, 0) + r["n"]
+    # The platform's own kind names (Charter 7.1, 7.2); the old keys are added by api/old_names.py for 90 days.
+    return {"team": team_id, **{K.own_name(k): counts.get(k.id, 0) for k in K.KINDS.values()},
+            "members": mem["members"], "admins": mem["admins"], "uploads_bytes": int(size),
+            "by_category": by_cat, "by_status": by_st}
+
+
+# ------------------------------------------------------------------- purging a team's records
+PURGE_KINDS = frozenset(K.BY_OWN_NAME)       # the platform's own kind names (Charter 7.1, 7.2)
+
+
+def _record_purge(tx, actor, team_id, kind_name):
+    """One purge.record row per record of this kind, while it still exists. The counts are of every row that
+    goes with it, a part already marked deleted included. Returns the records' rids."""
+    kind = K.own(kind_name)
+    rows = tx.all("""
+        SELECT r.rid, r.id, r.title, r.owner_id,
+               (SELECT count(*) FROM oap.comments x WHERE x.rid = r.rid) AS comments,
+               (SELECT count(*) FROM oap.steps x WHERE x.rid = r.rid) AS steps,
+               (SELECT count(*) FROM oap.uploads x WHERE x.rid = r.rid) AS uploads,
+               (SELECT count(*) FROM oap.record_links x WHERE x.from_rid = r.rid) AS links
+          FROM oap.records r WHERE r.team_id = :t AND r.kind_id = :k ORDER BY r.id""", t=team_id, k=kind.id)
+    for r in rows:
+        audit.write(tx, actor, "purge.record", kind_id=kind.id, record_id=r["id"], rid=r["rid"], team_id=team_id,
+                    target="record", detail={"kind": kind_name, "id": r["id"], "title": r["title"], "owner": r["owner_id"],
+                                             "comments": r["comments"], "steps": r["steps"], "uploads": r["uploads"],
+                                             "links": r["links"]})
+    return [r["rid"] for r in rows]
+
+
+def _record_purged_events(tx, actor, team_id, rids):
+    """One purge.event row per scheduled event that goes with its record. A scheduled event that only points at
+    a removed record through a link stays, unlinked, so it is not one of these."""
+    # oap-vocabulary: begin elab-facing - the 2.x column resource_rid, which mirrors the Compatibility API
+    for e in tx.all("""
+            SELECT e.id, e.start_at, e.end_at, e.title, e.user_id, r.rid, r.id AS record_id, r.title AS record_title,
+                   r.kind_id
+              FROM oap.events e JOIN oap.records r ON r.rid = e.resource_rid
+             WHERE e.resource_rid = ANY(CAST(:r AS bigint[])) ORDER BY e.id""", r=rids):
+    # oap-vocabulary: end
+        audit.write(tx, actor, "purge.event", kind_id=e["kind_id"], record_id=e["record_id"], rid=e["rid"], team_id=team_id,
+                    target="event", detail={"id": e["id"], "record_id": e["record_id"], "record_title": e["record_title"],
+                                            "start": timefmt.out(e["start_at"]), "end": timefmt.out(e["end_at"]),
+                                            "title": e["title"], "user_id": e["user_id"]})
+
+
+def purge(tx, p, actor, team_id, body, allowed):
+    """Permanently removes a team's records of the kinds named (demo reset). Sysadmin only, only
+    while site setting allow_purge is 1, the team's name typed as confirm; refuses when any chosen
+    record is signed or timestamped. Every purge is audited (the audit log keeps the records'
+    history; its rows are never removed): before anything goes, one purge.record row per record and
+    one purge.event row per scheduled event removed with a record, then the summary row of counts."""
+    if not p.is_sysadmin:
+        raise errors.forbidden("Only a sysadmin can do that.")
+    if not p.can_write:
+        raise errors.forbidden("This API key is read-only.")
+    if not allowed:
+        raise errors.forbidden("Purging is switched off on this site (allow_purge).")
+    body = body or {}
+    name = tx.val("SELECT name FROM oap.teams WHERE id = :t FOR UPDATE", t=team_id)
+    if name is None:
+        raise errors.not_found()
+    if str(body.get("confirm") or "") != name:
+        raise errors.bad("Type the team's name in confirm to purge it.")
+    kinds = body.get("kinds") or []
+    if not isinstance(kinds, list) or not kinds or any(k not in PURGE_KINDS for k in kinds):
+        raise errors.bad("Incorrect value for kinds: a list of %s" % ", ".join(sorted(PURGE_KINDS)))
+    kind_ids = sorted(K.own(k).id for k in kinds)
+    held = tx.val("SELECT count(*) FROM oap.records WHERE team_id = :t AND kind_id = ANY(CAST(:k AS smallint[])) "
+                  "AND (signature_count > 0 OR timestamped)", t=team_id, k=kind_ids)
+    if held:
+        raise errors.bad("%d of these records are signed or timestamped: they are never purged." % held)
+    chosen = {k: _record_purge(tx, actor, team_id, k) for k in sorted(kinds)}
+    _record_purged_events(tx, actor, team_id, [rid for rids in chosen.values() for rid in rids])
+    removed = {}
+    for k, rids in chosen.items():
+        if rids:
+            # A record's parts, links, scheduled events and uploads go by ON DELETE CASCADE (or SET NULL);
+            # signatures and timestamps restrict, and were refused above.
+            tx.run("DELETE FROM oap.records WHERE rid = ANY(CAST(:r AS bigint[]))", r=rids)
+        removed[k] = len(rids)
+    audit.write(tx, actor, "purge", team_id=team_id, target="team", detail={"removed": removed, "team_name": name})
+    return {"removed": removed}

@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-"""Write or check occ/docs/dependencies.json: every package the OCC needs, with its version and
+"""Write or check oap/docs/dependencies.json: every package LabLynx OAP needs, with its version and
 license, split into runtime (installed on the server) and test-only.
 
-    ~/.local/venvs/occ/bin/python tests/deps_record.py          # check (exit 1 on any difference)
-    ~/.local/venvs/occ/bin/python tests/deps_record.py --write  # record what the venv holds
+    ~/.local/venvs/oap/bin/python tests/deps_record.py          # check (exit 1 on any difference)
+    ~/.local/venvs/oap/bin/python tests/deps_record.py --write  # record what the venv holds
 
 Runtime packages must be under a permissive license (the same allow-list as
-the workspace's license check, plus PSF-2.0 and MIT-0). Run with the OCC's virtual environment.
+the workspace's license check, plus PSF-2.0 and MIT-0). Run with LabLynx OAP's virtual environment.
 """
 import importlib.metadata as md
 import json
@@ -17,8 +17,9 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(os.path.dirname(HERE), "docs", "dependencies.json")
-RUNTIME_ROOTS = ["fastapi", "uvicorn", "pydantic", "pg8000", "nh3", "python-multipart", "cryptography", "pymysql"]
-TEST_ROOTS = ["pytest", "httpx"]
+RUNTIME_ROOTS = ["fastapi", "uvicorn", "pydantic", "pg8000", "nh3", "python-multipart", "cryptography", "pymysql",
+                 "bcrypt"]
+TEST_ROOTS = ["pytest", "httpx", "pikepdf"]
 PERMISSIVE = {"MIT", "MIT-0", "BSD-2-Clause", "BSD-3-Clause", "0BSD", "Apache-2.0", "ISC", "Zlib", "Unlicense",
               "CC0-1.0", "BlueOak-1.0.0", "Python-2.0", "PSF-2.0"}
 # Packages whose metadata does not carry an SPDX expression: the license read from the project.
@@ -70,16 +71,16 @@ def build():
     rt = closure(RUNTIME_ROOTS)
     te = {k: v for k, v in closure(TEST_ROOTS).items() if k not in rt}
     row = lambda d: {"name": norm(d.metadata["Name"]), "version": d.version, "license": license_of(d)}
-    return {"_what": "Every package the OCC needs. Runtime ones are installed on the server and must be under a "
+    return {"_what": "Every package LabLynx OAP needs. Runtime ones are installed on the server and must be under a "
                      "permissive license; test-only ones never are. Checked by tests/unit/test_layout.py. "
-                     "bundled_assets (files shipped inside the OCC, each with its license) and "
+                     "bundled_assets (files shipped inside LabLynx OAP, each with its license) and "
                      "tools_run_not_shipped (programs the checks run when installed) are kept by hand.",
             "runtime": sorted((row(d) for d in rt.values()), key=lambda r: r["name"]),
             "test_only": sorted((row(d) for d in te.values()), key=lambda r: r["name"])}
 
 
 # Kept by hand, carried over by --write and not compared with the environment: files shipped inside the
-# OCC that are not packages (fonts), and programs the checks run when installed but never ship.
+# LabLynx OAP that are not packages (fonts), and programs the checks run when installed but never ship.
 HAND_KEPT = ("bundled_assets", "tools_run_not_shipped")
 
 

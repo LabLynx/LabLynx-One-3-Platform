@@ -14,16 +14,16 @@ when the fix is published, unless you ask us not to.
 
 ## Supported versions
 
-The OCC has not had a release yet. Fixes go to the `main` branch. Once releases begin, this file
+The LabLynx Open Application Platform (LabLynx OAP) has not had a release yet. Fixes go to the `main` branch. Once releases begin, this file
 will say which versions receive security fixes.
 
-## What the OCC does to stay safe
+## What LabLynx OAP does to stay safe
 
 - API keys are stored as HMAC-SHA256 hashes with a server-side pepper, never as the key itself.
 - Site secrets are sealed with AES-256-GCM.
 - The database is reached over its local socket with peer authentication; no database password
   exists to leak.
-- The audit log is hash-chained, and `occ audit-verify` recomputes the chain.
+- The audit log is hash-chained, and `oap audit-verify` recomputes the chain.
 - Every SQL statement is parameterized.
 - Requests are rate-limited per key or session.
 - Logs never carry a request body, a query string, a header, a key or a cookie.

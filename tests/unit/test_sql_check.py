@@ -13,10 +13,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
 import sqlcheck  # noqa: E402
-from occ import db  # noqa: E402
+from oap import db  # noqa: E402
 
 
-def test_the_occ_package_builds_no_sql_from_text():
+def test_the_oap_package_builds_no_sql_from_text():
     findings = sqlcheck.check()
     assert findings == [], "\n".join(findings)
     assert len(sqlcheck.EXCEPTIONS) <= 3            # the list stays short; growing it is a decision
@@ -25,15 +25,15 @@ def test_the_occ_package_builds_no_sql_from_text():
 BAD = {
     "a request value in an f-string": '''
 def f(tx, q):
-    tx.all(f"SELECT * FROM occ.records WHERE title = '{q}'")
+    tx.all(f"SELECT * FROM oap.records WHERE title = '{q}'")
 ''',
     "a parameter through %": '''
 def f(tx, col):
-    tx.run("UPDATE occ.records SET %s = 1" % col)
+    tx.run("UPDATE oap.records SET %s = 1" % col)
 ''',
     "a closed list that is not a constant": '''
 def f(tx, col, allowed):
-    tx.run("UPDATE occ.records SET %s = 1" % ident(col, allowed))
+    tx.run("UPDATE oap.records SET %s = 1" % ident(col, allowed))
 ''',
     "a local that is once safe, once not": '''
 def f(tx, q):
@@ -86,7 +86,7 @@ def run_it(tx, where_sql):
     tx.all("SELECT 1 WHERE " + where_sql)
 
 def f(tx, col, q, order):
-    tx.run("UPDATE occ.records SET %s = :v" % ident(col, COLS), v=q)
+    tx.run("UPDATE oap.records SET %s = :v" % ident(col, COLS), v=q)
     where = ["r.state = 1"]
     for i, tag in enumerate(q["tags"]):
         where.append("tg.tag = :t%d" % i)
@@ -111,9 +111,9 @@ def test_the_allowed_forms_pass():
 
 def test_ident_refuses_names_outside_the_closed_list():
     assert db.ident("title", frozenset(("title",))) == "title"
-    assert db.ident("occ_scratch_ab12", re.compile(r"occ_scratch_\w+")) == "occ_scratch_ab12"
+    assert db.ident("oap_scratch_ab12", re.compile(r"oap_scratch_\w+")) == "oap_scratch_ab12"
     for bad in ("title; --", "Title", 'a"b', 5, None):
         with pytest.raises(ValueError):
             db.ident(bad, frozenset(("title",)))
     with pytest.raises(ValueError):
-        db.ident("occ_scratch_x; --", re.compile(r"occ_scratch_\w+"))
+        db.ident("oap_scratch_x; --", re.compile(r"oap_scratch_\w+"))

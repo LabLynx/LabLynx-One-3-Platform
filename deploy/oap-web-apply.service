@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
+# STAGED FOR DEV/OPS. Install as /etc/systemd/system/oap-web-apply.service, root:root, 0644.
+# The Host's one way to change the web server, and it is checked and reversible. The Host writes route
+# files; this step runs as root, treats them as untrusted, writes only its own folder, tests the whole
+# web server's settings, and puts the old files back if the test fails.
+[Unit]
+Description=Apply LabLynx OAP Host's web routes
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/lib/oap/oap-web-apply.py
+# It writes only its own folder. nginx -t needs the rest of ReadWritePaths: it opens the log files and
+# the pid file, even in test mode, and checks its work folders. ProtectHome is read-only, not true, because nginx -t reads the site certificate
+# under /root, and with /root hidden the test would fail and no route could ever be applied.
+ProtectSystem=strict
+ReadWritePaths=/etc/nginx/oap-apps.d /var/log/nginx /var/lib/nginx -/run/nginx.pid
+ProtectHome=read-only
+PrivateTmp=true
+NoNewPrivileges=true

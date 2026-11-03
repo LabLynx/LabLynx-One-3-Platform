@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# The OCC server's exact runtime packages (all permissive; docs/dependencies.json lists licenses).
+# The LabLynx OAP server's exact runtime packages (all permissive; docs/dependencies.json lists licenses).
 annotated-doc==0.0.5
 annotated-types==0.8.0
 anyio==4.15.1
 asn1crypto==1.5.1
+bcrypt==4.3.0
 cffi==2.1.1
 click==8.5.0
 cryptography==46.0.3

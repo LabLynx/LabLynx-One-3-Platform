@@ -1,21 +1,16 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields are eLabFTW's names; a line naming one of the platform's own routes is not covered
 """PDF/A-2b and its parts: embedded and subset fonts whose license allows
 it, widths that match the font program, a ToUnicode map, an sRGB output intent, XMP metadata that
-agrees with the document information, and a file identifier. When OCC_VERAPDF names an installed
-veraPDF (the PDF Association's validator, GPL/MPL: run here, never shipped), the file must pass its
-PDF/A-2B profile as well."""
+agrees with the document information, and a file identifier. test_pdfa_rules.py reads the file a second
+way, against the rules of the published PDF/A-2B profile."""
 import os
 import re
 import struct
-import subprocess
 import zlib
 
-import pytest
-
-from occ.exports import icc, pdf, ttf
-
-VERAPDF = os.environ.get("OCC_VERAPDF")
+from oap.exports import icc, pdf, ttf
 
 
 def _doc():
@@ -75,21 +70,3 @@ def test_plain_pdf_is_unchanged_in_kind():
     d.paragraph("hello")
     data = d.bytes()
     assert data.startswith(b"%PDF-1.4") and b"/Helvetica" in data and b"/OutputIntents" not in data
-
-
-@pytest.mark.skipif(not VERAPDF, reason="OCC_VERAPDF does not name an installed veraPDF")
-def test_verapdf_passes_the_pdfa_2b_profile(tmp_path):
-    from occ.exports import render
-    _d, data = _doc()
-    rec = {"title": "Batch 7 — Ölprobe", "type": "experiments", "date": "2026-10-28", "fullname": "Alice Test",
-           "tags": "a|b", "body": "<p>Body with <b>bold</b> and ✓</p>", "steps": [{"body": "step", "finished": 1}],
-           "comments": [{"fullname": "Bob", "created_at": "2026-10-28 10:00:00", "comment": "Looks good"}],
-           "uploads": [{"real_name": "x.csv", "filesize": 3, "hash": "ab" * 32}],
-           "changelog": [{"created_at": "2026-10-28", "fullname": "Alice", "target": "title", "content": "x"}],
-           "metadata": '{"extra_fields": {"Yield": {"value": "42", "unit": "%"}}}'}
-    for name, blob in (("a.pdf", data), ("record.pdf", render.to_pdf([rec, rec], "Two records", True))):
-        f = tmp_path / name
-        f.write_bytes(blob)
-        r = subprocess.run([VERAPDF, "--format", "text", "--flavour", "2b", str(f)], capture_output=True, text=True,
-                           timeout=300)
-        assert r.stdout.startswith("PASS"), r.stdout + r.stderr

@@ -1,15 +1,15 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <!-- Copyright (c) 2026 LabLynx, Inc. -->
 
-# Contributing to the OCC
+# Contributing to the LabLynx Open Application Platform (LabLynx OAP)
 
-Thank you for your interest. The OCC is in early development, and this repository is published
+Thank you for your interest. LabLynx OAP is in early development, and this repository is published
 from LabLynx's own development. Read this before you open an issue or a pull request.
 
 ## Issues
 
 Bug reports and questions are welcome as GitHub issues. A good report says what you ran, what
-you expected and what happened instead, with the OCC version (or commit) and your Python and
+you expected and what happened instead, with the LabLynx OAP version (or commit) and your Python and
 PostgreSQL versions. Never put a password, an API key or personal data in an issue.
 
 Security problems are not issues: see [SECURITY.md](SECURITY.md).
@@ -40,6 +40,6 @@ A pull request is ready when:
 
 ## Clean room
 
-The OCC contains no eLabFTW code. It is written from its own specification and the API contract.
+LabLynx OAP contains no eLabFTW code. It is written from its own specification and the API contract.
 Do not contribute code copied or adapted from eLabFTW, or from any source whose license does not
 allow it.

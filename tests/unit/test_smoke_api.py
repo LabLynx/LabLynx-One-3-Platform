@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields are eLabFTW's names; a line naming one of the platform's own routes is not covered
 """The record API end to end through HTTP, against a scratch database."""
 import json
 
@@ -38,18 +39,18 @@ def test_patch_is_atomic(client, world, pool):
     eid = _new(client, world, title="Atomic")
     before = client.get("/api/v2/experiments/%d" % eid, headers=world.h("alice")).json()
     with pool.tx() as tx:
-        n0 = tx.val("SELECT count(*) FROM occ.audit_events")
-        top = tx.val("SELECT coalesce(max(id), 0) FROM occ.audit_events")
+        n0 = tx.val("SELECT count(*) FROM oap.audit_events")
+        top = tx.val("SELECT coalesce(max(id), 0) FROM oap.audit_events")
     r = client.patch("/api/v2/experiments/%d" % eid, json={"title": "Changed", "rating": 9}, headers=world.h("alice"))
     assert r.status_code == 400 and "rating" in r.json()["message"]
     after = client.get("/api/v2/experiments/%d" % eid, headers=world.h("alice")).json()
     assert after["title"] == before["title"] == "Atomic"
     with pool.tx() as tx:
-        assert tx.val("SELECT count(*) FROM occ.audit_events") == n0
+        assert tx.val("SELECT count(*) FROM oap.audit_events") == n0
     r = client.patch("/api/v2/experiments/%d" % eid, json={"title": "Two", "rating": 4}, headers=world.h("alice"))
     assert r.status_code == 200 and r.json()["title"] == "Two" and r.json()["rating"] == 4
     with pool.tx() as tx:
-        rows = tx.all("SELECT target, old_value, new_value FROM occ.audit_events WHERE id > :top ORDER BY id", top=top)
+        rows = tx.all("SELECT target, old_value, new_value FROM oap.audit_events WHERE id > :top ORDER BY id", top=top)
     assert {(r["target"], r["old_value"], r["new_value"]) for r in rows} == {("title", "Atomic", "Two"),
                                                                              ("rating", "0", "4")}
 
@@ -120,18 +121,18 @@ def test_lookups_and_search(client, world):
 
 def test_read_only_mode(client, world, pool):
     with pool.tx() as tx:
-        tx.run("UPDATE occ.site_config SET value = '1' WHERE name = 'read_only'")
+        tx.run("UPDATE oap.site_config SET value = '1' WHERE name = 'read_only'")
     try:
         r = client.post("/api/v2/experiments", json={"title": "no"}, headers=world.h("alice"))
         assert r.status_code == 403 and r.json()["message"] == "This is a read-only preview of LabLynx.One 3.x."
-        assert client.get("/api/v2/occ/write-policy", headers=world.h("alice")).json()["caller_can_write"] == 0
+        assert client.get("/api/v2/oap/write-policy", headers=world.h("alice")).json()["caller_can_write"] == 0
     finally:
         with pool.tx() as tx:
-            tx.run("UPDATE occ.site_config SET value = '0' WHERE name = 'read_only'")
+            tx.run("UPDATE oap.site_config SET value = '0' WHERE name = 'read_only'")
 
 
 def test_an_internal_error_is_a_500_envelope_without_detail(client, world, monkeypatch):
-    from occ.people import service as P
+    from oap.people import service as P
 
     def boom(*a, **k):
         raise RuntimeError("internal detail that must not leak")

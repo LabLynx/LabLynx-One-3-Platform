@@ -5,9 +5,9 @@ with Retry-After; the sustained rate is 20 a second; keys are counted apart; hea
 not limited."""
 from fastapi.testclient import TestClient
 
-from occ import settings as settings_mod
-from occ.main import create_app
-from occ.ratelimit import Limiter
+from oap import settings as settings_mod
+from oap.main import create_app
+from oap.ratelimit import Limiter
 
 
 class Clock:
@@ -58,4 +58,4 @@ def test_the_61st_request_in_a_second_answers_429(cfg, world):
         assert r.json()["code"] == 429
         assert client.get("/api/v2/users/me", headers=world.h("bob")).status_code == 200   # another key
         assert client.get("/healthz").status_code == 200                                    # never limited
-        assert "occ_rate_limited_total" in client.get("/metrics").text
+        assert "oap_rate_limited_total" in client.get("/metrics").text

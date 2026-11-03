@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields are eLabFTW's names; a line naming one of the platform's own routes is not covered
 """The permission engine.
 
 1. The matrix: every base, and the named lists, against owner, team admin, member, group member,
@@ -11,8 +12,8 @@ import random
 
 import pytest
 
-from occ.auth.principal import Principal
-from occ.perms import engine
+from oap.auth.principal import Principal
+from oap.perms import engine
 
 WHO = ("alice", "admin", "bob", "bea", "out")
 
@@ -81,7 +82,7 @@ def test_read_only_key_and_sysadmin_have_no_implicit_access(client, world):
 def test_immutable_permissions_need_a_team_admin(client, world, pool):
     eid = _make(client, world, 30, 20)
     with pool.tx() as tx:
-        tx.run("UPDATE occ.records SET canread_is_immutable = true WHERE kind_id = 1 AND id = :id", id=eid)
+        tx.run("UPDATE oap.records SET canread_is_immutable = true WHERE kind_id = 1 AND id = :id", id=eid)
     r = client.patch("/api/v2/experiments/%d" % eid, json={"canread": {"base": 40}}, headers=world.h("alice"))
     assert r.status_code == 403
     r = client.patch("/api/v2/experiments/%d" % eid, json={"canread": {"base": 40}, "canwrite": {"base": 20}},
@@ -99,7 +100,7 @@ def test_single_check_and_list_filter_agree(world, pool):
     with pool.tx() as tx:
         for i in range(120):
             owner = rnd.choice(users)
-            rid = tx.val("INSERT INTO occ.records (kind_id, id, elabid, team_id, owner_id, created_by, canread_base, "
+            rid = tx.val("INSERT INTO oap.records (kind_id, id, elabid, team_id, owner_id, created_by, canread_base, "
                          "canwrite_base, state, title) VALUES (1, :id, :e, :t, :o, :o, :rb, :wb, :st, 'gen') "
                          "RETURNING rid", id=900000 + i, e="gen-%d" % i, t=rnd.choice(teams), o=owner,
                          rb=rnd.choice(engine.BASES), wb=rnd.choice(engine.BASES), st=rnd.choice((1, 1, 2, 3)))
@@ -107,13 +108,13 @@ def test_single_check_and_list_filter_agree(world, pool):
                 for _ in range(rnd.randint(0, 2)):
                     kind = rnd.choice("tgu")
                     pid = {"t": rnd.choice(teams), "g": rnd.choice(groups), "u": rnd.choice(users)}[kind]
-                    tx.run("INSERT INTO occ.record_access VALUES (:r, :rt, :k, :p) ON CONFLICT DO NOTHING",
+                    tx.run("INSERT INTO oap.record_access VALUES (:r, :rt, :k, :p) ON CONFLICT DO NOTHING",
                            r=rid, rt=right, k=kind, p=pid)
             recs.append(rid)
         rows = tx.all("SELECT r.rid, r.owner_id, r.team_id, r.canread_base, r.canwrite_base, r.state, "
                       "(SELECT coalesce(jsonb_agg(jsonb_build_array(ra.access_right, ra.principal, ra.principal_id)), "
-                      "'[]'::jsonb) FROM occ.record_access ra WHERE ra.rid = r.rid) AS access "
-                      "FROM occ.records r WHERE r.rid = ANY(CAST(:ids AS bigint[]))", ids=recs)
+                      "'[]'::jsonb) FROM oap.record_access ra WHERE ra.rid = r.rid) AS access "
+                      "FROM oap.records r WHERE r.rid = ANY(CAST(:ids AS bigint[]))", ids=recs)
         for r in rows:
             r["access"] = [tuple(a) for a in r["access"]]
         people = []
@@ -126,12 +127,12 @@ def test_single_check_and_list_filter_agree(world, pool):
         for p in people:
             for right in (engine.READ, engine.WRITE):
                 cond, params = engine.list_filter(p, right)
-                allowed = {x["rid"] for x in tx.all("SELECT r.rid FROM occ.records r WHERE r.rid = ANY(CAST(:ids AS bigint[])) "
+                allowed = {x["rid"] for x in tx.all("SELECT r.rid FROM oap.records r WHERE r.rid = ANY(CAST(:ids AS bigint[])) "
                                                     "AND " + cond, ids=recs, **params)}
                 for r in rows:
                     pairs += 1
                     if engine.check(p, r, right) != (r["rid"] in allowed):
                         disagreements += 1
-        tx.run("DELETE FROM occ.records WHERE rid = ANY(CAST(:ids AS bigint[]))", ids=recs)
+        tx.run("DELETE FROM oap.records WHERE rid = ANY(CAST(:ids AS bigint[]))", ids=recs)
     assert pairs >= 500
     assert disagreements == 0

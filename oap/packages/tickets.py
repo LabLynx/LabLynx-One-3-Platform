@@ -1,0 +1,169 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
+"""How an application learns who is signed in, and where an application answers.
+
+A ticket says: this person, for this application, under this state, until this time, from this platform session. It is
+signed and not stored, so making one writes nothing. It is good once: the first try at it records its number, right or
+wrong, and no later try counts. The numbers sit in oap.saml_replay, the table of one-use ids that expire, under a hash no
+assertion can share.
+
+Redeeming a ticket with a key that holds a scope opens an application session, and its token goes to the application's
+server, once. Only the token's hash is kept. The session stands beside the key: an acting request presents both, so a key
+alone reads and writes as nobody. It is read from the database on every request, with the platform session it was opened
+under, so every way of ending that one ends this one, and nothing has to be swept. Using it moves its last use and nothing
+else: it never moves the twelve hours and never keeps the platform session alive. Only a new ticket opens another, and
+that needs the person's browser and a live platform session.
+
+An application's address comes from the server's web settings alone, read each time from the file and never from the
+request or the database, so no API caller can send a ticket anywhere else. The web step (deploy/oap-web-apply.py) is
+what opens or refuses a route. This makes the same host, and gives none for a reserved host or an over-long name.
+"""
+import base64
+import hashlib
+import hmac
+import json
+import re
+import secrets
+import time
+
+from ..auth import sessions as sessions_mod
+
+from .. import settings as settings_mod
+from . import limits
+from . import manifest as M
+
+LIFETIME_SECONDS = 60
+MAX_STATE = 256
+MAX_TICKET = 1024
+LABEL_LIMIT = 63
+SPENT_FOR_SECONDS = 3600      # past any ticket's life, so a used one is refused as expired from then on
+SESSION_IDLE_MINUTES = 30
+SESSION_MOST_HOURS = 12
+SESSION_TOKEN_BYTES = 32
+_STILL_OPEN = ("a.last_used_at > now() - make_interval(mins => :idle) AND a.opened_at > now() - make_interval(hours => :most) "
+               "AND EXISTS (SELECT 1 FROM oap.sessions s WHERE s.id_hash = a.session_hash AND s.revoked_at IS NULL AND s.expires_at > now())")
+
+
+def web_settings(cfg):
+    """The server's web settings. {} when they cannot be read: then no application has an address."""
+    try:
+        return settings_mod.read_web_settings(cfg.web_settings_file)
+    except (OSError, ValueError):
+        return {}
+
+
+def own_host_app(web):
+    """The one application named to answer at the platform's own host, or None."""
+    named = web.get("own_host_application")
+    return named.get("app") if isinstance(named, dict) else None
+
+
+def address(web, app):
+    """The host an application answers at, or None when it has none."""
+    if not isinstance(app, str) or not M.NAME.match(app) or not web.get("apps_domain"):
+        return None
+    platform = web.get("platform_host")
+    if app == own_host_app(web):
+        return platform
+    entry = (web.get("sites") or {}).get(app)
+    if entry:
+        host = entry.get("host")
+    else:
+        label = str(web.get("host_prefix") or "") + app
+        host = "%s.%s" % (label, web["apps_domain"]) if len(label) <= LABEL_LIMIT else None
+    closed = [platform] + list(web.get("other_platform_hosts") or []) + list(web.get("reserved_hosts") or [])
+    return None if not host or host in closed else host
+
+
+def _key(pepper):
+    return hashlib.sha256(b"oap application ticket\0" + pepper).digest()
+
+
+def _mac(pepper, body):
+    return base64.urlsafe_b64encode(hmac.new(_key(pepper), body, hashlib.sha256).digest()).rstrip(b"=")
+
+
+def _state_hash(state):
+    return hashlib.sha256(state.encode("utf-8", "replace")).hexdigest()
+
+
+def make(pepper, app, user_id, state, cookie=None):
+    """A ticket. cookie is the platform session making it, and the ticket holds that session's stored hash, never the cookie."""
+    claims = {"app": app, "user": user_id, "state": _state_hash(state), "expires": int(time.time()) + LIFETIME_SECONDS,
+              "number": secrets.token_urlsafe(16), "session": sessions_mod.hash_cookie(cookie).hex() if cookie else None}
+    body = base64.urlsafe_b64encode(json.dumps(claims, separators=(",", ":")).encode()).rstrip(b"=")
+    return (body + b"." + _mac(pepper, body)).decode("ascii")
+
+
+def read(pepper, ticket):
+    """What a ticket says, or None for anything this platform did not sign or that has expired."""
+    if not isinstance(ticket, str) or len(ticket) > MAX_TICKET or not re.fullmatch(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+", ticket):
+        return None
+    body, mac = ticket.encode("ascii").split(b".")
+    if not hmac.compare_digest(_mac(pepper, body), mac):
+        return None
+    claims = json.loads(base64.urlsafe_b64decode(body + b"=" * (-len(body) % 4)))
+    return claims if claims["expires"] > time.time() else None
+
+
+def spend(tx, claims):
+    """True the first time a ticket is tried, and False from then on."""
+    return tx.val("INSERT INTO oap.saml_replay (id_hash, expires_at) VALUES (:h, now() + make_interval(secs => :s)) "
+                  "ON CONFLICT DO NOTHING RETURNING 1", h=hashlib.sha256(b"application ticket\n" + claims["number"].encode()).digest(),
+                  s=SPENT_FOR_SECONDS) == 1
+
+
+def fits(claims, limit, state):
+    """Whether this ticket was made for the application holding this key, under this state."""
+    return (bool(limit) and limit["role"] == "application" and limit["app"] == claims["app"] and isinstance(state, str)
+            and hmac.compare_digest(claims["state"], _state_hash(state)))
+
+
+def may_ask(tx, app):
+    return limits.IDENTITY in limits.held(tx, app)
+
+
+def _token_hash(token):
+    return hashlib.sha256(token.encode("utf-8", "replace")).digest()
+
+
+def open_session(tx, key, claims):
+    """(the session's id, its token) for a ticket a key with a scope redeemed, or None when there is nothing to open. The
+    team reach is the person's active memberships now, under the key's scope, so a membership added later needs a new ticket."""
+    named = claims.get("session")
+    if not limits.may_name_someone(key.limit) or not named:
+        return None
+    platform_session = bytes.fromhex(named)
+    if tx.val("SELECT 1 FROM oap.sessions WHERE id_hash = :h AND revoked_at IS NULL AND expires_at > now()", h=platform_session) is None:
+        return None
+    teams = [r["team_id"] for r in tx.all("SELECT team_id FROM oap.memberships WHERE user_id = :u AND NOT is_archived ORDER BY team_id", u=claims["user"])]
+    if key.limit["act_for_scope"] == "team":
+        teams = [t for t in teams if t == key.team_id]
+    token = secrets.token_urlsafe(SESSION_TOKEN_BYTES)
+    return tx.val("INSERT INTO oap.application_sessions (token_hash, user_id, app, api_key_id, session_hash, teams) "
+                  "VALUES (:t, :u, :a, :k, :s, CAST(:r AS int[])) RETURNING id", t=_token_hash(token), u=claims["user"], a=key.limit["app"],
+                  k=key.api_key_id, s=platform_session, r=teams), token
+
+
+def open_session_id(tx, token, key, person_id, team):
+    """The id of the open application session this token names for this key, person and team, or None. Whatever is wrong
+    with it, the answer is the same, so a caller cannot tell one reason from another."""
+    return tx.val("SELECT a.id FROM oap.application_sessions a WHERE a.token_hash = :t AND a.api_key_id = :k AND a.app = :app "
+                  "AND a.user_id = :u AND :team = ANY(a.teams) AND " + _STILL_OPEN, t=_token_hash(token), k=key.api_key_id, app=key.limit["app"],
+                  u=person_id, team=team, idle=SESSION_IDLE_MINUTES, most=SESSION_MOST_HOURS)
+
+
+def session_used(tx, session_id):
+    """At most once a minute, as a platform session's last use, so a steady reader does not write a row for every read."""
+    tx.run("UPDATE oap.application_sessions SET last_used_at = now() WHERE id = :i AND last_used_at <= now() - interval '1 minute'", i=session_id)
+
+
+def remove_ended_sessions(tx):
+    """Ended ones, however they ended. This only tidies: a request never relies on it."""
+    return tx.run("DELETE FROM oap.application_sessions a WHERE NOT (" + _STILL_OPEN + ") OR EXISTS (SELECT 1 FROM oap.api_keys k "
+                  "WHERE k.id = a.api_key_id AND k.revoked_at IS NOT NULL)", idle=SESSION_IDLE_MINUTES, most=SESSION_MOST_HOURS)
+
+
+def person(tx, claims):
+    r = tx.one("SELECT id, email, firstname, lastname FROM oap.users WHERE id = :u AND deleted_at IS NULL AND archived_at IS NULL", u=claims["user"])
+    return r and {"userid": r["id"], "email": r["email"], "firstname": r["firstname"], "lastname": r["lastname"]}

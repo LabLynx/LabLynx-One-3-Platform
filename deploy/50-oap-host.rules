@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 LabLynx, Inc.
+// STAGED FOR DEV/OPS. Install as /etc/polkit-1/rules.d/50-oap-host.rules, root:root, 0644.
+// All the Host's account may ask for after its one install. Anything else falls through to the normal
+// refusal: no other service, no enabling a unit, no reloading the service manager, and no root step.
+//   * start, stop and restart an application's instance of the one template;
+//   * restart its own service;
+//   * start the checked, reversible web step.
+// LabLynx OAP's own service and update steps are NOT here. They are in a separate rule file, installed only
+// where the Host updates the platform itself: on a server where oap-api.service is a read-only copy, the
+// Host must not be able to stop it.
+polkit.addRule(function (action, subject) {
+    if (action.id !== "org.freedesktop.systemd1.manage-units" || subject.user !== "oap-host") {
+        return polkit.Result.NOT_HANDLED;
+    }
+    var unit = action.lookup("unit") || "";
+    var verb = action.lookup("verb") || "";
+    if (/^oap-app@[a-z0-9]+(-[a-z0-9]+)*--[0-9]+(\.[0-9]+)*\.service$/.test(unit) &&
+        (verb === "start" || verb === "stop" || verb === "restart")) {
+        return polkit.Result.YES;
+    }
+    if (unit === "oap-host.service" && verb === "restart") {
+        return polkit.Result.YES;
+    }
+    if (unit === "oap-web-apply.service" && verb === "start") {
+        return polkit.Result.YES;
+    }
+    return polkit.Result.NOT_HANDLED;
+});

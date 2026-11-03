@@ -1,0 +1,274 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
+"""What every route needs: the caller, the transaction, the read-only guard, and the CSRF rule for
+cookie-authenticated writes."""
+import dataclasses
+import hmac
+import hashlib
+import re
+from dataclasses import dataclass
+
+from fastapi import Request
+
+from . import old_names
+from .. import errors, ratelimit
+from ..audit import writer as audit
+from ..auth import apikeys, principal as principal_mod, sessions
+from ..packages import limits, tickets
+
+WRITE_METHODS = {"POST", "PATCH", "PUT", "DELETE"}
+A_NUMBER = re.compile(r"[0-9]+\Z")
+
+
+def reads_only(endpoint):
+    """Mark a route that takes a POST body only to describe what to read (the structured query, the
+    batch read). Read-only mode lets such a route through; the permission engine still decides what
+    the caller sees. The mark is on the route's own function, so no other route, whatever its method
+    or path, can borrow it."""
+    endpoint.oap_reads_only = True
+    return endpoint
+
+
+def _route_reads_only(request):
+    route = request.scope.get("route")
+    return bool(getattr(getattr(route, "endpoint", None), "oap_reads_only", False))
+
+
+def acts_for(endpoint):
+    """Open a route to an application's key acting for a named person. The mark is on the route's own function, so a
+    route added later is closed until someone opens it here and marks act_for true on its endpoints.json entry. A route
+    that signs, or that handles keys, sessions, the audit log or a site administrator's business, never carries it."""
+    endpoint.oap_acts_for = True
+    return endpoint
+
+
+def acts_for_when(only):
+    """acts_for, for a route open to acting only when this is true of the request. Otherwise it answers as a closed route."""
+    def mark(endpoint):
+        endpoint.oap_acting_only = only
+        return acts_for(endpoint)
+    return mark
+
+
+def for_jobs(endpoint):
+    """Open a route to a job (packages/limits.py). The mark is on the route's own function, so a route added later is closed
+    until someone opens it here and marks job true on its endpoints.json entry."""
+    endpoint.oap_job = True
+    return endpoint
+
+
+def _route_acts_for(request):
+    route = request.scope.get("route")
+    endpoint = getattr(route, "endpoint", None)
+    only = getattr(endpoint, "oap_acting_only", None)
+    return bool(getattr(endpoint, "oap_acts_for", False)) and (only is None or only(request))
+
+
+def _reading(request):
+    return request.method == "GET" or _route_reads_only(request)
+
+
+@dataclass
+class Ctx:
+    request: Request
+    principal: object
+    actor: object
+
+    def counted(self, answer, how_many=None):
+        """The answer, having said how many records it holds, for the row an audited read leaves. A list is its length,
+        and anything else is one unless how_many says otherwise."""
+        if how_many is None:
+            how_many = len(answer) if isinstance(answer, list) else 1
+        self.request.state.read_count = how_many
+        return answer
+
+    @property
+    def pool(self):
+        return self.request.app.state.pool
+
+    @property
+    def settings(self):
+        return self.request.app.state.settings
+
+    @property
+    def base_url(self):
+        s = self.settings
+        return s.base_url + s.root_path
+
+    def location(self, path):
+        return self.base_url + "/api/v2/" + path.lstrip("/")
+
+
+def _resolve(request):
+    app = request.app
+    key = apikeys.from_header(request.headers.get("authorization"))
+    with app.state.pool.tx() as tx:
+        if key:
+            try:
+                pepper = app.state.pepper()
+            except apikeys.PepperMissing:
+                raise errors.OAPError(503, "API keys cannot be checked: the server's key pepper is missing.")
+            p = apikeys.resolve(tx, pepper, key, old_names.old_key_re(app))
+            if p is None:
+                raise errors.OAPError(401, "No corresponding API key found!")
+            return p
+        cookie = request.cookies.get(sessions.cookie_name(app.state.settings))
+        if cookie:
+            p = sessions.resolve(tx, cookie)
+            if p is not None:
+                if request.method in WRITE_METHODS:
+                    _csrf(tx, request, cookie)
+                else:
+                    _foreign_read(request)
+                return p
+    raise errors.OAPError(401, "No authentication method found.",
+                          "Send an API key in the Authorization header.")
+
+
+def top_level(request):
+    """Whether the browser says this is the whole tab moving here. A frame, an object, an image or a script is not."""
+    return request.headers.get("sec-fetch-mode") == "navigate" and request.headers.get("sec-fetch-dest") == "document"
+
+
+def _foreign_read(request):
+    """A read with a session from another page is refused: a neighbor on the same site gets the cookie with its call, and
+    this is what stops it using that. A caller that sends no Sec-Fetch-Site, such as a server, is not a browser's page."""
+    if request.headers.get("sec-fetch-site") in ("same-site", "cross-site") and not top_level(request):
+        raise errors.forbidden("Requests from another site or address are refused.")
+
+
+def _csrf(tx, request, cookie):
+    """A cookie-authenticated write comes from this platform's exact address and carries the session's CSRF token.
+    What the browser says about where it came from is judged first, so a token that leaked is no way in from a
+    neighbor on the same site. There is no setting that turns the token off: an Origin header never stands in for it."""
+    if request.headers.get("sec-fetch-site") in ("same-site", "cross-site"):
+        raise errors.forbidden("Requests from another site or address are refused.")
+    origin = request.headers.get("origin")
+    if origin is not None and origin != request.app.state.settings.base_url:
+        raise errors.forbidden("Requests from another site or address are refused.")
+    token = request.headers.get("x-csrf-token")
+    if token:
+        want = tx.val("SELECT csrf_hash FROM oap.sessions WHERE id_hash = :h", h=sessions.hash_cookie(cookie))
+        if want is not None and hmac.compare_digest(bytes(want), hashlib.sha256(token.encode()).digest()):
+            return
+        raise errors.forbidden("The CSRF token does not match.")
+    raise errors.forbidden("This write needs the session's forged-request token.",
+                           "Read it from GET /api/v2/oap/session and send it as X-CSRF-Token.")
+
+
+def _read_only_refusal(request, p):
+    """While site setting read_only is on, every write under /api/v2 is refused for a person
+    who is not write_exempt (signing out and switching team are not writes of data, and a route
+    marked reads_only takes its POST body only to say what to read, and redeeming a ticket opens
+    only an application session)."""
+    if request.method not in WRITE_METHODS or p.write_exempt:
+        return
+    if request.method == "POST" and _route_reads_only(request):
+        return
+    path = request.url.path
+    if path.endswith("/api/v2/oap/session"):
+        return
+    if p.limit and (request.method, getattr(request.scope.get("route"), "path", None)) == limits.TICKET_ROUTE:
+        return     # redeeming writes only the ticket's spending, its session and its audit row, so sessions open in an update window
+    if path.endswith("/api/v2/oap/write-policy") and p.is_sysadmin:
+        return     # a sysadmin can always turn read-only off again, or the site could lock itself out
+    with request.app.state.pool.tx(readonly=True) as tx:
+        on = tx.val("SELECT value FROM oap.site_config WHERE name = 'read_only' AND NOT is_secret")
+    if str(on or "0") in ("1", "true", "yes"):
+        raise errors.forbidden(errors.READ_ONLY_MESSAGE)
+
+
+def _one_number(values):
+    """The one number a header says. A value that is not a number answers 400, and so does a header sent twice."""
+    if len(values) != 1 or not A_NUMBER.match(values[0]):
+        raise errors.bad("X-OAP-Act-For and X-OAP-Act-Team are each one number.")
+    return principal_mod.id_or_nobody(values[0])
+
+
+def _open_session(request, p, person, team):
+    """The id of the application session the request presents, or None."""
+    sent = request.headers.getlist(ratelimit.APP_SESSION)
+    if len(sent) != 1:
+        return None
+    with request.app.state.pool.tx(readonly=True) as tx:
+        return tickets.open_session_id(tx, sent[0], p, person, team)
+
+
+def _live_session_will_do(request, p):
+    """The one exception: a write by an application with no package on the record, on an install that turned the setting on.
+    Only the server's settings file can do that."""
+    if not request.app.state.settings.act_writes_on_live_session:
+        return False
+    with request.app.state.pool.tx(readonly=True) as tx:
+        return tx.val("SELECT 1 FROM oap.wanted WHERE app = :a", a=p.limit["app"]) is None
+
+
+def _closed():
+    return errors.forbidden(limits.CLOSED_TO_ACTING)
+
+
+def _acting(request, p):
+    """The person a request names, in place of the key that sent it. Each step refuses, and nothing past it is told to
+    anyone who fails it: who may name someone, whether the values are numbers, whether the route is open to acting (so
+    a closed route says nothing about the person), then whether the request presents an open application session for this
+    key, person and team, which answers exactly as a closed route does, so a key alone gets nothing, whoever is named. Then
+    whether the application holds the route's permission, and last whether this person may be named, with one answer
+    whatever the reason. Only then does the request count as that person's against the rate limits, and its session as used.
+    A refused request counts as its credential's own, in the middleware, so naming a different number each time gets nobody
+    a new allowance."""
+    if not limits.may_name_someone(p.limit):
+        raise errors.forbidden("This credential cannot act for anyone.")
+    person, team = request.headers.getlist(ratelimit.ACT_FOR), request.headers.getlist(ratelimit.ACT_TEAM)
+    if not person or not team:
+        raise errors.bad("Send both X-OAP-Act-For and X-OAP-Act-Team.")
+    person, team = _one_number(person), _one_number(team)
+    if not _route_acts_for(request):
+        raise _closed()
+    reading = _reading(request)
+    session = _open_session(request, p, person, team)
+    if session is None and (reading or not _live_session_will_do(request, p)):
+        raise _closed()
+    have = limits.enforce_acting(request, request.app.state.pool, p.limit, reading)
+    with request.app.state.pool.tx(readonly=True) as tx:
+        acting = apikeys.acting_as(tx, p, person, team)
+    if acting is None:              # a session is open only while its person may be named, so with one this is a closed route
+        raise _closed() if session else errors.forbidden("That person cannot be acted for.")
+    wait = request.app.state.limiter.check(ratelimit.caller_id(request, sessions.cookie_name(request.app.state.settings)) + ":person:%d" % acting.user_id)
+    request.state.rate_counted = True
+    if wait is not None:
+        raise errors.OAPError(429, ratelimit.REFUSED, "retry after %d s" % wait, {"Retry-After": str(wait)})
+    if session:
+        with request.app.state.pool.tx() as tx:
+            tickets.session_used(tx, session)
+    return dataclasses.replace(acting, held=have, app_session=session)
+
+
+def ctx(request: Request) -> Ctx:
+    p = _resolve(request)
+    request.state.user_id = p.user_id
+    request.state.team = p.team_id
+    if ratelimit.APP_SESSION in request.headers and not ratelimit.names_someone(request):
+        raise errors.forbidden("An application session stands beside a request that names a person.")
+    if ratelimit.names_someone(request):
+        p = _acting(request, p)
+        request.state.user_id = p.user_id
+        request.state.team = p.team_id
+        if _reading(request):
+            request.state.read_row = ("read.act_for", p)
+    elif p.limit:
+        p = dataclasses.replace(p, **limits.enforce(request, request.app.state.pool, p.limit, p.team_id))
+        if p.job and _reading(request):
+            request.state.read_row = ("read.job", p)
+    _read_only_refusal(request, p)
+    return Ctx(request=request, principal=p, actor=audit.actor_for(p, request.state.request_id))
+
+
+def query_dict(request):
+    """Query parameters as a dict; tags[] (and tags) collected into a list."""
+    q = {}
+    for k, v in request.query_params.multi_items():
+        if k in ("tags[]", "tags"):
+            q.setdefault("tags", []).append(v)
+        else:
+            q[k] = v
+    return q

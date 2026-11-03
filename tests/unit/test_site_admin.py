@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields are eLabFTW's names; a line naming one of the platform's own routes is not covered
 """Site configuration (secret values never answered), the usage report, storage units and compounds,
 batch, identity-provider writes, team stats, purging a team's records and site assets."""
 import json
 
 import pytest
 
-from occ.people import config as CFG
+from oap.people import config as CFG
 
 
 def _id(r):
@@ -16,19 +17,19 @@ def _id(r):
 
 def _audit(pool, category):
     with pool.tx() as tx:
-        return tx.all("SELECT * FROM occ.audit_events WHERE category = :c ORDER BY id", c=category)
+        return tx.all("SELECT * FROM oap.audit_events WHERE category = :c ORDER BY id", c=category)
 
 
 @pytest.fixture(scope="module", autouse=True)
 def site_config_restored(pool):
     """The session's database is shared by every test file: put site_config back as it was."""
     with pool.tx() as tx:
-        before = tx.all("SELECT name, value, is_secret, value_enc FROM occ.site_config")
+        before = tx.all("SELECT name, value, is_secret, value_enc FROM oap.site_config")
     yield
     with pool.tx() as tx:
-        tx.run("DELETE FROM occ.site_config")
+        tx.run("DELETE FROM oap.site_config")
         for r in before:
-            tx.run("INSERT INTO occ.site_config (name, value, is_secret, value_enc) VALUES (:n, :v, :s, :e)",
+            tx.run("INSERT INTO oap.site_config (name, value, is_secret, value_enc) VALUES (:n, :v, :s, :e)",
                    n=r["name"], v=r["value"], s=r["is_secret"], e=r["value_enc"])
 
 
@@ -60,10 +61,10 @@ def test_config_read_change_and_secrets(client, world, pool, cfg, sealing):
     assert r.status_code == 200 and r.json()["smtp_password"] == "" and r.json()["smtp_password_is_set"] is True
     assert "hunter2" not in r.text
     with pool.tx() as tx:
-        row = tx.one("SELECT value, is_secret, value_enc FROM occ.site_config WHERE name = 'smtp_password'")
+        row = tx.one("SELECT value, is_secret, value_enc FROM oap.site_config WHERE name = 'smtp_password'")
         assert row["value"] is None and row["is_secret"] and b"hunter2" not in bytes(row["value_enc"])
         assert CFG.secret(tx, cfg, "smtp_password") == "hunter2-very-secret"
-        assert not tx.val("SELECT count(*) FROM occ.audit_events WHERE coalesce(new_value,'') LIKE '%hunter2%' "
+        assert not tx.val("SELECT count(*) FROM oap.audit_events WHERE coalesce(new_value,'') LIKE '%hunter2%' "
                           "OR coalesce(detail::text,'') LIKE '%hunter2%'")
     r = client.patch("/api/v2/config", json={"smtp_password": ""}, headers=world.h("sys"))
     assert r.json()["smtp_password_is_set"] is False
@@ -127,7 +128,7 @@ def test_compounds(client, world, pool):
                                                      "is_flammable": 1}, headers=h))
     c = client.get("/api/v2/compounds/%d" % cid, headers=h).json()
     assert c["name"] == "Ethanol" and c["ec_number"] == "200-578-6" and c["is_flammable"] == 1
-    assert c["molecular_weight"] == 46.07
+    assert c["molecular_weight"] == "46.07"
     r = client.patch("/api/v2/compounds/%d" % cid, json={"name": "Ethyl alcohol"}, headers=h)
     assert r.status_code == 200 and r.json()["name"] == "Ethyl alcohol"
     assert client.get("/api/v2/compounds/%d" % cid, headers=world.h("bea")).status_code == 404
@@ -183,12 +184,12 @@ def test_identity_provider_writes(client, world, pool):
     r = client.patch("/api/v2/idps/%d" % iid, json={"enabled": 1}, headers=h)
     assert r.json()["enabled"] == 1
     with pool.tx(readonly=True) as tx:
-        only = tx.val("SELECT count(*) FROM occ.idps WHERE enabled") == 1
+        only = tx.val("SELECT count(*) FROM oap.idps WHERE enabled") == 1
     if only:
         assert client.delete("/api/v2/idps/%d" % iid, headers=h).status_code == 400
         assert client.patch("/api/v2/idps/%d" % iid, json={"enabled": 0}, headers=h).status_code == 400
         with pool.tx() as tx:
-            tx.run("UPDATE occ.idps SET enabled = false WHERE id = :i", i=iid)
+            tx.run("UPDATE oap.idps SET enabled = false WHERE id = :i", i=iid)
     assert client.delete("/api/v2/idps/%d" % iid, headers=h).status_code == 204
     sid = _id(client.post("/api/v2/idps_sources", json={"url": "https://md.example.invalid/x.xml"}, headers=h))
     r = client.patch("/api/v2/idps_sources/%d" % sid, json={"auto_refresh": 1}, headers=h)
@@ -202,39 +203,39 @@ def test_identity_provider_writes(client, world, pool):
 # ---------------------------------------------------------------------------------- stats, purge
 def test_team_stats(client, world):
     A = world.teams["A"]
-    s = client.get("/api/v2/occ/teams/%d/stats" % A, headers=world.h("admin")).json()
-    for f in ("experiments", "items", "templates", "resource_templates", "members", "admins", "uploads_bytes",
+    s = client.get("/api/v2/oap/teams/%d/stats" % A, headers=world.h("admin")).json()
+    for f in ("entries", "items", "entries_templates", "items_types", "members", "admins", "uploads_bytes",
               "by_category", "by_status"):
         assert f in s
     assert s["members"] >= 3 and s["admins"] >= 1
-    assert client.get("/api/v2/occ/teams/%d/stats" % A, headers=world.h("alice")).status_code == 403
-    assert client.get("/api/v2/occ/teams/%d/stats" % A, headers=world.h("sys")).status_code == 200
+    assert client.get("/api/v2/oap/teams/%d/stats" % A, headers=world.h("alice")).status_code == 403
+    assert client.get("/api/v2/oap/teams/%d/stats" % A, headers=world.h("sys")).status_code == 200
 
 
 def test_purge_refusals_and_purge(client, world, pool):
     h = world.h("sys")
     tid = _id(client.post("/api/v2/teams", json={"name": "Purge me"}, headers=h))
-    body = {"kinds": ["experiments"], "confirm": "Purge me"}
-    r = client.post("/api/v2/occ/teams/%d/purge" % tid, json=body, headers=h)
+    body = {"kinds": ["entries"], "confirm": "Purge me"}
+    r = client.post("/api/v2/oap/teams/%d/purge" % tid, json=body, headers=h)
     assert r.status_code == 403                              # allow_purge is off
     client.patch("/api/v2/config", json={"allow_purge": "1"}, headers=h)
     try:
-        assert client.post("/api/v2/occ/teams/%d/purge" % tid, json=body,
+        assert client.post("/api/v2/oap/teams/%d/purge" % tid, json=body,
                            headers=world.h("admin")).status_code == 403
-        assert client.post("/api/v2/occ/teams/%d/purge" % tid, json={"kinds": ["experiments"], "confirm": "no"},
+        assert client.post("/api/v2/oap/teams/%d/purge" % tid, json={"kinds": ["entries"], "confirm": "no"},
                            headers=h).status_code == 400
         with pool.tx() as tx:
             u = world.users["sys"]
             for i, signed in ((1, 0), (2, 1)):
-                tx.run("INSERT INTO occ.records (kind_id, id, elabid, team_id, owner_id, created_by, title, "
+                tx.run("INSERT INTO oap.records (kind_id, id, elabid, team_id, owner_id, created_by, title, "
                        "signature_count) VALUES (1, 900000 + :i, :e, :t, :u, :u, 'p', :s)",
                        i=i, e="20261028-%040d" % i, t=tid, u=u, s=signed)
-        r = client.post("/api/v2/occ/teams/%d/purge" % tid, json=body, headers=h)
+        r = client.post("/api/v2/oap/teams/%d/purge" % tid, json=body, headers=h)
         assert r.status_code == 400 and "signed" in r.json()["message"]
         with pool.tx() as tx:
-            tx.run("UPDATE occ.records SET signature_count = 0 WHERE team_id = :t", t=tid)
-        r = client.post("/api/v2/occ/teams/%d/purge" % tid, json=body, headers=h)
-        assert r.status_code == 200 and r.json() == {"removed": {"experiments": 2}}
+            tx.run("UPDATE oap.records SET signature_count = 0 WHERE team_id = :t", t=tid)
+        r = client.post("/api/v2/oap/teams/%d/purge" % tid, json=body, headers=h)
+        assert r.status_code == 200 and r.json() == {"removed": {"entries": 2}}
         assert [a for a in _audit(pool, "purge") if a["team_id"] == tid]
     finally:
         client.patch("/api/v2/config", json={"allow_purge": "0"}, headers=h)
@@ -246,15 +247,15 @@ PNG = (b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08
 
 
 def test_site_assets(client, world):
-    assert client.get("/api/v2/occ/site/assets/logo").status_code == 404
+    assert client.get("/api/v2/oap/site/assets/logo").status_code == 404
     files = {"file": ("logo.png", PNG, "image/png")}
-    assert client.put("/api/v2/occ/site/assets/logo", files=files, headers=world.h("admin")).status_code == 403
-    assert client.put("/api/v2/occ/site/assets/nope", files=files, headers=world.h("sys")).status_code == 404
-    assert client.put("/api/v2/occ/site/assets/logo", files={"file": ("x.txt", b"hi", "text/plain")},
+    assert client.put("/api/v2/oap/site/assets/logo", files=files, headers=world.h("admin")).status_code == 403
+    assert client.put("/api/v2/oap/site/assets/nope", files=files, headers=world.h("sys")).status_code == 404
+    assert client.put("/api/v2/oap/site/assets/logo", files={"file": ("x.txt", b"hi", "text/plain")},
                       headers=world.h("sys")).status_code == 400
-    r = client.put("/api/v2/occ/site/assets/logo", files=files, headers=world.h("sys"))
+    r = client.put("/api/v2/oap/site/assets/logo", files=files, headers=world.h("sys"))
     assert r.status_code == 200, r.text
-    g = client.get("/api/v2/occ/site/assets/logo")              # public, no key
+    g = client.get("/api/v2/oap/site/assets/logo")              # public, no key
     assert g.status_code == 200 and g.content == PNG and g.headers["content-type"] == "image/png"
     assert g.headers["x-content-type-options"] == "nosniff"
     assert json.loads(r.text)["size"] == len(PNG)

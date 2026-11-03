@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
+# STAGED FOR DEV/OPS. Install as /etc/systemd/system/oap-apps-firewall.service, root:root, 0644.
+# Loads the limit on what applications may reach. oap-app@.service requires this unit, so an application
+# stops with it and starts again after it, which is what puts the application back in the set.
+[Unit]
+Description=LabLynx OAP applications' port limit
+After=network.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /usr/local/lib/oap/oap-apps.nft
+ExecStop=/usr/sbin/nft delete table inet oap_apps
+
+[Install]
+WantedBy=multi-user.target

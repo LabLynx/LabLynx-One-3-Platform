@@ -1,0 +1,100 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields are eLabFTW's names; a line naming one of the platform's own routes is not covered
+"""Read-only mode refuses EVERY write route, not only the ones a test names: each POST, PATCH, PUT and
+DELETE route the application answers under /api/v2, read from its own route table, answers 403 with
+the read-only message for a person who is not write-exempt, and nothing is written (the audit log,
+which every accepted write adds to, does not grow). The routes that are not writes of data are the
+stated exceptions: the session (sign out, switch team) and the two routes marked as reads.
+A write-exempt person is not refused by the read-only rule on the same routes."""
+import re
+
+import pytest
+
+READ_ONLY = "This is a read-only preview of LabLynx.One 3.x."
+WRITES = ("POST", "PATCH", "PUT", "DELETE")
+NOT_DATA_WRITES = {"/api/v2/oap/session"}
+SAMPLE = {"kind": "experiments", "lookup": "experiments_status", "links": "experiments_links",
+          "ownkind": "entries", "ownlookup": "entries_status"}     # by convertor, else by name
+
+
+def _routes(routes):
+    for r in routes:
+        inner = getattr(r, "original_router", None)
+        if inner is not None:
+            yield from _routes(inner.routes)
+        else:
+            yield r
+
+
+def _write_routes(app):
+    out = []
+    for r in _routes(app.routes):
+        path = getattr(r, "path", "") or ""
+        if not path.startswith("/api/v2"):
+            continue
+        if path in NOT_DATA_WRITES or getattr(getattr(r, "endpoint", None), "oap_reads_only", False):
+            continue
+        for m in sorted(getattr(r, "methods", None) or ()):
+            if m in WRITES:
+                out.append((m, path))
+    return out
+
+
+def _concrete(path, rid):
+    def sub(match):
+        name = match.group(2) or match.group(1)
+        return SAMPLE.get(name, str(rid))
+    return re.sub(r"\{(\w+)(?::(\w+))?\}", sub, path)
+
+
+@pytest.fixture(scope="module")
+def rec(client, world):
+    r = client.post("/api/v2/experiments", json={"title": "every write route"}, headers=world.h("alice"))
+    assert r.status_code == 201, r.text
+    return int(r.headers["location"].rsplit("/", 1)[-1])
+
+
+@pytest.fixture
+def read_only(pool):
+    with pool.tx() as tx:
+        tx.run("UPDATE oap.site_config SET value = '1' WHERE name = 'read_only'")
+    try:
+        yield
+    finally:
+        with pool.tx() as tx:
+            tx.run("UPDATE oap.site_config SET value = '0' WHERE name = 'read_only'")
+
+
+def test_there_are_many_write_routes_to_check(client):
+    assert len(_write_routes(client.app)) > 80
+
+
+def test_every_write_route_is_refused_under_read_only_and_writes_nothing(client, world, pool, rec, read_only):
+    with pool.tx() as tx:
+        before = tx.val("SELECT count(*) FROM oap.audit_events")
+    wrong = []
+    for method, path in _write_routes(client.app):
+        r = client.request(method, _concrete(path, rec), json={}, headers=world.h("alice"))
+        body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+        if r.status_code != 403 or body.get("message") != READ_ONLY:
+            wrong.append((method, path, r.status_code, r.text[:120]))
+    assert not wrong, wrong
+    with pool.tx() as tx:
+        assert tx.val("SELECT count(*) FROM oap.audit_events") == before
+
+
+def test_a_write_exempt_person_is_not_refused_by_the_read_only_rule(client, world, pool, rec, read_only):
+    with pool.tx() as tx:
+        tx.run("UPDATE oap.users SET write_exempt = true WHERE id = :u", u=world.users["alice"])
+    try:
+        refused = []
+        for method, path in _write_routes(client.app):
+            r = client.request(method, _concrete(path, rec), json={}, headers=world.h("alice"))
+            body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+            if r.status_code == 403 and body.get("message") == READ_ONLY:
+                refused.append((method, path))
+        assert not refused, refused
+    finally:
+        with pool.tx() as tx:
+            tx.run("UPDATE oap.users SET write_exempt = false WHERE id = :u", u=world.users["alice"])

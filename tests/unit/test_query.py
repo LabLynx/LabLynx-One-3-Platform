@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields are eLabFTW's names; a line naming one of the platform's own routes is not covered
 """The structured read-only query: fields, conditions, grouping, paging, the
 permission filter applied first, refusal of anything outside the closed tables, the READ ONLY
 transaction, and 413 for a plan over the cost limit or a run over the time limit."""
@@ -7,9 +8,9 @@ import json
 
 import pytest
 
-from occ.query import structured
+from oap.query import structured
 
-Q = "/api/v2/occ/query"
+Q = "/api/v2/oap/query"
 
 
 @pytest.fixture(scope="module")
@@ -34,7 +35,7 @@ def recs(client, world):
 
 
 def _q(client, world, who="alice", **body):
-    body.setdefault("from", "experiments")
+    body.setdefault("from", "entries")
     return client.post(Q, json=body, headers=world.h(who))
 
 
@@ -90,7 +91,7 @@ def test_paging(client, world, recs):
 
 
 @pytest.mark.parametrize("body", [
-    {"select": ["id; DELETE FROM occ.records"]},
+    {"select": ["id; DELETE FROM oap.records"]},
     {"select": ["title"], "where": [{"field": "title) OR (1=1", "op": "=", "value": "x"}]},
     {"select": ["title"], "where": [{"field": "title", "op": "; DROP", "value": "x"}]},
     {"select": ["title"], "order_by": ["rating"]},                  # not a returned column
@@ -106,36 +107,36 @@ def test_anything_outside_the_closed_tables_is_refused(client, world, recs, body
 
 def test_a_value_is_only_ever_a_value(client, world, recs, pool):
     with pool.tx() as tx:
-        before = tx.val("SELECT count(*) FROM occ.records")
-    r = _q(client, world, select=["title"], where=[{"field": "title", "op": "=", "value": "x'; DELETE FROM occ.records; --"},
-                                                   {"field": "meta:Batch'); DELETE FROM occ.records; --", "op": "=",
+        before = tx.val("SELECT count(*) FROM oap.records")
+    r = _q(client, world, select=["title"], where=[{"field": "title", "op": "=", "value": "x'; DELETE FROM oap.records; --"},
+                                                   {"field": "meta:Batch'); DELETE FROM oap.records; --", "op": "=",
                                                     "value": "1"}])
     assert r.status_code == 200 and r.json()["rows"] == []
     with pool.tx() as tx:
-        assert tx.val("SELECT count(*) FROM occ.records") == before
+        assert tx.val("SELECT count(*) FROM oap.records") == before
 
 
 def test_the_transaction_is_read_only(client, world, recs, pool, monkeypatch):
     """Even a write composed by mistake is refused by the database: the query runs READ ONLY."""
     def evil(p, body):
-        return "UPDATE occ.records SET title = 'pwned' RETURNING id", {}, ["id"], 10, 0
+        return "UPDATE oap.records SET title = 'pwned' RETURNING id", {}, ["id"], 10, 0
     monkeypatch.setattr(structured, "compile_query", evil)
     with pool.tx() as tx:
-        before = tx.val("SELECT count(*) FROM occ.records WHERE title = 'pwned'")
+        before = tx.val("SELECT count(*) FROM oap.records WHERE title = 'pwned'")
     with pytest.raises(Exception) as ex:
         structured.run(pool, client.app.state.settings, None, {})
     assert "read-only transaction" in str(ex.value)
     with pool.tx() as tx:
-        assert tx.val("SELECT count(*) FROM occ.records WHERE title = 'pwned'") == before == 0
+        assert tx.val("SELECT count(*) FROM oap.records WHERE title = 'pwned'") == before == 0
 
 
 def test_over_the_cost_limit_answers_413(client, world, recs, cfg):
-    cfg.extra["OCC_QUERY_COST_LIMIT"] = "1"
+    cfg.extra["OAP_QUERY_COST_LIMIT"] = "1"
     try:
         r = _q(client, world, select=["title", "tags"])
         assert r.status_code == 413 and "cost limit" in r.json()["message"]
     finally:
-        cfg.extra.pop("OCC_QUERY_COST_LIMIT", None)
+        cfg.extra.pop("OAP_QUERY_COST_LIMIT", None)
     assert _q(client, world, select=["title"]).status_code == 200
 
 
@@ -143,18 +144,18 @@ def test_a_runaway_query_is_stopped_at_the_time_limit(client, world, recs, cfg, 
     """20,000 synthetic records and a 1 ms limit: the statement is stopped and answers 413."""
     with pool.tx() as tx:
         team, owner = world.teams["A"], world.users["alice"]
-        tx.run("INSERT INTO occ.records (kind_id, id, elabid, team_id, owner_id, created_by, title, metadata) "
+        tx.run("INSERT INTO oap.records (kind_id, id, elabid, team_id, owner_id, created_by, title, metadata) "
                "SELECT 1, 900000 + g, 'runaway-' || g, :t, :u, :u, 'runaway ' || g, "
                "jsonb_build_object('extra_fields', jsonb_build_object('Batch', jsonb_build_object('value', g::text))) "
                "FROM generate_series(1, 20000) g", t=team, u=owner)
-    cfg.extra["OCC_QUERY_TIMEOUT_MS"] = "1"
+    cfg.extra["OAP_QUERY_TIMEOUT_MS"] = "1"
     try:
         r = _q(client, world, group_by=["meta:Batch"], aggregates=["count", "max:rating"], limit=10000,
                where=[{"field": "title", "op": "like", "value": "%runaway%"}])
         assert r.status_code == 413 and "time limit" in r.json()["message"], r.text
     finally:
-        cfg.extra.pop("OCC_QUERY_TIMEOUT_MS", None)
+        cfg.extra.pop("OAP_QUERY_TIMEOUT_MS", None)
         with pool.tx() as tx:
-            tx.run("DELETE FROM occ.records WHERE elabid LIKE 'runaway-%'")
+            tx.run("DELETE FROM oap.records WHERE elabid LIKE 'runaway-%'")
     # the connection is healthy afterwards
     assert _q(client, world, select=["title"], limit=1).status_code == 200

@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 LabLynx, Inc.
+// The frame: sign-in, the refusal for anyone who is not a site administrator, and the screens.
+import { ApiError, loadSession, signInAddress, signOut } from './api.js';
+import { attempt, button, h, holdWrites, icon, plain, quiet, say, useNotice } from './ui.js';
+import { overview } from './overview.js';
+import { mail, other, security, settings, storage } from './settings.js';
+import { keys } from './keys.js';
+import { people } from './people.js';
+import { teams } from './teams.js';
+import { providers } from './providers.js';
+import { audit } from './audit.js';
+import { jobs } from './jobs.js';
+import { applications } from './applications.js';
+
+const SCREENS = [
+  ['overview', 'Overview', overview],
+  ['settings', 'Site settings', settings],
+  ['mail', 'Mail', mail],
+  ['keys', 'API keys', keys],
+  ['people', 'People', people],
+  ['teams', 'Teams', teams],
+  ['providers', 'Sign-in providers', providers],
+  ['security', 'Security', security],
+  ['storage', 'File storage', storage],
+  ['jobs', 'Background jobs', jobs],
+  ['other', 'Other server settings', other],
+  ['applications', 'Applications', applications],
+  ['audit', 'Audit log', audit],
+];
+const app = document.getElementById('app');
+const ctx = { session: null };
+
+function gate(title, words, ...actions) {
+  document.title = 'LabLynx OAP Admin';
+  app.replaceChildren(h('main', { class: 'gate', id: 'screen', tabindex: '-1' }, h('p', { class: 'lead' }, 'LabLynx OAP Admin'), h('h1', null, title), words.map((w) => h('p', null, w)), actions));
+}
+
+function signInScreen(words) {
+  gate('Sign in', [words],
+    h('a', { class: 'button primary', href: signInAddress(), onclick: (e) => { e.currentTarget.href = signInAddress(); } }, icon('signin'), 'Sign in'));
+}
+
+async function leave() {
+  await attempt(async () => {
+    const away = await signOut();
+    if (away) location.assign(away);
+    else signInScreen('You are signed out.');
+  });
+}
+
+function frame() {
+  const nav = h('nav', { class: 'side', id: 'side', 'aria-label': 'Main' }, h('ul', null, SCREENS.map(([id, label]) => h('li', null,
+    h('a', { href: `#${id}`, 'data-screen': id }, icon(id), label)))));
+  const menu = h('button', { type: 'button', class: 'menu', 'aria-controls': 'side', 'aria-expanded': 'false',
+    onclick: () => setMenu(!nav.classList.contains('open')) }, icon('menu'), 'Menu');
+  function setMenu(open) {
+    nav.classList.toggle('open', open);
+    menu.setAttribute('aria-expanded', String(open));
+  }
+  nav.addEventListener('click', (e) => { if (e.target.closest('a')) setMenu(false); });
+  const banner = h('p', { class: 'banner', hidden: true });
+  const notice = h('div', { class: 'notice' });
+  const screen = h('div');
+  useNotice(notice);
+  app.replaceChildren(
+    h('header', { class: 'top' }, h('span', { class: 'brand' }, 'LabLynx OAP Admin'),
+      h('span', { class: 'who' }, ctx.session.fullname), menu,
+      h('button', { type: 'button', onclick: leave }, icon('signout'), h('span', { class: 'word' }, 'Sign out'))),
+    h('div', { class: 'frame' }, nav, h('main', { id: 'screen', tabindex: '-1' }, banner, notice, screen)));
+
+  const hold = () => holdWrites(screen, !ctx.session.can_write);
+  new MutationObserver(hold).observe(screen, { childList: true, subtree: true });
+
+  let showing = 0;
+  async function show() {
+    const id = location.hash.slice(1);
+    const [name, label, draw] = SCREENS.find((s) => s[0] === id) || SCREENS[0];
+    const mine = (showing += 1);
+    quiet();
+    for (const a of nav.querySelectorAll('a')) {
+      if (a.dataset.screen === name) a.setAttribute('aria-current', 'page');
+      else a.removeAttribute('aria-current');
+    }
+    document.title = `${label} - LabLynx OAP Admin`;
+    const el = h('div');
+    screen.replaceChildren(h('p', { class: 'hint' }, 'Loading.'));
+    try {
+      ctx.session = await loadSession();
+      if (mine !== showing) return;
+      banner.hidden = Boolean(ctx.session.can_write);
+      banner.textContent = 'This installation is read-only. Nothing can be changed until read-only is turned off through the API.';
+      await draw(el, ctx);
+    } catch (err) {
+      if (mine !== showing) return;
+      if (err instanceof ApiError && err.status === 401) { signInScreen('Your session has ended. Sign in again.'); return; }
+      screen.replaceChildren();
+      say(plain(err), false);
+      return;
+    }
+    if (mine !== showing) return;
+    screen.replaceChildren(el);
+    hold();
+    const title = el.querySelector('h1');
+    if (title && document.activeElement !== document.body) title.focus();
+  }
+  window.addEventListener('hashchange', show);
+  window.addEventListener('signedout', () => signInScreen('Your session has ended. Sign in again.'));
+  return show();
+}
+
+async function start() {
+  try {
+    ctx.session = await loadSession();
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) signInScreen('Sign in with this installation\'s identity provider.');
+    else gate('The platform did not answer', [plain(err)], button('Try again', () => location.reload(), { class: 'primary' }));
+    return;
+  }
+  if (!ctx.session.is_sysadmin) {
+    gate('Not a site administrator', ['You are not a site administrator, so this program is closed to you. Sign in with another account, or ask a site administrator.'],
+      button('Sign out', leave, { class: 'primary' }));
+    return;
+  }
+  await frame();
+}
+
+// The skip link moves focus; the address after the # names a screen, so it stays as it is.
+document.querySelector('.skip').addEventListener('click', (e) => {
+  e.preventDefault();
+  document.getElementById('screen')?.focus();
+});
+
+start();

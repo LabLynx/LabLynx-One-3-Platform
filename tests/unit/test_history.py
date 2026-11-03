@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields are eLabFTW's names; a line naming one of the platform's own routes is not covered
 """Records, history and revisions (with test_smoke_api.py: an invalid write changes nothing)."""
 
 
@@ -23,11 +24,11 @@ def test_every_field_change_is_one_history_row_with_old_and_new(client, world):
 def test_unchanged_value_writes_no_history(client, world, pool):
     eid = _new(client, world, title="Same")
     with pool.tx() as tx:
-        n0 = tx.val("SELECT count(*) FROM occ.audit_events")
+        n0 = tx.val("SELECT count(*) FROM oap.audit_events")
     r = client.patch("/api/v2/experiments/%d" % eid, json={"title": "Same"}, headers=world.h("alice"))
     assert r.status_code == 200
     with pool.tx() as tx:
-        assert tx.val("SELECT count(*) FROM occ.audit_events") == n0
+        assert tx.val("SELECT count(*) FROM oap.audit_events") == n0
 
 
 def test_body_change_keeps_a_revision_and_restores(client, world):
@@ -88,19 +89,19 @@ def test_logs_carry_no_keys_bodies_or_cookies(client, world):
     """The request log lines name the route, never the key, the body or a cookie."""
     import io
     import logging
-    from occ.logs import JsonFormatter
+    from oap.logs import JsonFormatter
     buf = io.StringIO()
     handler = logging.StreamHandler(buf)
     handler.setFormatter(JsonFormatter())
-    logging.getLogger("occ").addHandler(handler)
+    logging.getLogger("oap").addHandler(handler)
     try:
         secret_body = "body-text-that-must-not-be-logged"
-        client.cookies.set("occ_session", "cookie-value-that-must-not-be-logged")
+        client.cookies.set("oap_session", "cookie-value-that-must-not-be-logged")
         client.post("/api/v2/experiments", json={"title": secret_body}, headers=world.h("alice"))
         client.get("/api/v2/experiments", params={"q": secret_body}, headers=world.h("alice"))
     finally:
         client.cookies.clear()
-        logging.getLogger("occ").removeHandler(handler)
+        logging.getLogger("oap").removeHandler(handler)
     out = buf.getvalue()
     assert '"route":"/api/v2/{kind:kind}"' in out and '"status":201' in out
     assert secret_body not in out and world.keys["alice"] not in out and "cookie-value-that" not in out

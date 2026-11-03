@@ -1,5 +1,5 @@
 {
- "_what": "Every package the OCC needs. Runtime ones are installed on the server and must be under a permissive license; test-only ones never are. Checked by tests/unit/test_layout.py. bundled_assets (files shipped inside the OCC, each with its license) and tools_run_not_shipped (programs the checks run when installed) are kept by hand.",
+ "_what": "Every package LabLynx OAP needs. Runtime ones are installed on the server and must be under a permissive license; test-only ones never are. Checked by tests/unit/test_layout.py. bundled_assets (files shipped inside LabLynx OAP, each with its license) and tools_run_not_shipped (programs the checks run when installed) are kept by hand.",
  "runtime": [
   {
    "name": "annotated-doc",
@@ -20,6 +20,11 @@
    "name": "asn1crypto",
    "version": "1.5.1",
    "license": "MIT"
+  },
+  {
+   "name": "bcrypt",
+   "version": "4.3.0",
+   "license": "Apache-2.0"
   },
   {
    "name": "cffi",
@@ -154,9 +159,24 @@
    "license": "MIT"
   },
   {
+   "name": "lxml",
+   "version": "6.1.3",
+   "license": "BSD-3-Clause"
+  },
+  {
    "name": "packaging",
    "version": "26.3",
    "license": "Apache-2.0 OR BSD-2-Clause"
+  },
+  {
+   "name": "pikepdf",
+   "version": "10.17.0",
+   "license": "MPL-2.0"
+  },
+  {
+   "name": "pillow",
+   "version": "13.0.0",
+   "license": "MIT-CMU"
   },
   {
    "name": "pluggy",
@@ -176,10 +196,16 @@
  ],
  "bundled_assets": [
   {
-   "name": "DejaVu Sans, DejaVu Sans Bold (occ/exports/fonts)",
+   "name": "DejaVu Sans, DejaVu Sans Bold (oap/exports/fonts)",
    "version": "2.37 (Debian fonts-dejavu-core 2.37-8build1)",
    "license": "Bitstream-Vera (DejaVu changes public domain)",
-   "why": "embedded, subset, in PDF/A exports, so a PDF/A file carries its fonts; license text in occ/exports/fonts/LICENSE-DejaVu"
+   "why": "embedded, subset, in PDF/A exports, so a PDF/A file carries its fonts; license text in oap/exports/fonts/LICENSE-DejaVu"
+  },
+  {
+   "name": "Lucide icons (admin/vendor/icons.svg, seventeen icons, from lucide-static)",
+   "version": "0.460.0",
+   "license": "ISC",
+   "why": "the icons of LabLynx OAP Admin; the license text is in admin/vendor/third-party-notices.txt"
   }
  ],
  "tools_run_not_shipped": [
@@ -187,25 +213,13 @@
    "name": "minisign",
    "version": "0.12",
    "license": "ISC",
-   "why": "the unit tests verify OCC signatures with the stock tool when it is installed, so a signature is proved readable by others; OCC_MINISIGN names it, or PATH"
+   "why": "the unit tests verify LabLynx OAP signatures with the stock tool when it is installed, so a signature is proved readable by others; OCC_MINISIGN names it, or PATH"
   },
   {
    "name": "OpenSSL (openssl ts -verify)",
    "version": "3.5.5 (system)",
    "license": "Apache-2.0",
-   "why": "the unit tests verify OCC timestamp tokens with the stock tool, so a token is proved readable by others"
-  },
-  {
-   "name": "veraPDF greenfield",
-   "version": "1.30.3",
-   "license": "GPL-3.0-or-later OR MPL-2.0",
-   "why": "validates the OCC's PDF/A-2b output when OCC_VERAPDF names it; run as a checker only, never shipped or imported"
-  },
-  {
-   "name": "Eclipse Temurin JRE",
-   "version": "21.0.13",
-   "license": "GPL-2.0 WITH Classpath-exception-2.0",
-   "why": "runs veraPDF; not shipped"
+   "why": "the unit tests verify LabLynx OAP timestamp tokens with the stock tool, so a token is proved readable by others"
   }
  ]
 }

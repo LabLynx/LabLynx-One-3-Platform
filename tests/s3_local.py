@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-"""A local S3-compatible stand-in for the OCC's store tests. Never a cloud account.
+"""A local S3-compatible stand-in for LabLynx OAP's store tests. Never a cloud account.
 
     with LocalS3(moto_server_path) as s3:      # s3.endpoint, s3.access_key, s3.secret_key
         ...
 
 It runs moto's server (moto, Apache-2.0, installed in its own virtual environment, never in the
-OCC's) on 127.0.0.1 on a free port, waits until it answers, and stops it by its process id
-afterwards. OCC_TEST_MOTO names the moto_server program; without it the S3 tests are skipped.
+LabLynx OAP's) on 127.0.0.1 on a free port, waits until it answers, and stops it by its process id
+afterwards. OAP_TEST_MOTO names the moto_server program; without it the S3 tests are skipped.
 """
 import os
 import signal
@@ -24,8 +24,8 @@ def _free_port():
 
 
 class LocalS3:
-    access_key = "occ-test-access"
-    secret_key = "occ-test-secret-not-a-real-one"
+    access_key = "oap-test-access"
+    secret_key = "oap-test-secret-not-a-real-one"
 
     def __init__(self, program):
         self.program = program

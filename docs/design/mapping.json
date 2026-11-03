@@ -12,7 +12,7 @@
  "authfail": [
   "not carried",
   "-",
-  "password sign-in failures; the OCC has no password sign-in"
+  "password sign-in failures; LabLynx OAP has no password sign-in"
  ],
  "branding": [
   "carried",
@@ -187,7 +187,7 @@
  "idps": [
   "carried",
   "idps",
-  "the 3.x entity id differs; the identity provider registers the OCC as a new service provider"
+  "the 3.x entity id differs; the identity provider registers LabLynx OAP as a new service provider"
  ],
  "idps_certs": [
   "carried",

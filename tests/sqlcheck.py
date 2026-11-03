@@ -2,9 +2,9 @@
 # Copyright (c) 2026 LabLynx, Inc.
 """No SQL built from text: every statement is parameterized, and a name enters SQL only through db.ident().
 
-    ~/.local/venvs/occ/bin/python tests/sqlcheck.py [paths...]     exit 1 and list every finding
+    ~/.local/venvs/oap/bin/python tests/sqlcheck.py [paths...]     exit 1 and list every finding
 
-Every statement the OCC package (occ/occ) hands to the database must be SQL text written in the
+Every statement LabLynx OAP package (oap/oap) hands to the database must be SQL text written in the
 code. Values travel as parameters; the only text allowed into a statement besides literals is an
 identifier from a closed list. The check reads the source (Python's own parser) and follows, inside
 each function, where the text handed to the database came from. A piece of SQL text is SAFE when it is:
@@ -29,21 +29,22 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OCC = os.path.dirname(HERE)
-PACKAGE = os.path.join(OCC, "occ")
+OAP_DIR = os.path.dirname(HERE)
+PACKAGE = os.path.join(OAP_DIR, "oap")
 
 SINK_METHODS = {"all", "one", "val", "run", "script", "execute_simple"}
 SINK_RECEIVERS = {"tx", "con", "self", "self.con"}
 
 # (relative file, function): reason. Kept short on purpose.
 EXCEPTIONS = {
-    ("occ/perms/engine.py", "list_filter"):
+    ("oap/perms/engine.py", "_any_of"):
         "ORs the renderings of the RULES table (one per rule, each literal text around the alias and "
-        "the right, both passed through db.ident at the top of list_filter); "
-        "tests/unit/test_permissions.py proves the SQL and the Python forms agree",
-    ("occ/db/migrate.py", "migrate"):
+        "the right, both passed through db.ident at the top of list_filter and of reach); "
+        "tests/unit/test_permissions.py proves the SQL and the Python forms agree, and "
+        "tests/unit/test_list_reach.py that reach's conditions are the whole rule",
+    ("oap/db/migrate.py", "migrate"):
         "applies the migration files, which are SQL text written in the repository and checksummed",
-    ("occ/search/grammar.py", "compile_extended"):
+    ("oap/search/grammar.py", "compile_extended"):
         "the search grammar compiles a parsed expression into SQL from a fixed table of field "
         "renderings; every value the person typed becomes a parameter",
 }
@@ -61,7 +62,7 @@ def _name(node):
 class Module:
     def __init__(self, path):
         self.path = path
-        self.rel = os.path.relpath(path, OCC)
+        self.rel = os.path.relpath(path, OAP_DIR)
         with open(path, encoding="utf-8") as fh:
             self.tree = ast.parse(fh.read(), path)
         self.consts = {}          # module-level names bound exactly once
@@ -322,7 +323,7 @@ def check(root=PACKAGE):
     return Checker(modules(root)).run()
 
 
-def check_source(text, rel="occ/sample.py"):
+def check_source(text, rel="oap/sample.py"):
     """Check one piece of source (the negative tests use this); EXCEPTIONS do not apply."""
     m = Module.__new__(Module)
     m.path, m.rel = rel, rel

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields are eLabFTW's names; a line naming one of the platform's own routes is not covered
 """Bookings and request actions (on a record, and across records): the booking rules, overlap 409,
 who may move and cancel, both time forms (ISO 8601 and the 2.x form), and requests with their notification."""
 import datetime as dt
@@ -12,7 +13,7 @@ def _id(r):
 
 def _audit(pool, category):
     with pool.tx() as tx:
-        return tx.all("SELECT * FROM occ.audit_events WHERE category = :c ORDER BY id", c=category)
+        return tx.all("SELECT * FROM oap.audit_events WHERE category = :c ORDER BY id", c=category)
 
 
 def _t(days=1, hour=10, minute=0):
@@ -145,11 +146,11 @@ def test_request_actions(client, world, pool):
                        json={"target_userid": world.users["bea"], "target_action": 40},
                        headers=world.h("alice")).status_code == 400
     # open requests across records: bob sees it as target; bea does not see others' requests
-    mine = client.get("/api/v2/occ/request_actions", params={"target_userid": "me"}, headers=world.h("bob")).json()
+    mine = client.get("/api/v2/oap/request_actions", params={"target_userid": "me"}, headers=world.h("bob")).json()
     assert any(x["id"] == rid and x["kind"] == "experiments" for x in mine)
-    assert client.get("/api/v2/occ/request_actions", params={"target_userid": bob},
+    assert client.get("/api/v2/oap/request_actions", params={"target_userid": bob},
                       headers=world.h("bea")).status_code == 403
-    assert any(x["id"] == rid for x in client.get("/api/v2/occ/request_actions", params={"target_userid": bob},
+    assert any(x["id"] == rid for x in client.get("/api/v2/oap/request_actions", params={"target_userid": bob},
                                                   headers=world.h("admin")).json())
     # done by the target; withdrawing is the requester's only
     r = client.patch("/api/v2/experiments/%d/request_actions/%d" % (xid, rid), json={"action": "done"},

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields are eLabFTW's names; a line naming one of the platform's own routes is not covered
 """Uploads, exports (one record or a list, by format=, and the export queue) and import: files are
 stored once by SHA-256, and no SQL is built from text."""
 import csv
@@ -9,7 +10,7 @@ import json
 import os
 import zipfile
 
-from occ.exports import eln, pdf
+from oap.exports import eln, pdf
 
 
 def _new(client, world, who="alice", kind="experiments", **body):
@@ -38,9 +39,9 @@ def test_upload_is_stored_once_per_sha256_and_reads_back(client, world, cfg, poo
     assert r2.status_code == 201
     assert os.path.exists(_blob_path(cfg, data))
     with pool.tx() as tx:
-        assert tx.val("SELECT count(*) FROM occ.file_blobs WHERE sha256 = :s", s=hashlib.sha256(data).digest()) == 1
-        assert tx.val("SELECT count(*) FROM occ.uploads WHERE sha256 = :s", s=hashlib.sha256(data).digest()) == 2
-        assert tx.val("SELECT count(*) FROM occ.audit_events WHERE category = 'upload.add' AND record_id = :r",
+        assert tx.val("SELECT count(*) FROM oap.file_blobs WHERE sha256 = :s", s=hashlib.sha256(data).digest()) == 1
+        assert tx.val("SELECT count(*) FROM oap.uploads WHERE sha256 = :s", s=hashlib.sha256(data).digest()) == 2
+        assert tx.val("SELECT count(*) FROM oap.audit_events WHERE category = 'upload.add' AND record_id = :r",
                       r=eid) == 2
     meta = client.get("/api/v2/experiments/%d/uploads/%d" % (eid, uid), headers=world.h("alice")).json()
     assert meta["real_name"] == "one.txt" and meta["comment"] == "first" and meta["type"] == "experiments"
@@ -83,7 +84,7 @@ def test_upload_locked_record_refuses(client, world):
 def test_upload_too_large_is_413(client, world, pool):
     eid = _new(client, world, title="Big")
     with pool.tx() as tx:
-        tx.run("INSERT INTO occ.site_config (name, value) VALUES ('max_upload_size', '1000') "
+        tx.run("INSERT INTO oap.site_config (name, value) VALUES ('upload_max_size', '1000') "
                "ON CONFLICT (name) DO UPDATE SET value = EXCLUDED.value")
     try:
         r = _upload(client, world, eid, "big.bin", b"x" * 1001)
@@ -91,7 +92,7 @@ def test_upload_too_large_is_413(client, world, pool):
         assert client.get("/api/v2/import", headers=world.h("alice")).json()["max_filesize"] == 1000
     finally:
         with pool.tx() as tx:
-            tx.run("DELETE FROM occ.site_config WHERE name = 'max_upload_size'")
+            tx.run("DELETE FROM oap.site_config WHERE name = 'upload_max_size'")
 
 
 def test_edit_replace_delete_and_version_chain(client, world, pool):
@@ -110,7 +111,7 @@ def test_edit_replace_delete_and_version_chain(client, world, pool):
     assert client.get("/api/v2/experiments/%d/uploads/%d" % (eid, uid), params={"format": "binary"},
                       headers=world.h("alice")).content == b"version one"
     with pool.tx() as tx:
-        row = tx.one("SELECT version, replaces_id FROM occ.uploads WHERE id = :i", i=new)
+        row = tx.one("SELECT version, replaces_id FROM oap.uploads WHERE id = :i", i=new)
     assert row == {"version": 2, "replaces_id": uid}
     current = client.get("/api/v2/experiments/%d/uploads" % eid, headers=world.h("alice")).json()
     assert [u["id"] for u in current] == [new]
@@ -124,7 +125,7 @@ def test_immutable_upload_refuses_change(client, world, pool):
     eid = _new(client, world, title="Immutable")
     uid = int(_upload(client, world, eid).headers["location"].rsplit("/", 1)[-1])
     with pool.tx() as tx:
-        tx.run("UPDATE occ.uploads SET immutable = true WHERE id = :i", i=uid)
+        tx.run("UPDATE oap.uploads SET immutable = true WHERE id = :i", i=uid)
     assert client.delete("/api/v2/experiments/%d/uploads/%d" % (eid, uid), headers=world.h("alice")).status_code == 403
     r = client.post("/api/v2/experiments/%d/uploads/%d" % (eid, uid), files={"file": ("x", b"y")},
                     data={"action": "replace"}, headers=world.h("alice"))
@@ -135,7 +136,7 @@ def test_compatibility_download_keeps_migrated_links_working(client, world, pool
     eid = _new(client, world, title="Compat")
     uid = int(_upload(client, world, eid, "c.txt", b"compat bytes").headers["location"].rsplit("/", 1)[-1])
     with pool.tx() as tx:
-        sn = tx.val("SELECT storage_name FROM occ.uploads WHERE id = :i", i=uid)
+        sn = tx.val("SELECT storage_name FROM oap.uploads WHERE id = :i", i=uid)
     r = client.get("/app/download.php", params={"f": sn, "name": "c.txt"}, headers=world.h("bob"))
     assert r.status_code == 200 and r.content == b"compat bytes"
     assert client.get("/app/download.php", params={"f": sn}, headers=world.h("bea")).status_code == 404
@@ -180,7 +181,7 @@ def test_record_exports_csv_json_pdf_zip_eln(client, world):
     r = g("zip")
     z = zipfile.ZipFile(io.BytesIO(r.content))
     names = z.namelist()
-    assert any(n.endswith("-OCC-PDF.pdf") for n in names) and any(n.endswith("/export.json") for n in names)
+    assert any(n.endswith("-LabLynx_OAP-PDF.pdf") for n in names) and any(n.endswith("/export.json") for n in names)
     assert any(n.endswith("/data.csv") for n in names)
     r = g("eln")
     z = zipfile.ZipFile(io.BytesIO(r.content))
@@ -196,7 +197,7 @@ def test_record_exports_csv_json_pdf_zip_eln(client, world):
     assert r.status_code == 200 and r.content.startswith(b"%PDF-1.7") and b"<pdfaid:part>2</pdfaid:part>" in r.content
     r = g("zipa")
     z = zipfile.ZipFile(io.BytesIO(r.content))
-    pdfa = [n for n in z.namelist() if n.endswith("-OCC-PDFA.pdf")]
+    pdfa = [n for n in z.namelist() if n.endswith("-LabLynx_OAP-PDFA.pdf")]
     assert len(pdfa) == 1 and b"/OutputIntents" in z.read(pdfa[0])
     assert any(n.endswith("/data.csv") for n in z.namelist())
     assert g("docx").status_code == 400
@@ -271,7 +272,7 @@ def test_eln_reader_refuses_paths_outside_the_archive():
 
 
 def test_export_queue_renders_through_the_worker(client, world, cfg, pool):
-    from occ.worker import runner
+    from oap.worker import runner
     eid = _new(client, world, title="Queued export")
     r = client.post("/api/v2/exports", json={"format": "json", "experiments": [eid]}, headers=world.h("alice"))
     assert r.status_code == 201
@@ -294,18 +295,18 @@ def test_export_queue_renders_through_the_worker(client, world, cfg, pool):
 
 
 def test_change_feed_lists_readable_changes_since_a_cursor(client, world):
-    start = client.get("/api/v2/occ/changes", headers=world.h("alice")).json()
+    start = client.get("/api/v2/oap/changes", headers=world.h("alice")).json()
     assert start["changes"] == [] and start["next_cursor"].isdigit()
     eid = _new(client, world, title="Feed me")
     client.patch("/api/v2/experiments/%d" % eid, json={"title": "Fed"}, headers=world.h("alice"))
-    page = client.get("/api/v2/occ/changes", params={"cursor": start["next_cursor"]}, headers=world.h("alice")).json()
-    mine = [c for c in page["changes"] if c["kind"] == "experiments" and c["id"] == eid]
+    page = client.get("/api/v2/oap/changes", params={"cursor": start["next_cursor"]}, headers=world.h("alice")).json()
+    mine = [c for c in page["changes"] if c["kind"] == "entries" and c["id"] == eid]
     assert len(mine) == 1 and mine[0]["op"] == "create"
-    later = client.get("/api/v2/occ/changes", params={"cursor": page["next_cursor"]}, headers=world.h("alice")).json()
+    later = client.get("/api/v2/oap/changes", params={"cursor": page["next_cursor"]}, headers=world.h("alice")).json()
     assert later["changes"] == []
-    other = client.get("/api/v2/occ/changes", params={"cursor": start["next_cursor"]}, headers=world.h("bea")).json()
-    assert not any(c["id"] == eid and c["kind"] == "experiments" for c in other["changes"])   # not readable by bea
-    assert client.get("/api/v2/occ/changes", params={"cursor": "0", "team": "1"},
+    other = client.get("/api/v2/oap/changes", params={"cursor": start["next_cursor"]}, headers=world.h("bea")).json()
+    assert not any(c["id"] == eid and c["kind"] == "entries" for c in other["changes"])   # not readable by bea
+    assert client.get("/api/v2/oap/changes", params={"cursor": "0", "team": "1"},
                       headers=world.h("alice")).status_code == 403
 
 

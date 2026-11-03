@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields are eLabFTW's names; a line naming one of the platform's own routes is not covered
 """Teams, groups, team tags, users, the person's own lists, sessions and the write policy:
 administering teams, groups and users, API keys, to-do lists, favorite tags, notifications, signature
 keys, the audit log read, the session (read, switch team, sign out), history notes and read-only mode."""
 import json
 
-from occ.auth import apikeys, sessions
+from oap.auth import apikeys, sessions
 
 
 def _id(r):
@@ -15,7 +16,7 @@ def _id(r):
 
 def _audit(pool, category, **where):
     with pool.tx() as tx:
-        rows = tx.all("SELECT * FROM occ.audit_events WHERE category = :c ORDER BY id", c=category)
+        rows = tx.all("SELECT * FROM oap.audit_events WHERE category = :c ORDER BY id", c=category)
     return [r for r in rows if all(r.get(k) == v for k, v in where.items())]
 
 
@@ -89,7 +90,7 @@ def test_groups_create_rename_members_delete(client, world, pool):
 
 
 # --------------------------------------------------------------------------------- team tags
-def test_team_tag_rename_merge_and_delete(client, world):
+def test_team_tag_rename_refused_merge_and_delete(client, world):
     A = world.teams["A"]
     h = world.h("alice")
     e1 = _id(client.post("/api/v2/experiments", json={"title": "tag one"}, headers=h))
@@ -106,8 +107,8 @@ def test_team_tag_rename_merge_and_delete(client, world):
     assert any(x["id"] == e1 for x in found)                         # search follows the rename
     r = client.patch("/api/v2/teams/%d/tags/%d" % (A, tags["ttg-old"]), json={"tag": "ttg-target"},
                      headers=world.h("admin"))
-    assert r.json()["id"] == tags["ttg-target"]                      # merged into the existing tag
-    assert [t["tag"] for t in client.get("/api/v2/experiments/%d/tags" % e1, headers=h).json()] == ["ttg-target"]
+    assert r.status_code == 400                                      # onto an existing tag: refused, not merged
+    assert [t["tag"] for t in client.get("/api/v2/experiments/%d/tags" % e1, headers=h).json()] == ["ttg-renamed"]
     assert client.delete("/api/v2/teams/%d/tags/%d" % (A, tags["ttg-target"]), headers=world.h("admin")).status_code == 204
     assert client.get("/api/v2/experiments/%d/tags" % e2, headers=h).json() == []
 
@@ -115,6 +116,8 @@ def test_team_tag_rename_merge_and_delete(client, world):
 # ------------------------------------------------------------------------------------- users
 def test_user_edits_by_self_admin_and_sysadmin(client, world, pool):
     alice = world.users["alice"]
+    # a person renames themselves only where the site allows it (test_change_identity.py)
+    assert client.patch("/api/v2/config", json={"allow_users_change_identity": "1"}, headers=world.h("sys")).status_code == 200
     r = client.patch("/api/v2/users/me", json={"lastname": "Tested", "limit_nb": 25}, headers=world.h("alice"))
     assert r.status_code == 200 and r.json()["lastname"] == "Tested" and r.json()["limit_nb"] == 25
     assert client.patch("/api/v2/users/me", json={"limit_nb": 0}, headers=world.h("alice")).status_code == 400
@@ -163,8 +166,8 @@ def test_api_keys_are_shown_once_and_never_stored(client, world, pool):
     key = r.json()["key"]
     assert apikeys.KEY_RE.match(key)
     with pool.tx() as tx:
-        assert not tx.val("SELECT count(*) FROM occ.api_keys WHERE hash = :k OR name = :k", k=key)
-        assert not tx.val("SELECT count(*) FROM occ.audit_events WHERE position(:k in coalesce(new_value, '') || "
+        assert not tx.val("SELECT count(*) FROM oap.api_keys WHERE hash = :k OR name = :k", k=key)
+        assert not tx.val("SELECT count(*) FROM oap.audit_events WHERE position(:k in coalesce(new_value, '') || "
                           "coalesce(old_value, '') || coalesce(detail::text, '')) > 0", k=key)
     listed = client.get("/api/v2/apikeys", headers=h).json()
     mine = next(k for k in listed if k["name"] == "probe key")
@@ -176,6 +179,60 @@ def test_api_keys_are_shown_once_and_never_stored(client, world, pool):
     assert client.delete("/api/v2/apikeys/%d" % mine["id"], headers=world.h("alice")).status_code == 403
     assert client.delete("/api/v2/apikeys/%d" % mine["id"], headers=h).status_code == 204
     assert client.get("/api/v2/users/me", headers={"Authorization": key}).status_code == 401
+
+
+def test_a_key_carried_from_elabftw_works_and_moves_to_the_oap_form(client, world, pool):
+    import secrets as _s
+    import bcrypt
+    from oap.sync import apply as A, mapping as M
+    secret = _s.token_hex(44)[:87]          # eLabFTW's keys are longer than the 72 bytes bcrypt reads
+    php = "$2y$" + bcrypt.hashpw(secret.encode()[:72], bcrypt.gensalt(rounds=4)).decode()[4:]
+    with pool.tx() as tx:
+        tx.run("INSERT INTO oap.api_keys (id, user_id, team_id, name, hash_scheme, hash, can_write) "
+               "VALUES (4242, :u, :t, 'carried', 'legacy-bcrypt', :h, true)", u=world.users["bob"], t=world.teams["A"], h=php)
+    key = "4242-" + secret
+    assert client.get("/api/v2/users/me", headers={"Authorization": "4242-x" + secret[1:]}).status_code == 401
+    r = client.get("/api/v2/users/me", headers={"Authorization": key})
+    assert r.status_code == 200 and r.json()["userid"] == world.users["bob"]
+    with pool.tx() as tx:
+        row = tx.one("SELECT hash, hash_scheme, migrated_hash FROM oap.api_keys WHERE id = 4242")
+        spec = next(sp for sp in M.SPECS if sp.oap == "api_keys")
+        seen = A.finish_projection(tx, spec, {"4242": dict(tx.one(
+            "SELECT %s FROM oap.api_keys WHERE id = 4242" % ", ".join(spec.cols)))}, None, None)["4242"]
+    assert row["hash_scheme"] == "hmac-sha256" and row["migrated_hash"] == php and row["hash"] != php
+    assert seen["hash"] == php and seen["hash_scheme"] == "legacy-bcrypt"     # the sync still sees eLabFTW's row
+    assert client.get("/api/v2/users/me", headers={"Authorization": key}).status_code == 200   # again, now without bcrypt
+    assert client.get("/api/v2/users/me", headers={"Authorization": "4242-x" + secret[1:]}).status_code == 401
+    assert client.get("/api/v2/users/me", headers={"Authorization": "oap_4242_" + "A" * 43}).status_code == 401
+    with pool.tx() as tx:
+        tx.run("UPDATE oap.api_keys SET revoked_at = now() WHERE id = 4242")
+    assert client.get("/api/v2/users/me", headers={"Authorization": key}).status_code == 401
+
+
+def test_sync_run_is_asked_for_by_a_sysadmin_and_runs_one_at_a_time(client, world, pool):
+    from oap.worker import jobs
+    url = "/api/v2/oap/sync/run"
+    assert client.post(url, json={"mode": "sync"}, headers=world.h("admin")).status_code == 403      # sysadmins only
+    assert client.post(url, json={"mode": "sync"}, headers=world.h("sys_site")).status_code == 403   # a read-only key
+    assert client.post(url, json={"mode": "everything"}, headers=world.h("sys")).status_code == 400
+    with pool.tx() as tx:
+        tx.run("UPDATE oap.sync_settings SET direction = 'off', enabled = false WHERE id = 1")
+    r = client.post(url, json={"mode": "sync"}, headers=world.h("sys"))
+    assert r.status_code == 409 and "switched off" in r.json()["message"]
+    r = client.post(url, json={"mode": "reconcile"}, headers=world.h("sys"))
+    assert r.status_code == 202 and r.json()["mode"] == "reconcile"
+    jid = r.json()["run_id"]
+    assert client.post(url, json={"mode": "reconcile"}, headers=world.h("sys")).status_code == 409   # one at a time
+    with pool.tx() as tx:
+        taken = jobs.claim(tx, "general-worker")
+        assert taken is None or taken["kind"] not in jobs.SYNC_KINDS                         # never a sync job
+        if taken is not None:
+            tx.run("UPDATE oap.jobs SET state = 'queued', locked_by = NULL WHERE id = :i", i=taken["id"])
+        row = tx.one("SELECT kind, state, payload FROM oap.jobs WHERE id = :i", i=jid)
+        assert row["kind"] == "reconcile" and row["state"] == "queued"                    # the general worker left it
+        status = client.get("/api/v2/oap/sync", headers=world.h("sys")).json()
+        assert status["pending"] == 1
+        tx.run("UPDATE oap.jobs SET state = 'done', finished_at = now() WHERE id = :i", i=jid)
 
 
 def test_todo_favtags_notifications_sigkeys(client, world, pool):
@@ -197,9 +254,9 @@ def test_todo_favtags_notifications_sigkeys(client, world, pool):
     assert client.get("/api/v2/favtags", headers=h).json() == []
 
     with pool.tx() as tx:
-        nid = tx.val("INSERT INTO occ.notifications (user_id, category, body) VALUES (:u, 90, CAST(:b AS jsonb)) "
+        nid = tx.val("INSERT INTO oap.notifications (user_id, category, body) VALUES (:u, 90, CAST(:b AS jsonb)) "
                      "RETURNING id", u=world.users["bob"], b='{"action": "review"}')
-        tx.val("INSERT INTO occ.notifications (user_id, category, body) VALUES (:u, 20, '{}') RETURNING id",
+        tx.val("INSERT INTO oap.notifications (user_id, category, body) VALUES (:u, 20, '{}') RETURNING id",
                u=world.users["bob"])
     n = client.get("/api/v2/users/me/notifications", headers=h).json()
     assert {x["id"] for x in n} >= {nid} and next(x for x in n if x["id"] == nid)["body"] == {"action": "review"}
@@ -213,14 +270,14 @@ def test_todo_favtags_notifications_sigkeys(client, world, pool):
 def test_session_read_switch_and_sign_out(client, world, pool, cfg):
     pepper = apikeys.read_pepper(cfg.api_key_pepper_file)
     with pool.tx() as tx:
-        tx.run("INSERT INTO occ.memberships (user_id, team_id) VALUES (:u, :t) ON CONFLICT DO NOTHING",
+        tx.run("INSERT INTO oap.memberships (user_id, team_id) VALUES (:u, :t) ON CONFLICT DO NOTHING",
                u=world.users["bea"], t=world.teams["C"])
         cookie = sessions.create(tx, pepper, world.users["bea"], world.teams["B"])
     jar = {sessions.COOKIE: cookie}
-    s = client.get("/api/v2/occ/session", cookies=jar).json()
+    s = client.get("/api/v2/oap/session", cookies=jar).json()
     assert s["userid"] == world.users["bea"] and s["team"] == world.teams["B"] and s["via"] == "session"
     assert s["csrf_token"] == sessions.csrf_token_for(pepper, cookie) and s["expires_at"]
-    # a cookie write needs the token or a same-origin Origin; a cross-site browser request is refused
+    # a cookie write needs the token; a cross-site browser request is refused whatever it carries
     assert client.post("/api/v2/todolist", json={"content": "x"}, cookies=jar,
                        headers={"Origin": "https://evil.example"}).status_code == 403
     assert client.post("/api/v2/todolist", json={"content": "x"}, cookies=jar,
@@ -230,38 +287,38 @@ def test_session_read_switch_and_sign_out(client, world, pool, cfg):
     assert client.post("/api/v2/todolist", json={"content": "with token"}, cookies=jar,
                        headers={"X-CSRF-Token": s["csrf_token"]}).status_code == 201
     # switch team: only to a team the person belongs to
-    assert client.patch("/api/v2/occ/session", json={"team": world.teams["A"]}, cookies=jar,
+    assert client.patch("/api/v2/oap/session", json={"team": world.teams["A"]}, cookies=jar,
                         headers={"X-CSRF-Token": s["csrf_token"]}).status_code == 403
-    r = client.patch("/api/v2/occ/session", json={"team": world.teams["C"]}, cookies=jar,
+    r = client.patch("/api/v2/oap/session", json={"team": world.teams["C"]}, cookies=jar,
                      headers={"X-CSRF-Token": s["csrf_token"]})
     assert r.status_code == 200 and r.json()["team"] == world.teams["C"]
     assert client.get("/api/v2/users/me", cookies=jar).json()["team"] == world.teams["C"]
     assert _audit(pool, "auth.switch_team", actor_user_id=world.users["bea"])
     # an API key cannot switch or sign out: it is bound to its team
-    assert client.patch("/api/v2/occ/session", json={"team": world.teams["A"]}, headers=world.h("alice")).status_code == 400
-    assert client.get("/api/v2/occ/session", headers=world.h("alice")).json()["csrf_token"] is None
-    r = client.delete("/api/v2/occ/session", cookies=jar, headers={"X-CSRF-Token": s["csrf_token"]})
-    assert r.status_code == 200 and "occ_session=" in r.headers.get("set-cookie", "")
-    assert client.get("/api/v2/occ/session", cookies=jar).status_code == 401
+    assert client.patch("/api/v2/oap/session", json={"team": world.teams["A"]}, headers=world.h("alice")).status_code == 400
+    assert client.get("/api/v2/oap/session", headers=world.h("alice")).json()["csrf_token"] is None
+    r = client.delete("/api/v2/oap/session", cookies=jar, headers={"X-CSRF-Token": s["csrf_token"]})
+    assert r.status_code == 200 and "oap_session=" in r.headers.get("set-cookie", "")
+    assert client.get("/api/v2/oap/session", cookies=jar).status_code == 401
     assert _audit(pool, "auth.signout", actor_user_id=world.users["bea"])
 
 
 # ------------------------------------------------------------------------------ write policy
 def test_write_policy_switch_and_read_only_refusal(client, world, pool):
-    assert client.patch("/api/v2/occ/write-policy", json={"read_only": 1}, headers=world.h("admin")).status_code == 403
-    r = client.patch("/api/v2/occ/write-policy", json={"read_only": 1}, headers=world.h("sys"))
+    assert client.patch("/api/v2/oap/write-policy", json={"read_only": 1}, headers=world.h("admin")).status_code == 403
+    r = client.patch("/api/v2/oap/write-policy", json={"read_only": 1}, headers=world.h("sys"))
     assert r.status_code == 200 and r.json()["read_only"] == 1
     try:
         r = client.post("/api/v2/todolist", json={"content": "x"}, headers=world.h("alice"))
         assert r.status_code == 403 and r.json()["message"] == "This is a read-only preview of LabLynx.One 3.x."
-        assert client.get("/api/v2/occ/write-policy", headers=world.h("alice")).json()["banner"] == \
-            "LabLynx.One 3.x on OCC: read-only preview"
+        assert client.get("/api/v2/oap/write-policy", headers=world.h("alice")).json()["banner"] == \
+            "LabLynx.One 3.x on LabLynx OAP: read-only preview"
     finally:
         # the sysadmin is not write_exempt in this world and can still turn it off, so read-only mode can never lock everybody out
-        r = client.patch("/api/v2/occ/write-policy", json={"read_only": 0}, headers=world.h("sys"))
+        r = client.patch("/api/v2/oap/write-policy", json={"read_only": 0}, headers=world.h("sys"))
         assert r.status_code == 200 and r.json()["read_only"] == 0
-    assert client.get("/api/v2/occ/write-policy", headers=world.h("alice")).json()["banner"] == \
-        "LabLynx.One 3.x on OCC: changes made here stay in 3.x"
+    assert client.get("/api/v2/oap/write-policy", headers=world.h("alice")).json()["banner"] == \
+        "LabLynx.One 3.x on LabLynx OAP: changes made here stay in 3.x"
     assert [r["new_value"] for r in _audit(pool, "config.update", target="read_only")][-2:] == ["1", "0"]
 
 
@@ -269,22 +326,22 @@ def test_write_policy_switch_and_read_only_refusal(client, world, pool):
 def test_history_note_lands_in_the_changelog(client, world):
     h = world.h("alice")
     eid = _id(client.post("/api/v2/experiments", json={"title": "noted"}, headers=h))
-    r = client.post("/api/v2/occ/experiments/%d/notes" % eid, json={"target": "title", "text": "Typo fixed"}, headers=h)
+    r = client.post("/api/v2/oap/entries/%d/notes" % eid, json={"target": "title", "text": "Typo fixed"}, headers=h)
     assert r.status_code == 201 and "/changelog?cursor=" in r.headers["location"]
     log = client.get("/api/v2/experiments/%d" % eid, headers=h).json()["changelog"]
     assert log[0]["target"] == "title" and log[0]["content"] == "Typo fixed"
-    assert client.post("/api/v2/occ/experiments/%d/notes" % eid, json={"text": "x"},
+    assert client.post("/api/v2/oap/entries/%d/notes" % eid, json={"text": "x"},
                        headers=world.h("bea")).status_code in (403, 404)
-    assert client.post("/api/v2/occ/experiments/%d/notes" % eid, json={"text": ""}, headers=h).status_code == 400
+    assert client.post("/api/v2/oap/entries/%d/notes" % eid, json={"text": ""}, headers=h).status_code == 400
 
 
 # ------------------------------------------------------------------------ site read sides
 def test_site_lists_answer_and_are_guarded(client, world, pool):
     with pool.tx() as tx:
-        tx.run("INSERT INTO occ.idps (name, entityid) VALUES ('Test IdP', 'https://idp.example/metadata')")
-        root = tx.val("INSERT INTO occ.storage_units (name) VALUES ('Building 1') RETURNING id")
-        tx.run("INSERT INTO occ.storage_units (name, parent_id) VALUES ('Room 2', :p)", p=root)
-        tx.run("INSERT INTO occ.compounds (team_id, user_id, name, cas_number, created_by, modified_by, identifiers) "
+        tx.run("INSERT INTO oap.idps (name, entityid) VALUES ('Test IdP', 'https://idp.example/metadata')")
+        root = tx.val("INSERT INTO oap.storage_units (name) VALUES ('Building 1') RETURNING id")
+        tx.run("INSERT INTO oap.storage_units (name, parent_id) VALUES ('Room 2', :p)", p=root)
+        tx.run("INSERT INTO oap.compounds (team_id, user_id, name, cas_number, created_by, modified_by, identifiers) "
                "VALUES (:t, :u, 'Acetone', '67-64-1', :u, :u, '{\"ec_number\": \"200-662-2\"}')",
                t=world.teams["A"], u=world.users["alice"])
     idps = client.get("/api/v2/idps", headers=world.h("sys")).json()

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-"""A local RFC 3161 timestamping authority for the OCC's tests. Never a public one.
+"""A local RFC 3161 timestamping authority for LabLynx OAP's tests. Never a public one.
 
     with LocalTSA(folder) as tsa:      # tsa.url, tsa.ca_pem_path, tsa.tsa_pem_path, tsa.ca_pem
         ...
@@ -10,7 +10,7 @@ critical), listens on 127.0.0.1 on a free port, and answers each TimeStampReq wi
 TimeStampResp whose token is CMS signed data carrying the content type, the message digest, the
 signing time and the ESS signing-certificate-v2 attribute (RFC 5816), so 'openssl ts -verify'
 accepts it. refuse=True makes it answer 'rejection' instead, to test that path. Test tooling only:
-it is never shipped and never part of the OCC.
+it is never shipped and never part of LabLynx OAP.
 """
 import datetime as dt
 import hashlib
@@ -27,7 +27,7 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 def _name(cn):
     return x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, cn),
-                      x509.NameAttribute(NameOID.ORGANIZATION_NAME, "OCC test only")])
+                      x509.NameAttribute(NameOID.ORGANIZATION_NAME, "LabLynx OAP test only")])
 
 
 def _cert(subject, issuer, pub, signer_key, ca=False, tsa=False):
@@ -50,12 +50,13 @@ class LocalTSA:
         self.folder = folder
         self.refuse = refuse
         self.served = 0
+        self.authorization = None                                    # the last request's header, for a check to read
         os.makedirs(folder, exist_ok=True)
         self.ca_key = ec.generate_private_key(ec.SECP256R1())
-        self.ca = _cert(_name("OCC Test TSA Root"), _name("OCC Test TSA Root"), self.ca_key.public_key(), self.ca_key,
+        self.ca = _cert(_name("LabLynx OAP Test TSA Root"), _name("LabLynx OAP Test TSA Root"), self.ca_key.public_key(), self.ca_key,
                         ca=True)
         self.key = ec.generate_private_key(ec.SECP256R1())
-        self.cert = _cert(_name("OCC Test TSA"), self.ca.subject, self.key.public_key(), self.ca_key, tsa=True)
+        self.cert = _cert(_name("LabLynx OAP Test TSA"), self.ca.subject, self.key.public_key(), self.ca_key, tsa=True)
         self.ca_pem = self.ca.public_bytes(serialization.Encoding.PEM).decode()
         self.ca_pem_path = os.path.join(folder, "tsa-ca.pem")
         self.tsa_pem_path = os.path.join(folder, "tsa.pem")
@@ -125,6 +126,7 @@ class LocalTSA:
                 except Exception:                                    # noqa: BLE001
                     out, code = b"bad request", 400
                 tsa.served += 1
+                tsa.authorization = self.headers.get("Authorization")
                 self.send_response(code)
                 self.send_header("Content-Type", "application/timestamp-reply")
                 self.send_header("Content-Length", str(len(out)))

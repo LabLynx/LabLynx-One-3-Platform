@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields are eLabFTW's names; a line naming one of the platform's own routes is not covered
 """Signature keys, signing and trusted timestamps (making a key; the sign and timestamp actions on a record).
 
-What the OCC stores is verified OUTSIDE the OCC: with the stock minisign tool and 'openssl ts -verify'
-when they are installed (OCC_MINISIGN names the tool if it is not on PATH), and always with an
+What LabLynx OAP stores is verified OUTSIDE LabLynx OAP: with the stock minisign tool and 'openssl ts -verify'
+when they are installed (OAP_MINISIGN names the tool if it is not on PATH), and always with an
 independent reading of each published format. The timestamping authority is a local one this test
 runs itself (tests/tsa_local.py); no public authority is ever contacted.
 """
@@ -19,13 +20,13 @@ import zipfile
 
 import pytest
 
-from occ.signing import minisign, tsa
+from oap.signing import minisign, tsa
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from tsa_local import LocalTSA  # noqa: E402
 
 PASS = "a long enough passphrase"
-MINISIGN = os.environ.get("OCC_MINISIGN") or shutil.which("minisign")
+MINISIGN = os.environ.get("OAP_MINISIGN") or shutil.which("minisign")
 OPENSSL = shutil.which("openssl")
 
 
@@ -41,7 +42,7 @@ def _zip(raw):
 
 
 def _independent_verify(data, sig_text, pub_text):
-    """minisign's check from its published format, written here apart from occ.signing."""
+    """minisign's check from its published format, written here apart from oap.signing."""
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
     pk = base64.b64decode(pub_text.strip().splitlines()[1])
     lines = sig_text.strip().splitlines()
@@ -85,7 +86,7 @@ def test_minisign_formats_round_trip_and_refuse_a_wrong_passphrase():
 
 
 @pytest.mark.skipif(not MINISIGN, reason="the minisign tool is not installed")
-def test_the_stock_minisign_tool_reads_what_the_occ_writes_and_the_reverse(tmp_path):
+def test_the_stock_minisign_tool_reads_what_the_oap_writes_and_the_reverse(tmp_path):
     kp = minisign.generate()
     assert _tool_verifies(tmp_path, b"payload\n", kp.sign(b"payload\n", "tc"), kp.public_file())
     assert not _tool_verifies(tmp_path, b"payload!\n", kp.sign(b"payload\n", "tc"), kp.public_file())
@@ -153,12 +154,12 @@ def test_signing_stores_a_verifiable_archive_and_an_immutable_comment(client, wo
     assert client.delete("/api/v2/experiments/%d/comments/%d" % (eid, cms[0]["id"]), headers=h).status_code == 403
     # the passphrase reaches no audit row
     with pool.tx() as tx:
-        rows = tx.all("SELECT category, new_value, detail::text AS d FROM occ.audit_events WHERE record_id = :r "
+        rows = tx.all("SELECT category, new_value, detail::text AS d FROM oap.audit_events WHERE record_id = :r "
                       "AND kind_id = 1", r=eid)
         assert any(r["category"] == "record.sign" and r["new_value"] == "sign (Authorship)" for r in rows)
         assert all(PASS not in (r["new_value"] or "") + (r["d"] or "") for r in rows)
         allrows = tx.val("SELECT string_agg(coalesce(new_value,'') || coalesce(detail::text,''), ' ') "
-                         "FROM occ.audit_events")
+                         "FROM oap.audit_events")
         assert PASS not in allrows
 
     # a replaced key: the old one goes to state 2 and its signature still verifies
@@ -186,8 +187,8 @@ def test_signing_marks_an_open_sign_request_done(client, world, pool):
                      headers=world.h("alice"))
     assert r.status_code == 200, r.text
     with pool.tx() as tx:
-        rid = tx.val("SELECT rid FROM occ.records WHERE kind_id = 1 AND id = :i", i=eid)
-        assert tx.val("SELECT count(*) FROM occ.request_actions WHERE rid = :r AND state = 1 AND action = 40",
+        rid = tx.val("SELECT rid FROM oap.records WHERE kind_id = 1 AND id = :i", i=eid)
+        assert tx.val("SELECT count(*) FROM oap.request_actions WHERE rid = :r AND state = 1 AND action = 40",
                       r=rid) == 0
 
 
@@ -195,9 +196,9 @@ def test_signing_marks_an_open_sign_request_done(client, world, pool):
 def _set(pool, **values):
     with pool.tx() as tx:
         for k, v in values.items():
-            tx.run("DELETE FROM occ.site_config WHERE name = :n", n=k)
+            tx.run("DELETE FROM oap.site_config WHERE name = :n", n=k)
             if v is not None:
-                tx.run("INSERT INTO occ.site_config (name, value) VALUES (:n, :v)", n=k, v=v)
+                tx.run("INSERT INTO oap.site_config (name, value) VALUES (:n, :v)", n=k, v=v)
 
 
 def test_timestamp_without_an_authority_is_refused(client, world, pool):
@@ -230,7 +231,7 @@ def test_timestamp_from_a_local_authority_verifies_with_openssl(client, world, p
     st = tsa.check(files[tok_name], hashlib.sha256(files[pdf_name]).digest(), ca_pem=t.ca_pem)
     assert st.serial
     with pool.tx() as tx:
-        row = tx.one("SELECT t.serial, t.data_sha256 FROM occ.timestamps t JOIN occ.records r ON r.rid = t.rid "
+        row = tx.one("SELECT t.serial, t.data_sha256 FROM oap.timestamps t JOIN oap.records r ON r.rid = t.rid "
                      "WHERE r.kind_id = 1 AND r.id = :i", i=eid)
         assert bytes(row["data_sha256"]) == hashlib.sha256(files[pdf_name]).digest()
     if OPENSSL:
@@ -259,7 +260,7 @@ def test_a_refusing_authority_changes_nothing(client, world, pool, tmp_path):
 
 
 def test_the_audit_checkpoint_carries_an_rfc3161_token(cfg, pool, tmp_path):
-    from occ.worker import handlers
+    from oap.worker import handlers
 
     class Ctx:
         pass
@@ -273,12 +274,12 @@ def test_the_audit_checkpoint_carries_an_rfc3161_token(cfg, pool, tmp_path):
     with LocalTSA(str(tmp_path / "tsa")) as t:
         _set(pool, ts_url=t.url, ts_cert=t.ca_pem)
         with pool.tx() as tx:                      # one more audit row, so the head is new
-            tx.val("SELECT occ.audit_append(CAST(:p AS jsonb))",
+            tx.val("SELECT oap.audit_append(CAST(:p AS jsonb))",
                    p=json.dumps({"actor_kind": "system", "category": "config.update", "target": "test"}))
         res = handlers.audit_verify(ctx, {"id": 0})
     assert res["ok"] and res["timestamped"] and res["checkpoint_id"]
     with pool.tx() as tx:
-        cp = tx.one("SELECT upto_hash, tsa_token, verify_note FROM occ.audit_checkpoints WHERE id = :i",
+        cp = tx.one("SELECT upto_hash, tsa_token, verify_note FROM oap.audit_checkpoints WHERE id = :i",
                     i=res["checkpoint_id"])
     assert "timestamped" in cp["verify_note"]
     st = tsa.check(bytes(cp["tsa_token"]), bytes(cp["upto_hash"]), ca_pem=t.ca_pem)
@@ -292,10 +293,10 @@ def test_the_audit_checkpoint_carries_an_rfc3161_token(cfg, pool, tmp_path):
     _set(pool, ts_url=None, ts_cert=None)
     # without an authority the checkpoint is still written, and says why it has no token
     with pool.tx() as tx:
-        tx.val("SELECT occ.audit_append(CAST(:p AS jsonb))",
+        tx.val("SELECT oap.audit_append(CAST(:p AS jsonb))",
                p=json.dumps({"actor_kind": "system", "category": "config.update", "target": "test2"}))
     res = handlers.audit_verify(ctx, {"id": 0})
     assert res["ok"] and not res["timestamped"]
     with pool.tx() as tx:
-        note = tx.val("SELECT verify_note FROM occ.audit_checkpoints WHERE id = :i", i=res["checkpoint_id"])
+        note = tx.val("SELECT verify_note FROM oap.audit_checkpoints WHERE id = :i", i=res["checkpoint_id"])
     assert "no timestamp authority configured" in note

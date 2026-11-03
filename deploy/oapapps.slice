@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
+# STAGED FOR DEV/OPS. Install as /etc/systemd/system/oapapps.slice, root:root, 0644.
+# Every application together, so applications as a whole cannot starve LabLynx OAP. The name has no dash
+# on purpose: a dash nests a slice, so oap-apps.slice sat inside oap.slice, under its smaller ceiling, and a
+# runaway application could stop the platform.
+[Unit]
+Description=LabLynx OAP applications
+
+[Slice]
+MemoryMax=2G

@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# LabLynx.One OCC (Open Core CMS).
+# LabLynx Open Application Platform (LabLynx OAP).
 
 [project]
-name = "occ"
+name = "oap"
 version = "0.1.0"
-description = "LabLynx.One Open Core CMS: a headless, generic content management system (database, HTTP API, Python backend)."
+description = "LabLynx Open Application Platform: a headless, generic content management system (database, HTTP API, Python backend)."
 license = "AGPL-3.0-only"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
@@ -21,11 +21,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Test-only: never installed by occ-api. httpx brings certifi (MPL-2.0), test use only.
-test = ["pytest==9.2.0", "httpx==0.28.1"]
+# Test-only: never installed by oap-api. httpx brings certifi (MPL-2.0), test use only.
+test = ["pytest==9.2.0", "httpx==0.28.1", "pikepdf==10.17.0"]
 
 [project.scripts]
-occ = "occ.cli:main"
+oap = "oap.cli:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests/unit"]

@@ -1,0 +1,28 @@
+#!/usr/sbin/nft -f
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
+# STAGED FOR DEV/OPS. Install as /usr/local/lib/oap/oap-apps.nft, root:root, 0644.
+# What an application may reach on this server: LabLynx OAP's API and nothing else. oap-app@.service allows
+# localhost and has no port limit, so this table is the limit. Each application's service joins the set when
+# it starts (NFTSet= in the template). Answers to the Host and the web server are established connections, so
+# they pass; an application cannot open a connection to itself, or to any other local port.
+# The port is LabLynx OAP's default. The install writes the port from app_api_base in the Host's settings here.
+define api_port = 8710
+table inet oap_apps
+delete table inet oap_apps
+table inet oap_apps {
+    set apps {
+        type cgroupsv2
+    }
+    chain output {
+        type filter hook output priority filter; policy accept;
+        # The level is the service's depth in the cgroup tree: /oapapps.slice/<service> is 2. A dash in the slice's
+        # name would nest it one deeper. The wrong level matches nothing, so every port would stay open.
+        socket cgroupv2 level 2 @apps jump application
+    }
+    chain application {
+        ct state established,related accept
+        oif "lo" tcp dport $api_port accept
+        counter reject
+    }
+}

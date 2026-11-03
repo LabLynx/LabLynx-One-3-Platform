@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields are eLabFTW's names; a line naming one of the platform's own routes is not covered
 """The file store on disk and on S3, the weekly orphaned-file sweep, the
 identity-provider metadata refresh (action=refresh and the idp-refresh job) and the enabled flag
 on create.
 
 The S3 store runs against a local stand-in (tests/s3_local.py: moto's server, Apache-2.0) when
-OCC_TEST_MOTO names it; no cloud account is ever used."""
+OAP_TEST_MOTO names it; no cloud account is ever used."""
 import hashlib
 import http.server
 import io
@@ -17,27 +18,27 @@ import zipfile
 
 import pytest
 
-from occ import settings as settings_mod
-from occ.files import s3 as s3mod
-from occ.files import store as fstore
-from occ.files import sweep
-from occ.people import idp_refresh
+from oap import settings as settings_mod
+from oap.files import s3 as s3mod
+from oap.files import store as fstore
+from oap.files import sweep
+from oap.people import idp_refresh
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from s3_local import LocalS3  # noqa: E402
 
-MOTO = os.environ.get("OCC_TEST_MOTO")
+MOTO = os.environ.get("OAP_TEST_MOTO")
 
 
 @pytest.fixture(scope="module")
 def s3server():
     if not MOTO:
-        pytest.skip("OCC_TEST_MOTO does not name the S3 stand-in")
+        pytest.skip("OAP_TEST_MOTO does not name the S3 stand-in")
     with LocalS3(MOTO) as s:
         yield s
 
 
-def _s3store(s3server, tmp_path, bucket="occ-test", prefix="t/"):
+def _s3store(s3server, tmp_path, bucket="oap-test", prefix="t/"):
     st = s3mod.S3Store(s3server.endpoint, bucket, "us-east-1", s3server.access_key, s3server.secret_key,
                        prefix=prefix, spool_dir=str(tmp_path))
     st.ensure_bucket()
@@ -72,14 +73,14 @@ def test_the_s3_store_meets_the_contract(s3server, tmp_path):
 
 
 def test_s3_refuses_a_wrong_secret(s3server, tmp_path):
-    good = _s3store(s3server, tmp_path, bucket="occ-auth")
-    bad = s3mod.S3Store(s3server.endpoint, "occ-auth", "us-east-1", s3server.access_key, "wrong", spool_dir=str(tmp_path))
+    good = _s3store(s3server, tmp_path, bucket="oap-auth")
+    bad = s3mod.S3Store(s3server.endpoint, "oap-auth", "us-east-1", s3server.access_key, "wrong", spool_dir=str(tmp_path))
     sha, _n = good.put_bytes(b"signed request")
     assert good.exists(sha)
     # moto accepts any key pair unless told otherwise; what this proves is that the signature is computed
     # from the secret: the two stores send different Authorization headers for the same request.
-    h1 = good._sign("GET", "/occ-auth/x", {}, {}, s3mod.EMPTY_SHA)["Authorization"]
-    h2 = bad._sign("GET", "/occ-auth/x", {}, {}, s3mod.EMPTY_SHA)["Authorization"]
+    h1 = good._sign("GET", "/oap-auth/x", {}, {}, s3mod.EMPTY_SHA)["Authorization"]
+    h2 = bad._sign("GET", "/oap-auth/x", {}, {}, s3mod.EMPTY_SHA)["Authorization"]
     assert h1.split("Signature=")[1] != h2.split("Signature=")[1]
     assert s3server.secret_key not in h1
 
@@ -87,14 +88,14 @@ def test_s3_refuses_a_wrong_secret(s3server, tmp_path):
 def test_uploads_through_the_api_on_s3(s3server, cfg, world, tmp_path):
     """The stored SHA-256 equals the hash of the bytes read back through the API, on S3."""
     from fastapi.testclient import TestClient
-    from occ.main import create_app
+    from oap.main import create_app
     cred = tmp_path / "s3.credentials"
     cred.write_text("%s\n%s\n" % (s3server.access_key, s3server.secret_key))
     os.chmod(cred, 0o600)
-    s3cfg = settings_mod.Settings(**{**cfg.__dict__, "extra": dict(cfg.extra, OCC_FILES_BACKEND="s3",
-                                                                    OCC_S3_ENDPOINT=s3server.endpoint,
-                                                                    OCC_S3_BUCKET="occ-api", OCC_S3_REGION="us-east-1",
-                                                                    OCC_S3_CREDENTIALS_FILE=str(cred))})
+    s3cfg = settings_mod.Settings(**{**cfg.__dict__, "extra": dict(cfg.extra, OAP_FILES_BACKEND="s3",
+                                                                    OAP_S3_ENDPOINT=s3server.endpoint,
+                                                                    OAP_S3_BUCKET="oap-api", OAP_S3_REGION="us-east-1",
+                                                                    OAP_S3_CREDENTIALS_FILE=str(cred))})
     st = fstore.for_settings(s3cfg)
     assert st.backend == "s3"
     st.ensure_bucket()
@@ -145,15 +146,15 @@ def test_the_sweep_removes_old_unregistered_blobs_only(cfg, pool, tmp_path):
     st.put_bytes(b"left by a failed transaction")
     assert sweep.sweep(pool, cfg, store=st)["removed"] == 0 and st.exists(again)
     with pool.tx() as tx:
-        a = tx.one("SELECT actor_kind, detail FROM occ.audit_events WHERE category = 'upload.sweep' ORDER BY id DESC "
+        a = tx.one("SELECT actor_kind, detail FROM oap.audit_events WHERE category = 'upload.sweep' ORDER BY id DESC "
                    "LIMIT 1")
     assert a["actor_kind"] == "system" and a["detail"]["sha256"] == [orphan.hex()]
     with pool.tx() as tx:
-        tx.run("DELETE FROM occ.file_blobs WHERE sha256 = :s", s=kept)
+        tx.run("DELETE FROM oap.file_blobs WHERE sha256 = :s", s=kept)
 
 
 def test_the_sweep_on_s3(s3server, cfg, pool, tmp_path):
-    st = _s3store(s3server, tmp_path, bucket="occ-sweep", prefix="")
+    st = _s3store(s3server, tmp_path, bucket="oap-sweep", prefix="")
     kept, _ = st.put_bytes(b"registered on s3")
     orphan, _ = st.put_bytes(b"orphan on s3")
     with pool.tx() as tx:
@@ -162,11 +163,11 @@ def test_the_sweep_on_s3(s3server, cfg, pool, tmp_path):
     out = sweep.sweep(pool, cfg, store=st, grace_hours=0)
     assert out["removed"] == 1 and st.exists(kept) and not st.exists(orphan)
     with pool.tx() as tx:
-        tx.run("DELETE FROM occ.file_blobs WHERE sha256 = :s", s=kept)
+        tx.run("DELETE FROM oap.file_blobs WHERE sha256 = :s", s=kept)
 
 
 def test_the_sweep_is_a_weekly_job(cfg, pool):
-    from occ.worker import handlers, jobs, schedules  # noqa: F401  (handlers registers the job kinds)
+    from oap.worker import handlers, jobs, schedules  # noqa: F401  (handlers registers the job kinds)
     assert ("files-sweep", "30 3 * * 0", "files-sweep") in schedules.SCHEDULES and "files-sweep" in jobs.HANDLERS
 
 
@@ -210,8 +211,9 @@ def test_parse_reads_providers_and_refuses_tricks():
     a, b = got
     assert a["name"] == "Lab Login" and b["name"] == "Other University"
     assert a["certs"] == [(0, CERT), (1, ENC)] and b["certs"] == [(0, CERT), (1, CERT)]      # no use: both
-    assert sorted(a["endpoints"]) == [(False, 0, "https://idp.example.org/sso"), (False, 1, "https://idp.example.org/sso-post"),
-                                      (True, 0, "https://idp.example.org/slo")]
+    # stored as eLabFTW stores them: 1 HTTP-Redirect, 0 HTTP-POST
+    assert sorted(a["endpoints"]) == [(False, 0, "https://idp.example.org/sso-post"), (False, 1, "https://idp.example.org/sso"),
+                                      (True, 1, "https://idp.example.org/slo")]
     for bad in (b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "aaaa">]><x>&a;</x>', b"not xml", b"<other/>",
                 b'<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" entityID="x"/>'):
         with pytest.raises(idp_refresh.RefreshError):
@@ -244,13 +246,13 @@ def test_fetch_is_https_only_and_reads_a_local_source():
 
 def test_refresh_through_the_api_and_the_job(client, world, pool, monkeypatch, cfg):
     h = world.h("sys")
-    # an existing provider, made enabled=0 on create: the OCC honors it
+    # an existing provider, made enabled=0 on create: LabLynx OAP honors it
     r = client.post("/api/v2/idps", json={"name": "Known", "entityid": "https://known.example.org/idp", "enabled": 0},
                     headers=h)
     assert r.status_code == 201, r.text
     known = int(r.headers["location"].rsplit("/", 1)[-1])
     with pool.tx() as tx:
-        assert tx.val("SELECT enabled FROM occ.idps WHERE id = :i", i=known) is False
+        assert tx.val("SELECT enabled FROM oap.idps WHERE id = :i", i=known) is False
     r = client.post("/api/v2/idps_sources", json={"url": "https://fed.example.org/metadata.xml", "auto_refresh": 1},
                     headers=h)
     sid = int(r.headers["location"].rsplit("/", 1)[-1])
@@ -262,16 +264,16 @@ def test_refresh_through_the_api_and_the_job(client, world, pool, monkeypatch, c
     assert r.status_code == 200, r.text
     assert r.json()["last_fetched_at"]
     with pool.tx() as tx:
-        rows = {x["entityid"]: x for x in tx.all("SELECT * FROM occ.idps")}
+        rows = {x["entityid"]: x for x in tx.all("SELECT * FROM oap.idps")}
         new = rows["https://new.example.org/idp"]
         assert new["enabled"] is False and new["source_id"] == sid and new["name"] == "Other University"
         assert rows["https://known.example.org/idp"]["name"] == "Known"            # the sysadmin's name stays
         assert rows["https://known.example.org/idp"]["enabled"] is False
-        eps = tx.all("SELECT location FROM occ.idp_endpoints WHERE idp_id = :i ORDER BY location", i=known)
+        eps = tx.all("SELECT location FROM oap.idp_endpoints WHERE idp_id = :i ORDER BY location", i=known)
         assert [e["location"] for e in eps] == ["https://idp.example.org/slo", "https://idp.example.org/sso",
                                                 "https://idp.example.org/sso-post"]
     # the daily job does the same for sources with auto_refresh on, and reports a failing one
-    from occ.worker import handlers, runner
+    from oap.worker import handlers, runner
     import logging
     wctx = runner.WorkerCtx(pool=pool, settings=cfg, store=fstore.for_settings(cfg), log=logging.getLogger("t"))
     out = handlers.idp_refresh(wctx, {})
@@ -287,10 +289,10 @@ def test_refresh_through_the_api_and_the_job(client, world, pool, monkeypatch, c
 
 # ------------------------------------------------------------------------------ the secret key file
 def test_init_secret_key_makes_a_private_key_file_once(tmp_path, monkeypatch, capsys, scratchdb):
-    from occ import cli
+    from oap import cli
     path = tmp_path / "etc" / "secret.key"
-    monkeypatch.setenv("OCC_SECRET_KEY_FILE", str(path))
-    monkeypatch.setenv("OCC_ENV_FILE", "/nonexistent")
+    monkeypatch.setenv("OAP_SECRET_KEY_FILE", str(path))
+    monkeypatch.setenv("OAP_ENV_FILE", "/nonexistent")
     assert cli.main(["--database", scratchdb, "init-secret-key"]) == 0
     assert capsys.readouterr().out.strip() == "created"
     first = path.read_bytes()
@@ -301,9 +303,9 @@ def test_init_secret_key_makes_a_private_key_file_once(tmp_path, monkeypatch, ca
 
 def test_sweep_files_command_dry_run(tmp_path, monkeypatch, capsys, scratchdb):
     import json as _json
-    from occ import cli
-    monkeypatch.setenv("OCC_FILES_ROOT", str(tmp_path / "files"))
-    monkeypatch.setenv("OCC_ENV_FILE", "/nonexistent")
+    from oap import cli
+    monkeypatch.setenv("OAP_FILES_ROOT", str(tmp_path / "files"))
+    monkeypatch.setenv("OAP_ENV_FILE", "/nonexistent")
     st = fstore.DiskStore(str(tmp_path / "files"))
     sha, _n = st.put_bytes(b"orphan for the command")
     old = time.time() - 2 * 86400

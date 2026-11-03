@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
+# STAGED FOR DEV/OPS. Install as /etc/systemd/system/oap-app@.service, root:root, 0644.
+# The one template every application runs under. The instance is <app>--<version>. Root installs this
+# once; after that LabLynx OAP Host starts and stops instances and needs no root.
+#
+# DynamicUser gives each instance an account of its own. The application reaches its own code and its own
+# data folder, both at fixed paths, and reaches LabLynx OAP only through the API with its own key. The
+# platform's and the server's settings, web roots and logs are out of sight, and so is every other process.
+# Anything else on the server that is readable by any account (the system's own libraries, /usr, /etc's
+# public files) stays readable, read-only.
+# The Host writes the env file and the two links before it starts the instance. systemd reads the env
+# file as root, so the application never needs to reach the folder it is in.
+[Unit]
+Description=LabLynx OAP application %i
+Requires=oap-apps-firewall.service
+After=network.target oap-apps-firewall.service
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Type=exec
+Slice=oapapps.slice
+DynamicUser=yes
+EnvironmentFile=/etc/oap-apps/%i.env
+Environment=PYTHONPATH=/opt/lablynx/app/server/lib PYTHONDONTWRITEBYTECODE=1 OAP_APP_DATA=/opt/lablynx/data
+WorkingDirectory=/opt/lablynx/app/server
+# With no limit loaded the application does not start: oap-apps.nft is what holds it to the API's port.
+ExecStartPre=+/usr/sbin/nft list set inet oap_apps apps
+ExecStart=/usr/bin/python3 /opt/lablynx/app/server/app.py
+Restart=on-failure
+RestartSec=3
+UMask=0000
+
+# Everything of the platform's and of other applications is out of sight. The tmpfs hides all of
+# /opt/lablynx; the two binds put back this application's own code, read-only, and its data.
+TemporaryFileSystem=/opt/lablynx:ro
+BindReadOnlyPaths=/var/lib/oap-host/instances/%i/app:/opt/lablynx/app
+BindPaths=/var/lib/oap-host/instances/%i/data:/opt/lablynx/data
+InaccessiblePaths=-/etc/oap -/etc/oap-demo -/etc/oap-host -/etc/oap-apps -/etc/lablynx -/var/www -/var/log -/var/lib/oap -/var/lib/oap-demo -/var/lib/oap-host -/var/lib/oap-apps -/var/run/postgresql -/run/postgresql -/opt/lablynx/oap -/opt/lablynx/oap-current
+# Other processes are invisible, and /proc shows only process folders: no kernel settings, memory or CPU details.
+ProtectProc=invisible
+ProcSubset=pid
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+CapabilityBoundingSet=
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+# Network sockets only. AF_UNIX is left out on purpose: it is how PostgreSQL is reached on this server.
+RestrictAddressFamilies=AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+NFTSet=cgroup:inet:oap_apps:apps
+MemoryMax=512M
+TasksMax=128

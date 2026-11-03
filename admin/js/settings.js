@@ -1,0 +1,207 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 LabLynx, Inc.
+// Every screen here is one route, GET and PATCH /config. A save sends only what changed.
+import { call } from './api.js';
+import { attempt, button, field, h, save, say, tile } from './ui.js';
+
+const GROUPS = [
+  ['Messages', [
+    { name: 'announcement', label: 'Announcement', kind: 'long', hint: 'Shown to everyone who is signed in.' },
+    { name: 'login_announcement', label: 'Sign-in announcement', kind: 'long', hint: 'Shown before people sign in.' },
+    { name: 'support_url', label: 'Support address' },
+    { name: 'logout_url', label: 'Address after signing out' },
+  ]],
+  ['Revisions', [
+    { name: 'max_revisions', label: 'Revisions kept for each entry or item', kind: 'number' },
+    { name: 'min_days_revisions', label: 'Days to keep every revision', kind: 'number' },
+    { name: 'min_delta_revisions', label: 'Characters changed before a new revision is kept', kind: 'number' },
+  ]],
+  ['Teams', [
+    { name: 'allow_purge', label: 'Allow a team\'s entries and items to be purged', kind: 'check' },
+  ]],
+];
+
+const MAIL_GROUPS = [
+  ['Mail server', [
+    { name: 'smtp_address', label: 'Server address' },
+    { name: 'smtp_port', label: 'Port', kind: 'number' },
+    { name: 'smtp_encryption', label: 'Encryption', kind: 'choice', choices: [['', 'None'], ['tls', 'STARTTLS'], ['ssl', 'TLS']] },
+    { name: 'smtp_verify_cert', label: 'Check the server\'s certificate', kind: 'check' },
+    { name: 'smtp_username', label: 'Sign-in', hint: 'Leave empty if the server takes mail without one.' },
+    { name: 'smtp_password', label: 'Password', kind: 'secret' },
+  ]],
+  ['Messages', [
+    { name: 'mail_from', label: 'From address' },
+    { name: 'mail_subject_prefix', label: 'Subject prefix' },
+    { name: 'email_send_grouped', label: 'Group a person\'s notifications into one email', kind: 'check' },
+  ]],
+];
+
+const BASE_HINT = 'Off, no entry or item can be given this access. One that already has it keeps it.';
+
+const SECURITY_GROUPS = [
+  ['Compatibility API', [
+    { name: 'inventory_require_edit_rights', label: 'Only a person with the matching right may change location records', kind: 'check' },
+    // oap-vocabulary: begin compatibility-api - the setting's Compatibility API name, sent as it is and never shown
+    { name: 'compounds_require_edit_rights', label: 'Only a person with the matching right may change catalog records', kind: 'check' },
+    // oap-vocabulary: end
+  ]],
+  ['Permissions', [
+    { name: 'allow_permission_full', label: 'Allow access for anyone with the link', kind: 'check', hint: BASE_HINT },
+    { name: 'allow_permission_organization', label: 'Allow access for every signed-in person', kind: 'check', hint: BASE_HINT },
+    { name: 'allow_permission_team', label: 'Allow access for the members of the team', kind: 'check', hint: BASE_HINT },
+    { name: 'allow_permission_user', label: 'Allow access for the owner and team administrators', kind: 'check', hint: BASE_HINT },
+    { name: 'allow_permission_useronly', label: 'Allow access for the owner only', kind: 'check', hint: BASE_HINT },
+    { name: 'allow_users_change_identity', label: 'People may change their own name and email address', kind: 'check', hint: 'Off, only a site administrator can change them.' },
+  ]],
+];
+
+const STORAGE_GROUPS = [
+  ['Uploads', [
+    { name: 'upload_max_size', label: 'Largest upload, in bytes', kind: 'number', hint: 'A change takes effect on the next upload. Empty or 0 means 100 MB. The web server caps each request too, so a higher number does not raise what it accepts.' },
+  ]],
+];
+
+const OTHER_GROUPS = [
+  ['Timestamping', [
+    { name: 'ts_authority', label: 'Authority name', hint: 'Recorded with each timestamp.' },
+    { name: 'ts_url', label: 'Authority address' },
+    { name: 'ts_login', label: 'Sign-in', hint: 'Leave empty if the authority takes requests without one.' },
+    { name: 'ts_password', label: 'Password', kind: 'secret' },
+    { name: 'ts_cert', label: 'Authority certificate', kind: 'long', hint: 'In PEM form. Each timestamp is checked against it.' },
+    { name: 'ts_limit', label: 'Timestamp limit', kind: 'number', hint: 'Above 0, each timestamp counts against the balance. 0 means no limit.' },
+    { name: 'ts_balance', label: 'Timestamp balance', kind: 'number', hint: 'Timestamps left. With a limit set, timestamping stops at 0.' },
+  ]],
+];
+
+const isOn = (v) => ['1', 'true', 'yes', 'on'].includes(String(v).toLowerCase());
+const text = (v) => (v === null || v === undefined ? '' : String(v));
+
+function control(item, conf) {
+  const v = text(conf[item.name]);
+  if (item.kind === 'secret') return h('input', { type: 'password', name: item.name, autocomplete: 'new-password' });
+  if (item.kind === 'long') return h('textarea', { name: item.name }, v);
+  if (item.kind === 'check') return h('input', { type: 'checkbox', name: item.name, checked: isOn(v) });
+  if (item.kind === 'number') return h('input', { type: 'number', min: '0', step: '1', name: item.name, value: v });
+  if (item.kind === 'choice') {
+    return h('select', { name: item.name }, item.choices.map(([value, label]) => h('option', { value, selected: value === v.toLowerCase() || undefined }, label)));
+  }
+  return h('input', { type: 'text', name: item.name, value: v, autocomplete: 'off' });
+}
+
+function read(control) {
+  if (control.type === 'checkbox') return control.checked ? '1' : '0';
+  return control.value;
+}
+
+// What a field holds when nobody has touched it, in the form read() gives. A secret is never read back.
+function baseline(item, conf) {
+  if (item.kind === 'secret') return '';
+  const v = text(conf[item.name]);
+  return item.kind === 'check' ? (isOn(v) ? '1' : '0') : v;
+}
+
+function changes(form, groups, conf) {
+  const out = {};
+  for (const [, items] of groups) {
+    for (const item of items) {
+      const value = read(form.elements[item.name]);
+      if (value !== baseline(item, conf)) out[item.name] = value;
+    }
+  }
+  return out;
+}
+
+const secretWords = (isSet) => (isSet
+  ? 'A password is stored. It cannot be read back. Type here only to replace it.'
+  : 'No password is stored.');
+
+const savedCount = (n) => `Saved ${n} setting${n === 1 ? '' : 's'}.`;
+
+// One form over /config. A secret field can be set, replaced and cleared, and says only whether one is stored.
+export function configForm(first, groups, saveWord, savedWords = savedCount) {
+  let conf = first;
+  const items = groups.flatMap(([, list]) => list);
+  const secrets = items.filter((item) => item.kind === 'secret').map(({ name }) => name);
+  const hintOf = (item) => item.hint || (item.kind === 'secret' ? secretWords(conf[`${item.name}_is_set`]) : undefined);
+  const form = h('form', { class: 'panel', onsubmit: (e) => {
+    e.preventDefault();
+    attempt(async () => {
+      const send = changes(form, groups, conf);
+      const count = Object.keys(send).length;
+      if (!count) { say('Nothing has changed.'); return; }
+      conf = await call('PATCH', '/config', send);
+      showSecrets();
+      say(savedWords(count));
+    });
+  } }, groups.map(([legend, list]) => h('fieldset', null, h('legend', null, legend),
+    list.map((item) => field(item.label, control(item, conf), hintOf(item))))));
+  const clears = secrets.map((name) => button('Clear stored password', () => attempt(async () => {
+    conf = await call('PATCH', '/config', { [name]: '' });
+    say('The stored password is cleared.');
+    showSecrets();
+  }), { write: true }));
+  function showSecrets() {
+    secrets.forEach((name, i) => {
+      const box = form.elements[name];
+      box.value = '';
+      document.getElementById(box.getAttribute('aria-describedby')).textContent = secretWords(conf[`${name}_is_set`]);
+      clears[i].hidden = !conf[`${name}_is_set`];
+    });
+  }
+  form.append(h('div', { class: 'actions' }, save(saveWord), clears));
+  secrets.forEach((name, i) => { clears[i].hidden = !conf[`${name}_is_set`]; });
+  return form;
+}
+
+export async function settings(el) {
+  const conf = await call('GET', '/config');
+  el.append(h('h1', { tabindex: '-1' }, 'Site settings'),
+    h('p', { class: 'lead' }, 'Settings not listed here can be changed through the API.'),
+    configForm(conf, GROUPS, 'Save settings'));
+}
+
+export async function mail(el) {
+  const conf = await call('GET', '/config');
+  const form = configForm(conf, MAIL_GROUPS, 'Save mail settings', () => 'Mail settings saved.');
+
+  const to = h('input', { type: 'email', required: true, autocomplete: 'off' });
+  const test = h('form', { class: 'panel', onsubmit: (e) => {
+    e.preventDefault();
+    attempt(async () => {
+      await call('POST', '/instance', { action: 'test', email: to.value.trim() });
+      say(`Test email sent to ${to.value.trim()}.`);
+    });
+  } }, h('h2', null, 'Test email'), h('p', { class: 'lead' }, 'Save your changes first. The answer comes from the mail server.'),
+  field('Send to', to), h('button', { type: 'submit', class: 'primary', write: true }, 'Send test email'));
+  el.append(h('h1', { tabindex: '-1' }, 'Mail'),
+    h('p', { class: 'lead' }, 'Onboarding emails and the email domain are left out because the platform does not act on them, and onboarding text a team sets for itself is the team\'s.'),
+    form, test);
+}
+
+export async function security(el) {
+  const conf = await call('GET', '/config');
+  el.append(h('h1', { tabindex: '-1' }, 'Security'),
+    h('p', { class: 'lead' }, 'People sign in through identity providers, so password, lockout and two-factor rules are the provider\'s and are left out here.'),
+    configForm(conf, SECURITY_GROUPS, 'Save security settings'));
+}
+
+export async function storage(el) {
+  const [conf, info, health] = await Promise.all([call('GET', '/config'), call('GET', '/info'), call('GET', '/oap/health')]);
+  const state = health.checks.file_store;
+  const good = state === 'ok';
+  el.append(h('h1', { tabindex: '-1' }, 'File storage'),
+    h('p', { class: 'lead' }, 'Where files are kept is set on the server, so it is left out here.'),
+    h('dl', { class: 'tiles' },
+      tile('Stored', info.uploads_filesize_sum_formatted),
+      tile('File store', good ? 'Healthy' : 'Not healthy', good ? 'good' : 'bad')),
+    good ? null : h('p', { class: 'lead' }, `File store: ${state}`),
+    configForm(conf, STORAGE_GROUPS, 'Save file storage settings'));
+}
+
+export async function other(el) {
+  const conf = await call('GET', '/config');
+  el.append(h('h1', { tabindex: '-1' }, 'Other server settings'),
+    h('p', { class: 'lead' }, 'Revisions, announcements and the support address are on Site settings, and settings the platform stores but never acts on are left out here.'),
+    configForm(conf, OTHER_GROUPS, 'Save server settings'));
+}

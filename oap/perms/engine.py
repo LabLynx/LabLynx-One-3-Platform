@@ -1,0 +1,186 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
+"""The one permission engine: every permission decision is made here and nowhere else.
+
+Every read and write decision and every list filter comes from the RULES table below. Each rule
+has two renderings of the same condition: `py` decides one record already in memory, `sql` is a
+WHERE fragment for lists. check() ORs the py forms, list_filter() ORs the sql forms, so a rule is
+added or changed in one place; tests/unit/test_permissions.py proves the two agree on generated
+record/person pairs. reach() deals the same sql forms into two halves, so a list can look through
+each with its own index; it is a way of looking, and list_filter() still decides.
+
+    allowed(right) = owner
+                  OR base >= 40                                   (40 every signed-in person, 50 link)
+                  OR (base >= 30 AND record.team IN member_teams)
+                  OR (base >= 20 AND record.team IN admin_teams)
+                  OR the person, one of their teams or one of their groups is on the record's list
+
+Writing additionally needs the record not deleted; locks are decided by write_block(). A
+site-scope key (sysadmins only) reads every record; a sysadmin has no implicit record access.
+
+A job (an application's key that names nobody, holding api:jobs.write) is not a person and none of the rules above are for
+it. Its reach is the team admin's rule alone and nothing more of it: a record whose write base is 20 or above, in a team the
+job serves, not deleted. A locked record stays refused, because a job never unlocks. job_reach() and job_filter() are that
+rule's two renderings.
+
+One thing stands above the rules. A request confined to one team (Principal.only_team) reaches nothing outside it,
+because the owner rule, a base of 40 or 50 and a person on a record's list ask nothing about a team, so narrowing the
+person's memberships does not stop at the team's edge. check() and the sql renderings both start from it.
+"""
+from dataclasses import dataclass
+
+from ..db import ident, sql_fragment
+
+READ, WRITE, BOOK = "r", "w", "b"
+_BASE_COL = {READ: "canread_base", WRITE: "canwrite_base", BOOK: "canbook_base"}
+BASES = (10, 20, 30, 40, 50)
+BASE_HUMAN = {10: "Only the owner", 20: "Only owner and admins", 30: "Only members of the team",
+              40: "Every connected user", 50: "Anyone with the link"}
+
+
+@dataclass(frozen=True)
+class Rule:
+    name: str
+    py: object      # (principal, record, right) -> bool
+    sql: object     # (alias, right) -> SQL text using the :p_* parameters from params()
+    apart: bool = False     # reach() gives this rule a half of its own: it reads another table
+
+
+def _base(rec, right):
+    v = rec.get(_BASE_COL[right])
+    return v if v is not None else 0
+
+
+RULES = (
+    Rule("owner",
+         lambda p, r, right: r["owner_id"] == p.user_id,
+         lambda a, right: "%s.owner_id = :p_uid" % a),
+    Rule("organization",
+         lambda p, r, right: _base(r, right) >= 40,
+         lambda a, right: "%s.%s >= 40" % (a, _BASE_COL[right])),
+    Rule("team",
+         lambda p, r, right: _base(r, right) >= 30 and r["team_id"] in p.member_teams,
+         lambda a, right: "(%s.%s >= 30 AND %s.team_id = ANY(CAST(:p_members AS int[])))" % (a, _BASE_COL[right], a)),
+    Rule("team admins",
+         lambda p, r, right: _base(r, right) >= 20 and r["team_id"] in p.admin_teams,
+         lambda a, right: "(%s.%s >= 20 AND %s.team_id = ANY(CAST(:p_admins AS int[])))" % (a, _BASE_COL[right], a)),
+    Rule("named",
+         lambda p, r, right: any(
+             (kind == "t" and pid in p.member_teams) or (kind == "g" and pid in p.group_ids)
+             or (kind == "u" and pid == p.user_id)
+             for (rt, kind, pid) in (r.get("access") or ()) if rt == right),
+         lambda a, right: ("EXISTS (SELECT 1 FROM oap.record_access ra WHERE ra.rid = %s.rid AND ra.access_right = '%s' "
+                           "AND ((ra.principal = 't' AND ra.principal_id = ANY(CAST(:p_members AS int[]))) "
+                           "OR (ra.principal = 'g' AND ra.principal_id = ANY(CAST(:p_groups AS int[]))) "
+                           "OR (ra.principal = 'u' AND ra.principal_id = :p_uid)))") % (a, right),
+         apart=True),
+)
+
+
+def params(p):
+    """The parameters every sql rendering uses."""
+    out = {"p_uid": p.user_id, "p_members": sorted(p.member_teams), "p_admins": sorted(p.admin_teams),
+           "p_groups": sorted(p.group_ids)}
+    if p.only_team is not None:
+        out["p_only_team"] = p.only_team
+    return out
+
+
+def out_of_reach(p, rec):
+    """Whether this record lies outside the one team the request is confined to. To such a request it does not exist."""
+    return p.only_team is not None and rec["team_id"] != p.only_team
+
+
+def check(p, rec, right=READ):
+    """May principal p use `right` on this record? rec needs owner_id, team_id, the base columns,
+    state, and access: a collection of (right, principal kind, principal id)."""
+    if out_of_reach(p, rec):
+        return False
+    if right == READ and p.site_scope:
+        return True
+    if right != READ and rec.get("state") == 3:
+        return False
+    return any(rule.py(p, rec, right) for rule in RULES)
+
+
+ALIASES = frozenset(("r", "t", "o"))
+RIGHTS = frozenset((READ, WRITE, BOOK))
+
+
+@sql_fragment
+def list_filter(p, right=READ, alias="r"):
+    """(SQL condition, params) selecting exactly the records check() allows."""
+    table = ident(alias, ALIASES)
+    right = ident(right, RIGHTS)
+    if right == READ and p.site_scope:
+        return "TRUE", {}
+    if right == READ:
+        return _any_of(p, RULES, table, right), params(p)
+    return "(" + table + ".state <> 3 AND " + _any_of(p, RULES, table, right) + ")", params(p)
+
+
+@sql_fragment
+def _any_of(p, rules, alias, right):
+    """The sql renderings of these rules, ORed, inside the one team when p is confined to one. Its callers pass the alias
+    and the right through db.ident."""
+    rendered = "(" + " OR ".join(rule.sql(alias, right) for rule in rules) + ")"
+    if p.only_team is None:
+        return rendered
+    return "(" + alias + ".team_id = :p_only_team AND " + rendered + ")"
+
+
+@sql_fragment
+def reach(p, right=READ):
+    """((SQL condition, ...), params): the rule as separate halves on the alias r, which together select exactly what
+    list_filter() selects. An OR across the record's own columns and another table leaves the database nothing to do but
+    pass over every record; apart, each half has an index to start from. Every rule falls in a half: the record's own
+    columns unless the rule says it stands apart."""
+    right = ident(right, RIGHTS)
+    if right == READ and p.site_scope:
+        return ("TRUE",), {}
+    together = tuple(rule for rule in RULES if not rule.apart)
+    apart = tuple(rule for rule in RULES if rule.apart)
+    if right == READ:
+        return (_any_of(p, together, "r", right), _any_of(p, apart, "r", right)), params(p)
+    return ("(r.state <> 3 AND " + _any_of(p, together, "r", right) + ")", "(r.state <> 3 AND " + _any_of(p, apart, "r", right) + ")"), params(p)
+
+
+JOB_BASE = 20
+
+
+def job_reach(p, rec):
+    """May this job change this record? Its team is already known to be one the job serves: see out_of_reach."""
+    return rec["canwrite_base"] >= JOB_BASE and rec["state"] != 3
+
+
+@sql_fragment
+def job_filter(p):
+    """(SQL condition, params) selecting exactly the records job_reach() allows, on the alias r."""
+    if p.only_team is None:
+        return "(r.canwrite_base >= %d AND r.state <> 3)" % JOB_BASE, {}
+    return "(r.team_id = :p_only_team AND r.canwrite_base >= %d AND r.state <> 3)" % JOB_BASE, {"p_only_team": p.only_team}
+
+
+def write_block(p, rec, unlocking=False):
+    """Why a permitted writer still may not write now: None, or (status, message).
+
+    A locked record refuses writes (423), except unlocking by the person who locked it, its owner
+    or an admin of its team.
+    """
+    if rec.get("locked"):
+        if unlocking and (rec.get("locked_by") == p.user_id or rec["owner_id"] == p.user_id
+                          or rec["team_id"] in p.admin_teams):
+            return None
+        return (423, "This entry is locked.")
+    return None
+
+
+def readable_or_raise(p, rec, errors):
+    """403 when the record exists in one of the caller's teams, 404 otherwise, so a
+    record outside the caller's teams is not even confirmed to exist."""
+    if rec is None:
+        raise errors.not_found()
+    if not check(p, rec, READ):
+        if rec["team_id"] in p.member_teams:
+            raise errors.forbidden()
+        raise errors.not_found()
