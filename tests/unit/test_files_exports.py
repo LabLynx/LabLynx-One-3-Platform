@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields are eLabFTW's names; a line naming one of the platform's own routes is not covered
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the 2.x notebook's names; a line naming one of the platform's own routes is not covered
 """Uploads, exports (one record or a list, by format=, and the export queue) and import: files are
 stored once by SHA-256, and no SQL is built from text."""
 import csv
@@ -10,7 +10,8 @@ import json
 import os
 import zipfile
 
-from oap.exports import eln, pdf
+from oap.exports import eln
+from oap.pdf import archival as pdf
 
 
 def _new(client, world, who="alice", kind="experiments", **body):
@@ -59,7 +60,7 @@ def test_upload_is_stored_once_per_sha256_and_reads_back(client, world, cfg, poo
 
 def test_upload_permissions_and_names_are_never_paths(client, world, cfg):
     eid = _new(client, world, title="Perm")
-    assert _upload(client, world, eid, who="bea").status_code == 404          # another team: 404, so a record's existence is not disclosed
+    assert _upload(client, world, eid, who="bea").status_code == 403          # another team: 403, as 2.x answers (task 858)
     assert _upload(client, world, eid, who="alice_ro").status_code == 403     # read-only key
     r = _upload(client, world, eid, "../../etc/passwd", b"x")
     assert r.status_code == 201
@@ -71,7 +72,7 @@ def test_upload_permissions_and_names_are_never_paths(client, world, cfg):
     assert client.get("/api/v2/experiments/%d/uploads/%d" % (eid, uid), params={"format": "binary"},
                       headers=world.h("bob")).status_code == 200
     assert client.get("/api/v2/experiments/%d/uploads/%d" % (eid, uid), params={"format": "binary"},
-                      headers=world.h("bea")).status_code == 404
+                      headers=world.h("bea")).status_code == 403  # another team's: 403, as 2.x does (task 858)
 
 
 def test_upload_locked_record_refuses(client, world):
@@ -139,7 +140,7 @@ def test_compatibility_download_keeps_migrated_links_working(client, world, pool
         sn = tx.val("SELECT storage_name FROM oap.uploads WHERE id = :i", i=uid)
     r = client.get("/app/download.php", params={"f": sn, "name": "c.txt"}, headers=world.h("bob"))
     assert r.status_code == 200 and r.content == b"compat bytes"
-    assert client.get("/app/download.php", params={"f": sn}, headers=world.h("bea")).status_code == 404
+    assert client.get("/app/download.php", params={"f": sn}, headers=world.h("bea")).status_code == 403  # another team's: 403, as 2.x does (task 858)
     assert client.get("/app/download.php", params={"f": "zz/none.txt"}, headers=world.h("bob")).status_code == 404
     assert client.get("/app/download.php", params={"f": sn}).status_code == 401
 
@@ -202,7 +203,7 @@ def test_record_exports_csv_json_pdf_zip_eln(client, world):
     assert any(n.endswith("/data.csv") for n in z.namelist())
     assert g("docx").status_code == 400
     assert client.get("/api/v2/experiments/%d" % eid, params={"format": "pdf"},
-                      headers=world.h("bea")).status_code == 404
+                      headers=world.h("bea")).status_code == 403  # another team's: 403, as 2.x does (task 858)
 
 
 def test_list_export_and_sync_limit(client, world):
@@ -271,6 +272,60 @@ def test_eln_reader_refuses_paths_outside_the_archive():
     assert recs[0]["title"] == "R" and [f[0] for f in recs[0]["files"]] == ["ok.txt"]
 
 
+def _crate(content):
+    z = zipfile.ZipFile(io.BytesIO(content))
+    meta = [n for n in z.namelist() if n.endswith("ro-crate-metadata.json")][0]
+    root = meta[: -len("ro-crate-metadata.json")]
+    return z, root, json.loads(z.read(meta))["@graph"]
+
+
+def test_eln_packs_every_linked_record_as_2x_does(client, world):
+    """Decided 2026-11-10, match 2.x: 2.x's .eln export packs, depth-first and once each, every
+    record a record links to (named in its dataset's mentions) and every record linking to it (packed, not mentioned),
+    then theirs in turn, leaving out what the requester may not read. Each is a Dataset in the root's hasPart, with
+    its own files."""
+    a = _new(client, world, title="Linked root")
+    res = _new(client, world, kind="items", title="Linked resource")
+    _upload(client, world, res, "res.txt", b"resource bytes\n", kind="items")
+    back = _new(client, world, title="Back linker")
+    far = _new(client, world, kind="items", title="Far resource")
+    hidden = _new(client, world, who="bob", title="Hidden linker")
+    alone = _new(client, world, title="Not linked")
+    for src, kind, tgt in ((a, "items", res), (back, "items", res), (back, "items", far)):
+        assert client.post("/api/v2/experiments/%d/%s_links/%d" % (src, kind, tgt),
+                           headers=world.h("alice")).status_code == 201
+    assert client.post("/api/v2/experiments/%d/items_links/%d" % (hidden, res), headers=world.h("bob")).status_code == 201
+    assert client.patch("/api/v2/experiments/%d" % hidden, json={"canread": {"base": 10}},
+                        headers=world.h("bob")).status_code == 200
+    r = client.get("/api/v2/experiments/%d" % a, params={"format": "eln"}, headers=world.h("alice"))
+    assert r.status_code == 200
+    z, root, graph = _crate(r.content)
+    by_id = {e["@id"]: e for e in graph}
+    parts = [by_id[p["@id"]] for p in by_id["./"]["hasPart"]]
+    names = [d["name"] for d in parts]
+    # depth-first, as MakeEln: the record, what it links to, then what links to that, then what that links to
+    assert names == ["Linked root", "Linked resource", "Back linker", "Far resource"], names
+    assert "Hidden linker" not in names and "Not linked" not in names
+    ds = {d["name"]: d for d in parts}
+    assert all(d["@type"] == "Dataset" for d in parts)
+    # each dataset's genre in 2.x's words, which an importer reads the entry's kind from
+    assert [ds[n]["genre"] for n in names] == ["experiment", "resource", "experiment", "resource"]
+    assert ds["Linked root"]["mentions"] == [{"@id": ds["Linked resource"]["@id"]}]
+    assert sorted(m["@id"] for m in ds["Back linker"]["mentions"]) == sorted(
+        [ds["Linked resource"]["@id"], ds["Far resource"]["@id"]])
+    assert "mentions" not in ds["Linked resource"] and "mentions" not in ds["Far resource"]
+    # the linked record's own files travel with it, each matching its sha256
+    files = [by_id[p["@id"]] for p in ds["Linked resource"]["hasPart"] if by_id[p["@id"]].get("sha256")]
+    assert [f["name"] for f in files] == ["res.txt"]
+    member = root + files[0]["@id"][2:]
+    assert hashlib.sha256(z.read(member)).hexdigest() == files[0]["sha256"] == hashlib.sha256(b"resource bytes\n").hexdigest()
+    # every dataset folder is distinct; an unlinked record exports alone
+    assert len({d["@id"] for d in parts}) == len(parts)
+    r = client.get("/api/v2/experiments/%d" % alone, params={"format": "eln"}, headers=world.h("alice"))
+    _z, _root, g2 = _crate(r.content)
+    assert [e["name"] for e in g2 if e.get("@type") == "Dataset" and e["@id"] != "./"] == ["Not linked"]
+
+
 def test_export_queue_renders_through_the_worker(client, world, cfg, pool):
     from oap.worker import runner
     eid = _new(client, world, title="Queued export")
@@ -281,7 +336,7 @@ def test_export_queue_renders_through_the_worker(client, world, cfg, pool):
     assert st["state"] == 1 and st["format"] == "json"
     assert client.get("/api/v2/exports/%d" % xid, headers=world.h("bob")).status_code == 403
     assert client.post("/api/v2/exports", json={"format": "json", "experiments": [eid]},
-                       headers=world.h("bea")).status_code == 404           # not readable by bea
+                       headers=world.h("bea")).status_code == 403           # not readable by bea: 403, as 2.x does (task 858)
     assert client.post("/api/v2/exports", json={"format": "json"}, headers=world.h("alice")).status_code == 400
     runner.load_handlers()
     ctx = runner.make_ctx(cfg, pool=pool)
@@ -317,3 +372,104 @@ def test_pdf_writer_wraps_and_paginates():
     data = doc.bytes()
     assert data.startswith(b"%PDF-1.4") and data.count(b"/Type /Page ") > 5
     assert all(pdf.text_width(ln, 10) <= pdf.PAGE_W - 2 * pdf.MARGIN for ln in pdf.wrap("x" * 500, 495, 10))
+
+
+# With the person's "Include PDF attachments in the PDF" on, a record's PDF carries the
+# pages of each attached PDF after its own; off, it does not; a file that is not a readable PDF is named, never breaks it.
+def _three_page_pdf(mark):
+    doc = pdf.Document(title="Attached")
+    for n in range(3):
+        if n:
+            doc._new_page()
+        doc.paragraph("%s page %d" % (mark, n + 1))
+    return doc.bytes()
+
+
+def _pages(data):
+    import pypdf
+    return [p.extract_text() or "" for p in pypdf.PdfReader(io.BytesIO(data)).pages]
+
+
+def _set_pdf_pref(client, world, value):
+    r = client.patch("/api/v2/users/me", json={"append_pdfs": value}, headers=world.h("alice"))
+    assert r.status_code == 200, r.text
+
+
+def _record_with_attachments(client, world, title, mark):
+    eid = _new(client, world, title=title, body="<p>own text</p>")
+    for name, data in (("appendix.pdf", _three_page_pdf(mark)), ("broken.pdf", b"%PDF-1.4 this is not a real PDF"),
+                       ("notes.txt", b"plain text")):
+        assert client.post("/api/v2/experiments/%d/uploads" % eid, files={"file": (name, data, "application/pdf")},
+                           headers=world.h("alice")).status_code == 201
+    return eid
+
+
+def test_record_pdf_appends_attached_pdfs_when_the_person_asks(client, world):
+    eid = _record_with_attachments(client, world, "Attach on", "APPENDED-MARK")
+    get = lambda fmt: client.get("/api/v2/experiments/%d" % eid, params={"format": fmt}, headers=world.h("alice"))
+    try:
+        _set_pdf_pref(client, world, 0)
+        off = _pages(get("pdf").content)
+        assert not any("APPENDED-MARK" in t for t in off)
+        assert not any("PDF attachment:" in t for t in off)
+        _set_pdf_pref(client, world, 1)
+        on = _pages(get("pdf").content)
+        assert len(on) == len(off) + 3
+        assert [t.strip().splitlines()[0] for t in on[-3:]] == ["APPENDED-MARK page %d" % n for n in (1, 2, 3)]
+        own = "\n".join(on[:-3])
+        assert "its 3 pages follow this record" in own
+        assert "not added to this PDF: it could not be read as a PDF" in own        # the broken file is named
+        assert own.count("PDF attachment:") == 2                                    # notes.txt is not a PDF
+        assert "page 1 of %d" % len(on) in on[0]                                   # the footer counts every page
+        # PDF/A: no other file's pages, each PDF attachment named as not added
+        archival = _pages(get("pdfa").content)
+        assert not any("APPENDED-MARK" in t for t in archival)
+        assert "\n".join(archival).replace("\n", " ").count("not added to an archival (PDF/A) copy") == 2
+        # the ZIP's PDF carries them too; the ZIP-A's does not
+        z = zipfile.ZipFile(io.BytesIO(get("zip").content))
+        inner = [n for n in z.namelist() if n.endswith("-LabLynx_OAP-PDF.pdf")][0]
+        assert len(_pages(z.read(inner))) == len(on)
+    finally:
+        _set_pdf_pref(client, world, 0)
+
+
+def test_include_attachments_alone_does_not_append_as_in_2x(client, world):
+    # 2.x's inc_files_pdf only lists the files; appending their pages is append_pdfs alone (decided 2026-11-12)
+    eid = _record_with_attachments(client, world, "Attach list only", "LISTONLY-MARK")
+    r = client.patch("/api/v2/users/me", json={"inc_files_pdf": 1, "append_pdfs": 0}, headers=world.h("alice"))
+    assert r.status_code == 200, r.text
+    try:
+        pdf = client.get("/api/v2/experiments/%d" % eid, params={"format": "pdf"}, headers=world.h("alice"))
+        assert pdf.status_code == 200, pdf.text
+        assert not any("LISTONLY-MARK" in t for t in _pages(pdf.content))
+    finally:
+        client.patch("/api/v2/users/me", json={"inc_files_pdf": 0}, headers=world.h("alice"))
+
+
+def test_list_pdf_puts_each_records_attachments_after_that_record(client, world):
+    b = _new(client, world, title="Attach order B", body="<p>second record</p>")    # the list puts the newest first
+    a = _record_with_attachments(client, world, "Attach order A", "FIRST-MARK")
+    try:
+        _set_pdf_pref(client, world, 1)
+        r = client.get("/api/v2/experiments", params={"format": "pdf", "q": "Attach order"}, headers=world.h("alice"))
+        assert r.status_code == 200, r.text
+        pages = _pages(r.content)
+        first = [i for i, t in enumerate(pages) if "FIRST-MARK" in t]
+        second = [i for i, t in enumerate(pages) if "second record" in t]
+        assert len(first) == 3 and second and max(first) < min(second), (a, b, first, second)
+    finally:
+        _set_pdf_pref(client, world, 0)
+
+
+def test_a_pdf_without_its_cross_reference_table_is_still_appended():
+    """A PDF written by hand without a cross-reference table (no startxref) is read as viewers read it; one with no
+    objects at all is named, never appended."""
+    from oap.exports import render
+    bare = (b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
+            b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 300]/Contents 4 0 R/Resources<<>>>>endobj\n"
+            b"4 0 obj<</Length 27>>stream\n0 0 1 rg 20 20 260 260 re f\nendstream endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n")
+    blob, pages = render._pdf_pages(bare)
+    assert blob is not None and pages == 1
+    assert len(_pages(blob)) == 1
+    assert render._pdf_pages(b"%PDF-1.4 this is not a real PDF") == (None, "it could not be read as a PDF")
+    assert render._pdf_pages(b"") == (None, "it could not be read as a PDF")

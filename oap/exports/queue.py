@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - the Compatibility API's /exports queue, whose request body lists ids under eLabFTW's kind names (Charter Article 8)
+# oap-vocabulary: compatibility-api - the Compatibility API's /exports queue, whose request body lists ids under the Compatibility API's kind names (Charter Article 8)
 """The export queue: a request is a row in oap.exports and an 'export' job;
 the worker renders it into the file store (oap/exports/jobs.py).
 
@@ -20,6 +20,7 @@ from . import render
 KIND_KEYS = ("experiments", "items", "experiments_templates", "items_types")
 STATES = {1: "pending", 2: "processing", 3: "success", 4: "error"}
 MAX_RECORDS = 100000
+MAX_WAITING_PER_PERSON = 3          # pending or processing exports one person may have at once (F-003, test copy)
 
 
 def _ids(v, name):
@@ -50,11 +51,14 @@ def parse(body):
 
 
 def check_readable(tx, p, params):
+    """Every record named must be one the caller may read; the first that is not, in the order named, is refused.
+    Read in one statement per kind (fetch_many, fetch()'s rows), not one per record (under load an
+    export of 96 records was 96 statements, up to 100,000)."""
     for code, ids in params["ids"].items():
         kind = K.get(code)
+        rows = S.fetch_many(tx, p, kind, ids, full=False)
         for i in ids:
-            row = S.fetch(tx, p, kind, i, full=False)
-            engine.readable_or_raise(p, row, errors)
+            engine.readable_or_raise(p, rows.get(int(i)) if S.fits_a_table(i) else None, errors)
 
 
 def create(tx, p, actor, body):
@@ -62,6 +66,10 @@ def create(tx, p, actor, body):
     if p.team_id not in p.member_teams:
         raise errors.forbidden()
     check_readable(tx, p, params)
+    waiting = tx.val("SELECT count(*) FROM oap.exports WHERE requester_id = :u AND state IN (1, 2)", u=p.user_id)
+    if waiting >= MAX_WAITING_PER_PERSON:
+        raise errors.OAPError(429, "Too many exports waiting.",
+                              "You have %d exports waiting; queue another when one has finished." % waiting)
     eid = tx.val("INSERT INTO oap.exports (requester_id, team_id, format, params) VALUES (:u, :t, :f, CAST(:p AS jsonb)) "
                  "RETURNING id", u=p.user_id, t=p.team_id, f=fmt, p=S.jsonb(params))
     from ..worker import jobs

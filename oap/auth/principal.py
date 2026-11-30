@@ -27,7 +27,13 @@ class Principal:
     reads_teams: bool = False          # an application's key on the team reads it holds: any team, on those routes alone
     app_session: int = None            # acting: the application session it presented, named in the audit rows it writes
     job: bool = False                  # an application's key doing a job's work: no person, and only what the job rule opens
-    held: frozenset = field(default_factory=frozenset)   # acting or a job: the permissions in force for the application
+    held: frozenset = field(default_factory=frozenset)   # acting, a job or a key alone: the permissions in force for the application
+    stands_in: frozenset = field(default_factory=frozenset)   # a key alone: the permission standing in for a site administrator on this route
+
+    def stands_in_for(self, permission):
+        """Whether an application's key alone holds this permission where a site administrator is otherwise needed. It is
+        set for one request on the one route packages/limits.py opens with it, never for a person."""
+        return bool(self.limit) and not self.acting and permission in self.stands_in
 
     @property
     def fullname(self):
@@ -55,17 +61,21 @@ def load(tx, user_id, team_id, **extra):
     """A Principal for user_id acting in team_id, read from the database."""
     if not fits_a_table(user_id):
         return None
-    u = tx.one("SELECT id, firstname, lastname, is_sysadmin, write_exempt, validated, archived_at, deleted_at "
-               "FROM oap.users WHERE id = :id", id=user_id)
+    # The person, their memberships and their team groups in ONE statement. Every request reads who is asking,
+    # an acting request twice, and the three reads were three round trips each time.
+    u = tx.one("SELECT u.id, u.firstname, u.lastname, u.is_sysadmin, u.write_exempt, u.validated, u.archived_at, u.deleted_at, "
+               "ARRAY(SELECT m.team_id FROM oap.memberships m WHERE m.user_id = u.id AND NOT m.is_archived) AS member_teams, "
+               "ARRAY(SELECT m.team_id FROM oap.memberships m WHERE m.user_id = u.id AND NOT m.is_archived "
+               "AND m.is_admin) AS admin_teams, "
+               "ARRAY(SELECT gm.group_id FROM oap.team_group_members gm JOIN oap.team_groups g ON g.id = gm.group_id "
+               "JOIN oap.memberships m ON m.team_id = g.team_id AND m.user_id = gm.user_id AND NOT m.is_archived "
+               "WHERE gm.user_id = u.id) AS group_ids "
+               "FROM oap.users u WHERE u.id = :id", id=user_id)
     if u is None or u["deleted_at"] is not None or u["archived_at"] is not None:
         return None
-    mem = tx.all("SELECT team_id, is_admin FROM oap.memberships WHERE user_id = :id AND NOT is_archived", id=user_id)
-    groups = tx.all("SELECT gm.group_id FROM oap.team_group_members gm JOIN oap.team_groups g ON g.id = gm.group_id "
-                    "JOIN oap.memberships m ON m.team_id = g.team_id AND m.user_id = gm.user_id AND NOT m.is_archived "
-                    "WHERE gm.user_id = :id", id=user_id)
     return Principal(user_id=u["id"], team_id=team_id, is_sysadmin=bool(u["is_sysadmin"]),
                      write_exempt=bool(u["write_exempt"]),
-                     member_teams=frozenset(m["team_id"] for m in mem),
-                     admin_teams=frozenset(m["team_id"] for m in mem if m["is_admin"]),
-                     group_ids=frozenset(g["group_id"] for g in groups),
+                     member_teams=frozenset(u["member_teams"] or ()),
+                     admin_teams=frozenset(u["admin_teams"] or ()),
+                     group_ids=frozenset(u["group_ids"] or ()),
                      firstname=u["firstname"], lastname=u["lastname"], **extra)

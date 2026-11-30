@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives compounds, lists, tags and people through the Compatibility API (Charter Article 8), whose paths, bodies and fields are eLabFTW's names
-"""Five answers measured on eLabFTW 5.6.12, the Compatibility API's reference, and what the platform owes for each.
+# oap-vocabulary: compatibility-api - drives compounds, lists, tags and people through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the 2.x notebook's names
+"""Five answers measured on 2.x, the Compatibility API's reference, and what the platform owes for each.
 
 A compound's answer holds the same 62 names whether or not they are set. A row's tags_decoded is a list of objects. A
 person cannot archive themselves, and the answer says they are forbidden. Renaming a team tag onto one that exists is
@@ -18,7 +18,7 @@ What was read, with GET and SELECT only, on 2026-11-02:
 What was assumed, because it could not be read without a write. Each is a line to change here, with the reason, if a
 two-sided run shows otherwise:
   * is_favorite IS TRUE FOR THE READER'S OWN FAVORITES. No row 2.x could show had one. It is a property of who reads, as
-    eLabFTW's name says, and tests/parity/probes_baseline.py records it on both systems.
+    2.x's name says, and tests/parity/probes_baseline.py records it on both systems.
   * THE REFUSED RENAME HAS NO PARTICULAR WORDS. 2.x answered 400; its text was not recorded.
 
 The platform keeps a person's stored limit_nb where one is stored. That differs from what 2.x's API does, on purpose,

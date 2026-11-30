@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-"""Additions under /api/v2/oap/, a path eLabFTW does not use, so they can never collide with the
+"""Additions under /api/v2/oap/, a path the Compatibility API does not use, so they can never collide with the
 Compatibility API: reorder statuses or categories, read the audit log, verify the audit chain, the
-session (read with its CSRF token, switch team, sign out), the structured read-only query, paged
+session (read with its CSRF token, switch team, sign out), a person's other sessions (list them, end one or all of
+them; a site administrator ends all of one person's), the structured read-only query, paged
 change history, history notes, read many records, and the write policy.
 
 A record kind on these routes is the platform's own name (entries, items, entries_templates,
@@ -17,7 +18,7 @@ from ... import errors, timefmt
 from ...audit import read as audit_read
 from ...audit import writer as audit
 from ...auth import principal as principal_mod
-from ...auth import saml, sessions
+from ...auth import handoff, saml, sessions
 from .. import old_names, sso
 from ...people import me as me_svc
 from ...people import service as people_svc
@@ -68,9 +69,15 @@ def changelog(kind: str, rec_id: int, request: Request, c: Ctx = Depends(ctx)):
     with c.pool.tx(readonly=True) as tx:
         row = S.fetch(tx, c.principal, K.own(kind), rec_id, full=False)
         engine.readable_or_raise(c.principal, row, errors)
-        entries = [e for e in S.changelog(tx, row["rid"]) if cursor is None or e["id"] < cursor]
+        entries = S.changelog(tx, row["rid"])
+        if cursor is not None:
+            # the cursor is the id of the entry a page starts at; the history is ordered by time, not by id
+            at = next((i for i, e in enumerate(entries) if e["id"] == cursor), None)
+            if at is None:   # not one of this record's entries (an older link's id + 1): what lies below it, as before
+                at = next((i for i, e in enumerate(entries) if e["id"] < cursor), len(entries))
+            entries = entries[at:]
         page = entries[:limit]
-        return {"entries": page, "next": str(page[-1]["id"]) if len(entries) > limit else None}
+        return {"entries": page, "next": str(entries[limit]["id"]) if len(entries) > limit else None}
 
 
 @router.post("/{kind:ownkind}/batch-read", summary="Read many records by id in one call")
@@ -85,20 +92,57 @@ def batch_read(kind: str, c: Ctx = Depends(ctx), body: Any = Body(None)):
     out = {"records": [], "missing": [], "refused": []}
     with c.pool.tx(readonly=True) as tx:
         k = K.own(kind)
+        try:
+            ids = [int(rid) for rid in ids]
+        except (TypeError, ValueError):
+            raise errors.bad("ids must be numbers")
+        rows = S.fetch_many(tx, c.principal, k, ids)          # one statement for the lot, in the order asked
+        only = set(fields) if isinstance(fields, list) else None
+        readable = []
         for rid in ids:
-            try:
-                rid = int(rid)
-            except (TypeError, ValueError):
-                raise errors.bad("ids must be numbers")
-            row = S.fetch(tx, c.principal, k, rid)
+            row = rows.get(rid)
             if row is None or engine.out_of_reach(c.principal, row):
                 out["missing"].append(rid)
             elif not engine.check(c.principal, row, engine.READ):
                 out["refused"].append(rid)
             else:
-                rec = S.full_shape(tx, c.principal, k, row, c.base_url, with_changelog=False)
-                out["records"].append({f: rec.get(f) for f in fields} if isinstance(fields, list) else rec)
+                readable.append(row)
+        # The parts asked for (comments, steps, uploads, links) read for every record at once, one statement a part
+        parts = S.parts_many(tx, c.principal, list({r["rid"]: r for r in readable}.values()), only)
+        for row in readable:
+            rec = S.full_shape(tx, c.principal, k, row, c.base_url, with_changelog=False, only=only, parts=parts)
+            out["records"].append({f: rec.get(f) for f in fields} if isinstance(fields, list) else rec)
     return c.counted(out, len(out["records"]))
+
+
+@router.post("/{kind:ownkind}/where-found", summary="Where one word is found in the records the caller may read")
+@reads_only
+@acts_for
+def where_found(kind: str, c: Ctx = Depends(ctx), body: Any = Body(None)):
+    """Where one word is found (LabLynx.One's Search): {found: {id: [where it was found]}} for one word, among the live
+    records of one kind in the teams asked for that the caller may read. The contents of attached files are never
+    read: their names and comments are."""
+    from ...search import found as F
+    body = body if isinstance(body, dict) else {}
+    word = body.get("word")
+    if not isinstance(word, str) or not word.strip() or len(word) > 500:
+        raise errors.bad("word: the text to look for, 1 to 500 characters")
+    teams, only = body.get("teams"), body.get("only")
+    if not isinstance(teams, list) or not teams or len(teams) > F.MOST_TEAMS:
+        raise errors.bad("teams: a list of 1 to %d team ids" % F.MOST_TEAMS)
+    if only is not None and (not isinstance(only, list) or len(only) > F.MOST_ONLY):
+        raise errors.bad("only: a list of at most %d record ids, or left out" % F.MOST_ONLY)
+    try:
+        teams = [int(t) for t in teams]
+        only = [int(i) for i in only] if only is not None else None
+        cap = int(F.MOST if body.get("limit") is None else body["limit"])
+    except (TypeError, ValueError):
+        raise errors.bad("teams, only and limit are numbers")
+    if cap < 1 or cap > F.MOST or any(not (0 < t <= principal_mod.MOST_ID) for t in teams):
+        raise errors.bad("limit is 1 to %d; a team id is a positive number" % F.MOST)
+    with c.pool.tx(readonly=True) as tx:
+        got = F.where_found(tx, c.principal, K.own(kind), word, teams, only, cap)
+    return c.counted({"found": {str(i): w for i, w in sorted(got.items())}}, len(got))
 
 
 @router.get("/{kind:ownkind}/extra-fields", summary="One answer for the extra fields of an area")
@@ -113,6 +157,15 @@ def area_extra_fields(kind: str, request: Request, c: Ctx = Depends(ctx)):
         raise errors.bad("Incorrect value for team")
     body, fields = request.app.state.extra_fields.read_counted(c.pool, c.principal, K.own(kind), team)
     return c.counted(Response(body, media_type="application/json"), fields)
+
+
+@router.get("/teams/{team}/member-names", summary="The names of one team's active members")
+@acts_for
+def team_member_names(team: str, c: Ctx = Depends(ctx)):
+    with c.pool.tx(readonly=True) as tx:
+        team_id, names = people_svc.team_member_names(tx, c.principal, team)
+    c.request.state.read_team = team_id          # an acting read's row names the team it answered
+    return c.counted(names)
 
 
 @router.get("/write-policy", summary="Whether the site is read-only and who may write")
@@ -154,6 +207,52 @@ def health(request: Request, c: Ctx = Depends(ctx)):
         raise errors.forbidden("Only a sysadmin can do that.")
     ok, checks = request.app.state.readiness()
     return {"ok": ok, "checks": checks}
+
+
+@router.get("/jobs", summary="The background work: jobs by state, the schedules and the newest jobs (sysadmin)")
+def background_jobs(request: Request, c: Ctx = Depends(ctx)):
+    from ...worker import jobs as jobs_mod
+    if not c.principal.is_sysadmin:
+        raise errors.forbidden("Only a sysadmin can do that.")
+    q = request.query_params
+    state = q.get("state") or None
+    if state is not None and state not in jobs_mod.STATES:
+        raise errors.bad("Incorrect value for state")
+    try:
+        limit = int(q.get("limit") or jobs_mod.SITE_PAGE)
+    except ValueError:
+        raise errors.bad("Incorrect value for limit")
+    if not 1 <= limit <= jobs_mod.SITE_MOST:
+        raise errors.bad("Incorrect value for limit")
+    with c.pool.tx(readonly=True) as tx:
+        out = jobs_mod.site_view(tx, state=state, kind=q.get("kind") or None, limit=limit)
+    for rows, stamps in ((out["schedules"], ("last_run_at", "next_run_at")),
+                         (out["jobs"], ("run_at", "created_at", "finished_at"))):
+        for row in rows:
+            for k in stamps:
+                row[k] = timefmt.out(row[k])
+    return out
+
+
+@router.post("/jobs/{job_id}/retry", summary="Run a failed or dead job again, with a reason (sysadmin, audited)")
+def retry_job(job_id: str, c: Ctx = Depends(ctx), body: Any = Body(None)):
+    from ...worker import jobs as jobs_mod
+    if not c.principal.is_sysadmin:
+        raise errors.forbidden("Only a sysadmin can do that.")
+    if not c.principal.can_write:
+        raise errors.forbidden("This API key is read-only.")
+    try:
+        jid = int(job_id)
+    except ValueError:
+        jid = 0
+    if not 0 < jid < 2 ** 63:
+        raise errors.not_found("No job with that id")
+    reason = body.get("reason") if isinstance(body, dict) else None
+    with c.pool.tx() as tx:
+        row = jobs_mod.retry(tx, c.actor, jid, reason)
+    for k in ("run_at", "created_at", "finished_at"):
+        row[k] = timefmt.out(row[k])
+    return row
 
 
 @router.get("/teams", summary="Every team, with whether it is archived and how many people it has (sysadmin)")
@@ -219,11 +318,95 @@ def session_end(request: Request, c: Ctx = Depends(ctx)):
         # slo=1 also asks the identity provider to end its session: the screen sends the browser to
         # logout_url, and the provider returns it to /auth/saml/sls, which sends it on to next.
         url = sso.logout_url(request, tx, cookie, relay_state=dest) if slo else None
-        sessions.revoke(tx, cookie)
+        handoff.revoke_both(tx, c.settings, cookie)      # at either address, both sessions one sign-in opened
         audit.write(tx, c.actor, "auth.signout", team_id=p.team_id, target="session")
     resp = JSONResponse({"logout_url": url})
     resp.delete_cookie(sessions.cookie_name(c.settings), path=sessions.cookie_path(request.app.state.settings), secure=True, httponly=True, samesite="lax")
     return resp
+
+
+# ------------------------------------------------------------------------------ a person's sessions
+# 3.0.2 review F-020: a person can see the sessions they have open in other browsers and end any of them, and a site
+# administrator can end all of one person's, so a session left open on a shared or lost device can be ended. A session
+# is named by its handle (sessions.handle), never its cookie or stored hash. Ending one ends it as signing out does at
+# that browser: both sessions one sign-in opened on a stack server (handoff.revoke_sign_in), one auth.signout row each.
+# Read-only mode refuses these like any other write: its only exceptions are signing out, switching team and a ticket.
+def _own_sessions(tx, request, c):
+    """The caller's live sessions, each with whether it belongs to the sign-in this request came from."""
+    p = c.principal
+    if p.via != "session":
+        raise errors.bad("This request carries an API key, not a session.")
+    cookie = request.cookies.get(sessions.cookie_name(c.settings))
+    rows = sessions.live(tx, p.user_id)
+    paired = bool(handoff.site(c.settings))
+    here = sessions.hash_cookie(cookie) if cookie else None
+    mine = next((r for r in rows if bytes(r["id_hash"]) == here), None)
+    this_sign_in = sessions.sign_in_key(mine, paired) if mine is not None else None
+    return [(r, sessions.sign_in_key(r, paired) == this_sign_in) for r in rows]
+
+
+def _session_shape(r, current):
+    return {"handle": sessions.handle(r["id_hash"]), "current": current, "team": r["team_id"],
+            "created_at": timefmt.out(r["created_at"]), "last_seen_at": timefmt.out(r["last_seen_at"]),
+            "expires_at": timefmt.out(r["expires_at"]), "user_agent": r["user_agent"]}
+
+
+def _ended(tx, c, rows, by, handle=None):
+    """One auth.signout row for each session ended, as signing out writes; the answer says how many."""
+    for r in rows:
+        detail = {"by": by, "userid": r["user_id"]}
+        if handle:
+            detail["session"] = handle
+        audit.write(tx, c.actor, "auth.signout", team_id=r["team_id"], target="session", detail=detail)
+    return {"ended": len(rows)}
+
+
+@router.get("/sessions", summary="Your live sessions, the one you are using marked current")
+def sessions_list(request: Request, c: Ctx = Depends(ctx)):
+    with c.pool.tx(readonly=True) as tx:
+        return [_session_shape(r, cur) for r, cur in _own_sessions(tx, request, c)]
+
+
+@router.delete("/sessions", summary="End every one of your sessions but the one you are using")
+def sessions_end_others(request: Request, c: Ctx = Depends(ctx)):
+    with c.pool.tx() as tx:
+        ended = []
+        for r, cur in _own_sessions(tx, request, c):
+            if not cur:
+                ended += sessions.revoke_hash(tx, r["id_hash"])
+        return _ended(tx, c, ended, "self")
+
+
+@router.delete("/sessions/{handle}", summary="End one of your sessions by its handle")
+def sessions_end_one(handle: str, request: Request, c: Ctx = Depends(ctx)):
+    with c.pool.tx() as tx:
+        found = next(((r, cur) for r, cur in _own_sessions(tx, request, c) if sessions.handle(r["id_hash"]) == handle),
+                     None)
+        if found is None:       # someone else's, ended or made up: one answer, so a handle says nothing about anyone
+            raise errors.not_found()
+        if found[1]:
+            raise errors.bad("That is the session you are using. Sign out to end it.")
+        rows = handoff.revoke_sign_in(tx, c.settings, bytes(found[0]["id_hash"]))
+        return _ended(tx, c, rows, "self", handle)
+
+
+@router.delete("/users/{user}/sessions", summary="End all of one person's sessions (sysadmin)")
+def user_sessions_end(user: str, c: Ctx = Depends(ctx)):
+    p = c.principal
+    if not p.can_write:
+        raise errors.forbidden("This API key is read-only.")
+    if not p.is_sysadmin:     # as deleting an account: a team admin manages memberships, not a person's sign-ins
+        raise errors.forbidden("Only a sysadmin can end another person's sessions.")
+    try:
+        uid = int(user)
+    except ValueError:
+        raise errors.bad("Incorrect value for user")
+    with c.pool.tx() as tx:
+        if not tx.val("SELECT 1 FROM oap.users WHERE id = :u AND deleted_at IS NULL", u=uid):
+            raise errors.not_found()
+        rows = tx.all("UPDATE oap.sessions SET revoked_at = now() WHERE user_id = :u AND revoked_at IS NULL "
+                      "AND expires_at > now() RETURNING user_id, team_id", u=uid)
+        return _ended(tx, c, rows, "sysadmin")
 
 
 # ------------------------------------------------------------------------------ history notes
@@ -240,9 +423,9 @@ def history_note(kind: str, rec_id: int, c: Ctx = Depends(ctx), body: Any = Body
     with c.pool.tx() as tx:
         row = subs._record(tx, c.principal, k, rec_id)
         eid = audit.write(tx, c.actor, "record.note", kind_id=k.id, record_id=row["id"], rid=row["rid"],
-                          team_id=row["team_id"], target=target or "note", new=text)
+                          team_id=row["team_id"], target=target or "note", new=text, at_once=True)
     return Response(status_code=201, headers={
-        "Location": c.location("oap/%s/%d/changelog?cursor=%d" % (kind, rec_id, eid + 1))})
+        "Location": c.location("oap/%s/%d/changelog?cursor=%d" % (kind, rec_id, eid))})
 
 
 @router.get("/changes", summary="Change feed: records changed since a cursor")

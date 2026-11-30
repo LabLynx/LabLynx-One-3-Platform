@@ -11,12 +11,15 @@ the database alone cannot read it, and the row is cleared by the report of succe
 import hashlib
 import os
 
-from .. import errors, timefmt
+from .. import RUNNING_VERSION, errors, timefmt
 from ..audit import writer as audit
 from ..auth import apikeys
 from ..db import jsonb
 from . import limits
 from . import manifest as M
+from . import outside
+from . import store_requests
+from . import units
 
 ACTIONS = ("install", "update", "remove", "rollback")
 RESULTS = ("ok", "refused", "failed", "rolled_back")
@@ -37,7 +40,21 @@ def _shape(tx, r):
     return {"id": r["id"], "name": r["name"], "version": r["version"], "kind": r["kind"], "publisher": r["publisher"],
             "sha256": _hex(r["sha256"]), "size": r["size"], "permissions": m["permissions"], "requires": m["requires"],
             "depends": m["depends"], "uploaded_by": _by(tx, r["uploaded_by"]), "uploaded_at": timefmt.out(r["uploaded_at"]),
-            "approval": _approval(tx, r)}
+            "approval": _approval(tx, r), "asks": M.asks(m), **{k: m.get(k) for k in M.OPTIONAL_KEYS},
+            "unit_kinds": _unit_kinds(tx, r), "from_store": store_requests.from_store(tx, r["id"])}
+
+
+def _unit_kinds(tx, pkg):
+    """What the approval screen shows of each unit kind: its runtime and limits per unit, the ceiling it suggests, the ceiling
+    approved for the application now, and the memory the ceiling being approved takes at most."""
+    have = units.ceilings(tx, pkg["name"]) if pkg["kind"] == "application" else {}
+    out = []
+    for kind, u in sorted(M.unit_kinds(pkg["manifest"]).items()):
+        ceiling = have[kind]["ceiling"] if kind in have else None
+        out.append({"kind": kind, "for": u["for"], "runtime": u["runtime"], "entry": u["entry"], "health": u["health"], "key": u.get("key") or {},
+                    "suggested": u["ceiling"], "ceiling": ceiling,
+                    "memory_mb_at_most": (u["ceiling"] if ceiling is None else ceiling) * u["runtime"]["memory_mb"]})
+    return out
 
 
 def _approval(tx, pkg):
@@ -88,34 +105,50 @@ def archive(tx, package_id):
     return bytes(r["sha256"]), "%s-%s.oappkg" % (r["name"], r["version"])
 
 
-def approve(tx, actor, p, package_id, body):
-    """An administrator saw what this package asks and said yes, naming exactly that."""
+def approve(tx, actor, p, package_id, body, units_memory_mb=4096, base_url=None):
+    """An administrator saw what this package asks and said yes, naming exactly that: its permissions, and what else it asks
+    (M.asks), which an approval kept beside the permissions, so held() never reads one as a permission. A first approval's
+    named address that leads to this server itself is left out and named in outside_left_out (outside.py; base_url is
+    OAP_BASE_URL)."""
     pkg = _package(tx, package_id)
-    asked = pkg["manifest"]["permissions"]
+    asked, more = pkg["manifest"]["permissions"], M.asks(pkg["manifest"])
     named = (body or {}).get("permissions") if isinstance(body, dict) else None
     if not isinstance(named, list) or sorted(map(str, named)) != sorted(asked):
         raise M.refuse("An approval names exactly what the package asks for: %s." % (", ".join(asked) or "nothing"))
+    also = (body or {}).get("asks", []) if isinstance(body, dict) else []
+    if not isinstance(also, list) or sorted(map(str, also)) != more:
+        raise M.refuse("An approval names exactly what else the package asks for, in asks: %s." % (", ".join(more) or "nothing"))
+    left_out = outside.opened_by_first_approval(tx, actor, p, pkg, base_url)   # before this approval is on the record: the first
+    ceilings = units.from_approval(tx, actor, p, pkg, body, units_memory_mb)
     row = tx.one("INSERT INTO oap.package_approvals (package_id, permissions, approved_by) VALUES (:p, CAST(:j AS jsonb), :u) "
                  "ON CONFLICT (package_id) DO UPDATE SET approved_by = EXCLUDED.approved_by, approved_at = now() "
                  "RETURNING approved_by, approved_at", p=pkg["id"], j=jsonb(asked), u=p.user_id)
-    for permission in asked:
+    for permission in asked + more:
         tx.run("INSERT INTO oap.app_permissions (app, permission, approved_by) VALUES (:a, :m, :u) "
                "ON CONFLICT (app, permission) DO NOTHING", a=pkg["name"], m=permission, u=p.user_id)
     audit.write(tx, actor, "package.approve", target="package", new="%s %s" % (pkg["name"], pkg["version"]),
-                detail={"package_id": pkg["id"], "sha256": _hex(pkg["sha256"]), "permissions": asked})
-    return {"approved_by": _by(tx, row["approved_by"]), "approved_at": timefmt.out(row["approved_at"]),
-            "sha256": _hex(pkg["sha256"]), "permissions": asked}
+                detail={"package_id": pkg["id"], "sha256": _hex(pkg["sha256"]), "permissions": asked, **({"asks": more} if more else {})})
+    return dict({"approved_by": _by(tx, row["approved_by"]), "approved_at": timefmt.out(row["approved_at"]),
+                 "sha256": _hex(pkg["sha256"]), "permissions": asked, "asks": more}, **({"ceilings": ceilings} if ceilings else {}),
+                **({"outside_left_out": left_out} if left_out else {}))
 
 
 def approved_for(tx, app):
-    """What a package's approval gave this application. What a key was approved for is not that, and is left out."""
-    return [r["permission"] for r in tx.all("SELECT permission FROM oap.app_permissions WHERE app = :a AND permission NOT LIKE :k ORDER BY permission",
-                                            a=app, k=limits.ACTING + "%")]
+    """The permissions a package's approval gave this application. What a key was approved for is not that, and neither is
+    what else a package asks (approved_asks_for), so both are left out."""
+    return [r["permission"] for r in tx.all("SELECT permission FROM oap.app_permissions WHERE app = :a AND permission LIKE 'api:%' "
+                                            "ORDER BY permission", a=app)]
+
+
+def approved_asks_for(tx, app):
+    """What else a package's approval gave this application: the words of M.asks."""
+    return [r["permission"] for r in tx.all("SELECT permission FROM oap.app_permissions WHERE app = :a AND permission NOT LIKE 'api:%' "
+                                            "AND permission NOT LIKE :k ORDER BY permission", a=app, k=limits.ACTING + "%")]
 
 
 def running_version(tx, app):
     """What the Host last said is running, or None."""
-    r = tx.one("SELECT action, version FROM oap.host_reports WHERE app = :a AND result IN ('ok', 'rolled_back') "
+    r = tx.one("SELECT action, version FROM oap.host_reports WHERE app = :a AND unit = '' AND result IN ('ok', 'rolled_back') "
                "ORDER BY id DESC LIMIT 1", a=app)
     return None if r is None or r["action"] == "remove" else r["version"]
 
@@ -164,19 +197,26 @@ def unseal_key(pepper, app, blob):
     return _key_cipher(pepper).decrypt(blob[:12], blob[12:], app.encode()).decode()
 
 
-def _application_key(tx, actor, p, pepper, app, scope=None):
+def _application_key(tx, actor, p, pepper, app, scope=None, site_wide=False):
     """The application's sealed key on its first request, or None when it already has a live key. scope is whom the key
-    may name, as a site administrator said in that request; with none it can name nobody."""
+    may name, as the approved package asks; with none it can name nobody. A live key takes the scope the package now asks,
+    with its text unchanged, so an update that gains act-for has it after its approval and one that drops it loses it.
+    site_wide is said in the audit row only: limits.py reads it from the approval on every call, as it reads permissions."""
     live = tx.val("SELECT l.api_key_id FROM oap.key_limits l JOIN oap.api_keys k ON k.id = l.api_key_id "
-                  "WHERE l.app = :a AND k.revoked_at IS NULL", a=app)
+                  "WHERE l.app = :a AND l.role = 'application' AND k.revoked_at IS NULL", a=app)
     if live is not None:
+        was = tx.val("SELECT act_for_scope FROM oap.key_limits WHERE api_key_id = :k", k=live)
+        if was != scope:
+            tx.run("UPDATE oap.key_limits SET act_for_scope = :s WHERE api_key_id = :k", s=scope, k=live)
+            audit.write(tx, actor, "apikey.scope", target="api_key", old=was, new=scope, detail={"api_key_id": live, "app": app})
         return None
-    tx.run("DELETE FROM oap.key_limits WHERE app = :a", a=app)
+    tx.run("DELETE FROM oap.key_limits WHERE app = :a AND role = 'application'", a=app)
     uid = _service_account(tx, actor, "app-%s@oap-service.invalid" % app, "Application", app)
     kid, key = apikeys.create(tx, pepper, uid, p.team_id, "application " + app, can_write=True)
     tx.run("INSERT INTO oap.key_limits (api_key_id, role, app, act_for_scope) VALUES (:k, 'application', :a, :s)", k=kid, a=app, s=scope)
     audit.write(tx, actor, "apikey.create", target="api_key", new="application " + app,
-                detail={"api_key_id": kid, "role": "application", **({"act_for_scope": scope} if scope else {})})
+                detail={"api_key_id": kid, "role": "application", "app": app, **({"act_for_scope": scope} if scope else {}),
+                        **({"site_wide": True} if site_wide else {})})
     return _seal_key(pepper, app, key)
 
 
@@ -209,11 +249,11 @@ def make_acting_key(tx, actor, p, pepper, body):
     permissions = _named_permissions(body)
     tx.run("SELECT pg_advisory_xact_lock(7031002, hashtext(:a))", a=app)
     if tx.val("SELECT l.api_key_id FROM oap.key_limits l JOIN oap.api_keys k ON k.id = l.api_key_id "
-              "WHERE l.app = :a AND k.revoked_at IS NULL", a=app) is not None:
+              "WHERE l.app = :a AND l.role = 'application' AND k.revoked_at IS NULL", a=app) is not None:
         raise errors.conflict("This application already has a live key: revoke it to make another.")
     if "permissions" in body and tx.val("SELECT 1 FROM oap.wanted WHERE app = :a", a=app) is not None:
         raise errors.bad("Incorrect value for permissions: this application's package and its approval say what it holds")
-    tx.run("DELETE FROM oap.key_limits WHERE app = :a", a=app)
+    tx.run("DELETE FROM oap.key_limits WHERE app = :a AND role = 'application'", a=app)
     uid = _service_account(tx, actor, "app-%s@oap-service.invalid" % app, "Application", app)
     kid, key = apikeys.create(tx, pepper, uid, p.team_id, name, can_write=True)
     tx.run("INSERT INTO oap.key_limits (api_key_id, role, app, act_for_scope) VALUES (:k, 'application', :a, :s)", k=kid, a=app, s=scope)
@@ -246,11 +286,19 @@ def want(tx, actor, p, pepper, app, body):
         raise errors.conflict("Version %s is older than %s, which is running. Going back is done on the server, where a "
                               "person sees both versions." % (pkg["version"], now))
     asked = pkg["manifest"]["permissions"]
-    more = sorted(set(asked) - set(approved_for(tx, app)))
+    more = sorted(set(asked) - set(approved_for(tx, app))) + sorted(set(M.asks(pkg["manifest"])) - set(approved_asks_for(tx, app)))
     if more:
         raise errors.conflict("Nobody has approved these for %s: %s." % (app, ", ".join(more)))
+    key = pkg["manifest"].get("key") or {}
+    if "scope" in body and scope != key.get("act_for"):
+        raise errors.conflict("The package for %s does not ask to act for anyone in that scope: a key's scope is what its package asks "
+                              "for (key.act_for) and an administrator approved." % app)
     approval = tx.one("SELECT approved_by, approved_at FROM oap.package_approvals WHERE package_id = :p", p=pkg["id"])
-    sealed = _application_key(tx, actor, p, pepper, app, scope) if pkg["kind"] == "application" else None
+    was = tx.one("SELECT p.manifest FROM oap.wanted w JOIN oap.packages p ON p.id = w.package_id WHERE w.app = :a", a=app)
+    rebrand = {}
+    if was is not None and was["manifest"].get("brand") != pkg["manifest"].get("brand"):
+        rebrand = {"brand": {"old": was["manifest"].get("brand"), "new": pkg["manifest"].get("brand")}}   # a rename is recorded
+    sealed = _application_key(tx, actor, p, pepper, app, key.get("act_for"), key.get("site_wide") is True) if pkg["kind"] == "application" else None
     tx.run("INSERT INTO oap.wanted (app, package_id, action, approved_by, approved_at, app_key_sealed, requested_by, requested_at) "
            "VALUES (:a, :p, 'install', :by, :at, :s, :u, clock_timestamp()) "
            "ON CONFLICT (app) DO UPDATE SET package_id = EXCLUDED.package_id, action = 'install', approved_by = EXCLUDED.approved_by, "
@@ -259,7 +307,7 @@ def want(tx, actor, p, pepper, app, body):
            a=app, p=pkg["id"], by=approval["approved_by"] if approval else None, at=approval["approved_at"] if approval else None,
            s=sealed, u=p.user_id)
     audit.write(tx, actor, "package.want", target="package", new="%s %s" % (app, pkg["version"]),
-                detail={"package_id": pkg["id"], "sha256": _hex(pkg["sha256"])})
+                detail={"package_id": pkg["id"], "sha256": _hex(pkg["sha256"]), **rebrand})
     return wanted_row(tx, app, None)
 
 
@@ -290,7 +338,10 @@ def _wanted_shape(tx, r, pepper):
         approval = {"by": _by(tx, r["approved_by"]), "by_id": r["approved_by"], "at": timefmt.out(r["approved_at"]), "sha256": _hex(r["sha256"])}
     row = {"app": r["app"], "package_id": r["package_id"], "version": r["version"], "sha256": _hex(r["sha256"]), "action": r["action"],
            "permissions": r["manifest"]["permissions"], "approved_permissions": approved_for(tx, r["app"]), "approval": approval,
-           "requested_at": timefmt.out(r["requested_at"])}
+           "requested_at": timefmt.out(r["requested_at"]),
+           "approved_asks": sorted(set(approved_asks_for(tx, r["app"])) & set(M.asks(r["manifest"]))), "platform_version": RUNNING_VERSION,
+           "approved_addresses": outside.for_app(tx, r["app"]), "units": units.for_host(tx, r["app"], pepper),
+           "unit_ceilings": units.ceilings_for_host(tx, r["app"]), "brand": r["manifest"].get("brand")}
     if pepper is not None and r["app_key_sealed"] is not None:
         row["app_key"] = unseal_key(pepper, r["app"], r["app_key_sealed"])
         row["app_key_ref"] = _sealing_ref(r["app_key_sealed"])
@@ -328,28 +379,36 @@ def report(tx, actor, body, own_host_app=None):
     # The one approver a report may carry: a rollback approved at the server is approved nowhere else.
     by = str(server.get("by") or "")[:200] if action == "rollback" and isinstance(server, dict) else ""
     by = by or _approver(tx, body["app"], text["sha256"])
-    rid = tx.val("INSERT INTO oap.host_reports (app, version, sha256, action, result, step, reason, left_behind, from_version, to_version, approved_by) "
-                 "VALUES (:a, :v, :s, :ac, :r, :st, :re, CAST(:l AS jsonb), :f, :t, :b) RETURNING id",
-                 a=body["app"], v=text["version"], s=text["sha256"], ac=action, r=result, st=str(body.get("step") or "")[:200],
+    unit = body.get("unit") if "unit" in body else ""
+    if unit and not (units.unit_name_ok(unit) and tx.val("SELECT 1 FROM oap.units WHERE app = :a AND name = :n", a=body["app"], n=unit)):
+        raise M.refuse("A report about a unit names one of the application's units.")
+    rid = tx.val("INSERT INTO oap.host_reports (app, unit, version, sha256, action, result, step, reason, left_behind, from_version, to_version, approved_by) "
+                 "VALUES (:a, :un, :v, :s, :ac, :r, :st, :re, CAST(:l AS jsonb), :f, :t, :b) RETURNING id",
+                 a=body["app"], un=unit or "", v=text["version"], s=text["sha256"], ac=action, r=result, st=str(body.get("step") or "")[:200],
                  re=str(body.get("reason") or "")[:MAX_TEXT], l=jsonb(left), f=text["from_version"], t=text["to_version"], b=by)
     detail = {"app": body["app"], "version": text["version"], "sha256": text["sha256"], "approved_by": by, "result": result,
               "reason": str(body.get("reason") or "")[:MAX_TEXT], "left_behind": left, "from_version": text["from_version"], "to_version": text["to_version"]}
+    if unit:
+        detail["unit"] = unit
+        units.reported(tx, body["app"], body)
     if own_host_app == body["app"]:
         detail["own_host"] = True
     audit.write(tx, actor, "package." + action, target="package", new="%s %s" % (body["app"], text["version"]), detail=detail)
-    if result == "ok":
+    if result == "ok" and not unit:
         if isinstance(body.get("app_key_ref"), str):      # one statement, so a key sealed a moment ago is not the one it clears
             tx.run("UPDATE oap.wanted SET app_key_sealed = NULL WHERE app = :a AND encode(sha256(app_key_sealed), 'hex') = :r",
                    a=body["app"], r=body["app_key_ref"])
         if action == "remove":
             tx.run("DELETE FROM oap.wanted WHERE app = :a", a=body["app"])
+            outside.removed(tx, actor, body["app"])
+            units.removed_with_application(tx, actor, body["app"])
             tx.run("UPDATE oap.api_keys SET revoked_at = now() WHERE revoked_at IS NULL AND id IN "
                    "(SELECT api_key_id FROM oap.key_limits WHERE app = :a)", a=body["app"])
     return _report_shape(tx.one("SELECT * FROM oap.host_reports WHERE id = :i", i=rid))
 
 
 def _report_shape(r):
-    return {"id": r["id"], "app": r["app"], "version": r["version"], "sha256": r["sha256"], "action": r["action"], "result": r["result"],
+    return {"id": r["id"], "app": r["app"], "unit": r["unit"] or None, "version": r["version"], "sha256": r["sha256"], "action": r["action"], "result": r["result"],
             "step": r["step"], "reason": r["reason"], "left_behind": r["left_behind"], "from_version": r["from_version"],
             "to_version": r["to_version"], "approved_by": r["approved_by"], "reported_at": timefmt.out(r["reported_at"])}
 
@@ -357,7 +416,7 @@ def _report_shape(r):
 def reported(tx):
     """The last report for each application. A key taken is not news about a version, so it never takes the place of a
     report about one. A key that could not be taken is shown, until a later report says it was."""
-    rows = tx.all("SELECT DISTINCT ON (r.app) r.* FROM oap.host_reports r WHERE NOT (r.step = 'key' AND (r.result = 'ok' OR EXISTS "
+    rows = tx.all("SELECT DISTINCT ON (r.app) r.* FROM oap.host_reports r WHERE r.unit = '' AND NOT (r.step = 'key' AND (r.result = 'ok' OR EXISTS "
                   "(SELECT 1 FROM oap.host_reports k WHERE k.app = r.app AND k.id > r.id AND k.step = 'key' AND k.result = 'ok'))) "
                   "ORDER BY r.app, r.id DESC")
     return [dict(_report_shape(r), running=running_version(tx, r["app"])) for r in rows]

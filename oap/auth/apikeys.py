@@ -8,11 +8,11 @@ keeps only HMAC-SHA256(pepper, key) in oap.api_keys.hash: the key text is never 
 returned again. The pepper is a file readable only by the service user (OAP_API_KEY_PEPPER_FILE).
 A key is bound to a team (where it creates) and is read-only unless can_write.
 
-Keys carried from eLabFTW keep working. Such a key is '<id>-<secret>' and arrives as eLabFTW's bcrypt
-of the secret (hash_scheme 'legacy-bcrypt'; bcrypt reads at most 72 bytes, as eLabFTW's does). The
+Keys carried from 2.x keep working. Such a key is '<id>-<secret>' and arrives as 2.x's bcrypt
+of the secret (hash_scheme 'legacy-bcrypt'; bcrypt reads at most 72 bytes, as 2.x's does). The
 first time it is presented it is checked with bcrypt and then stored as LabLynx OAP's own HMAC-SHA256 of
 the whole key text, so bcrypt runs once per key; the bcrypt hash it came from is kept in
-migrated_hash, so the sync still sees the row eLabFTW holds.
+migrated_hash, so the sync still sees the row 2.x holds.
 """
 import hashlib
 import hmac
@@ -23,7 +23,10 @@ import secrets
 from . import principal as _principal
 
 KEY_RE = re.compile(r"^oap_(\d{1,10})_([A-Za-z0-9_-]{43})$")
-LEGACY_RE = re.compile(r"^(\d{1,10})-([0-9A-Za-z]{20,256})$")      # a key carried from eLabFTW
+LEGACY_RE = re.compile(r"^(\d{1,10})-([0-9A-Za-z]{20,256})$")      # a key carried from 2.x
+# The Host's key on a client's server: 64 hex characters the server's provisioning makes (OAP_HOST_KEY), registered at
+# start by oap/start.py. It names no id, so it is found by its HMAC, and only among keys limited to the Host's role.
+HOST_KEY_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
 class PepperMissing(Exception):
@@ -41,6 +44,51 @@ def read_pepper(path):
     return data
 
 
+# The pepper's check value. The Platform keeps HMAC-SHA256(pepper, PEPPER_CHECK_TEXT) in oap.site_config
+# under PEPPER_CHECK, made the first time it starts with a pepper, and compares it on every start and every health answer.
+# A pepper put back wrong, or replaced, then reads 'replaced' instead of ok, so every key it refuses has a visible cause.
+# The pepper itself is never stored; the check value cannot be turned back into it, and it is never shown in the site's
+# settings or answered by any route. `oap accept-pepper` records the current pepper's value after a deliberate change.
+PEPPER_CHECK = "api_key_pepper_check"
+PEPPER_CHECK_TEXT = b"LabLynx.One Platform API key pepper check, v1"
+PEPPER_REPLACED = "replaced: API keys made under the earlier pepper are refused until they are made again"
+# The one sentence every refused key gets, whatever the key: it says nothing about whether that key exists.
+KEY_REFUSED_WHY = ("The key is wrong or revoked, its account is closed, or this server's API key pepper has been changed "
+                   "since the key was made, which invalidates every key made before the change. Ask a site administrator.")
+
+
+def pepper_check_value(pepper):
+    return hmac.new(pepper, PEPPER_CHECK_TEXT, hashlib.sha256).hexdigest()
+
+
+def pepper_state(pool, pepper):
+    """'ok' when the stored check value is this pepper's (recording it when none is stored yet), else PEPPER_REPLACED."""
+    want = pepper_check_value(pepper)
+    with pool.tx(readonly=True) as tx:
+        have = tx.val("SELECT value FROM oap.site_config WHERE name = :n AND NOT is_secret", n=PEPPER_CHECK)
+    if have is None:
+        with pool.tx() as tx:
+            tx.run("INSERT INTO oap.site_config (name, value) VALUES (:n, :v) ON CONFLICT (name) DO NOTHING",
+                   n=PEPPER_CHECK, v=want)
+            have = tx.val("SELECT value FROM oap.site_config WHERE name = :n AND NOT is_secret", n=PEPPER_CHECK)
+    return "ok" if have is not None and hmac.compare_digest(str(have), want) else PEPPER_REPLACED
+
+
+def accept_pepper(pool, pepper):
+    """Record the current pepper's check value (after a deliberate change). Returns True when it differed."""
+    from ..audit import writer as audit
+    want = pepper_check_value(pepper)
+    with pool.tx() as tx:
+        have = tx.val("SELECT value FROM oap.site_config WHERE name = :n", n=PEPPER_CHECK)
+        if have == want:
+            return False
+        tx.run("INSERT INTO oap.site_config (name, value) VALUES (:n, :v) ON CONFLICT (name) DO UPDATE SET value = :v, "
+               "updated_at = now()", n=PEPPER_CHECK, v=want)
+        audit.write(tx, audit.Actor(kind="system"), "config.update", target=PEPPER_CHECK,
+                    detail={"by": "oap accept-pepper", "had_one": have is not None})
+        return True
+
+
 def make_pepper_file(path):
     """Create a pepper file (0600) if none exists. Returns True when it made one."""
     if os.path.exists(path):
@@ -56,13 +104,15 @@ def digest(pepper, key):
     return hmac.new(pepper, key.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-def create(tx, pepper, user_id, team_id, name, can_write=False, site_scope=False):
-    """Make a key and return (id, key text). The caller shows the text once and forgets it."""
+def create(tx, pepper, user_id, team_id, name, can_write=False, site_scope=False, expires_at=None):
+    """Make a key and return (id, key text). The caller shows the text once and forgets it. expires_at (an aware
+    datetime, or None for no end) is when the key stops working; people/me.py gives every key a person makes one."""
     kid = tx.val("SELECT nextval(pg_get_serial_sequence('oap.api_keys', 'id'))")
     key = "oap_%d_%s" % (kid, secrets.token_urlsafe(32)[:43].ljust(43, "A"))
-    tx.run("INSERT INTO oap.api_keys (id, user_id, team_id, name, hash_scheme, hash, can_write, site_scope) "
-           "VALUES (:id, :u, :t, :n, 'hmac-sha256', :h, :w, :s)",
-           id=kid, u=user_id, t=team_id, n=name, h=digest(pepper, key), w=bool(can_write), s=bool(site_scope))
+    tx.run("INSERT INTO oap.api_keys (id, user_id, team_id, name, hash_scheme, hash, can_write, site_scope, expires_at) "
+           "VALUES (:id, :u, :t, :n, 'hmac-sha256', :h, :w, :s, :e)",
+           id=kid, u=user_id, t=team_id, n=name, h=digest(pepper, key), w=bool(can_write), s=bool(site_scope),
+           e=expires_at)
     return kid, key
 
 
@@ -77,7 +127,7 @@ def from_header(value):
 
 
 def _legacy_ok(secret, stored):
-    """eLabFTW's check: bcrypt of the secret, of which bcrypt reads at most 72 bytes."""
+    """2.x's check: bcrypt of the secret, of which bcrypt reads at most 72 bytes."""
     import bcrypt
     h = stored or ""
     if h.startswith("$2y$"):                 # PHP's name for the same bcrypt
@@ -89,7 +139,7 @@ def _legacy_ok(secret, stored):
 
 
 def key_limit(tx, key_id):
-    return tx.one("SELECT role, app, act_for_scope FROM oap.key_limits WHERE api_key_id = :k", k=key_id)
+    return tx.one("SELECT role, app, unit, act_for_scope FROM oap.key_limits WHERE api_key_id = :k", k=key_id)
 
 
 # One question, so every reason for no is the same no. A session counts in any team and is only read: acting must not
@@ -133,10 +183,17 @@ def resolve(tx, pepper, key, also=None):
     m = KEY_RE.match(key or "") or (also.match(key or "") if also else None)
     legacy = None if m else LEGACY_RE.match(key or "")
     if not m and not legacy:
-        return None
-    row = tx.one("SELECT id, user_id, team_id, hash, hash_scheme, can_write, site_scope, revoked_at, last_used_at "
-                 "FROM oap.api_keys WHERE id = :id", id=int((m or legacy).group(1)))
-    if row is None or row["revoked_at"] is not None:
+        if not HOST_KEY_RE.match(key or ""):
+            return None
+        row = tx.one("SELECT k.id, k.user_id, k.team_id, k.hash, k.hash_scheme, k.can_write, k.site_scope, k.revoked_at, "
+                     "k.last_used_at, (k.expires_at IS NOT NULL AND k.expires_at <= now()) AS expired FROM oap.api_keys k JOIN oap.key_limits l ON l.api_key_id = k.id AND l.role = 'host' "
+                     "WHERE k.hash = :h AND k.hash_scheme = 'hmac-sha256' AND k.revoked_at IS NULL", h=digest(pepper, key))
+    else:
+        row = tx.one("SELECT id, user_id, team_id, hash, hash_scheme, can_write, site_scope, revoked_at, last_used_at, "
+                     "(expires_at IS NOT NULL AND expires_at <= now()) AS expired "
+                     "FROM oap.api_keys WHERE id = :id", id=int((m or legacy).group(1)))
+    # A key past its end is refused exactly as a revoked one (security code review of 3.0.2, F-018's remainder).
+    if row is None or row["revoked_at"] is not None or row["expired"]:
         return None
     if row["hash_scheme"] == "legacy-bcrypt":
         if not legacy or not _legacy_ok(legacy.group(2), row["hash"]):

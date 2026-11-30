@@ -176,11 +176,10 @@ def write_block(p, rec, unlocking=False):
 
 
 def readable_or_raise(p, rec, errors):
-    """403 when the record exists in one of the caller's teams, 404 otherwise, so a
-    record outside the caller's teams is not even confirmed to exist."""
-    if rec is None:
+    """404 when the record does not exist; 403, in 2.x's words, when it exists and the caller may not read it, as
+    2.x answers (decided 2026-11-10: match 2.x). A request confined to
+    one team is the exception: to it a record of another team does not exist, so it gets the 404."""
+    if rec is None or out_of_reach(p, rec):
         raise errors.not_found()
     if not check(p, rec, READ):
-        if rec["team_id"] in p.member_teams:
-            raise errors.forbidden()
-        raise errors.not_found()
+        raise errors.not_allowed()

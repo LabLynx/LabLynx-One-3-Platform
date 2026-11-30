@@ -89,6 +89,8 @@ table { width: 100%; border-collapse: collapse; background: var(--panel); }
 th, td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 th { font-size: 0.9375rem; color: var(--muted); }
 .tablewrap { margin-bottom: var(--gap); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+/* A unit or kind name is a word: it wraps only when nothing else can, never a letter at a time. */
+.units th, .units td { overflow-wrap: break-word; }
 .pill { display: inline-block; padding: 1px 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 0.9375rem; }
 .empty { padding: 12px; color: var(--muted); }
 .secret { display: block; margin: 8px 0; padding: 10px; background: var(--stripe); border-radius: var(--radius); word-break: break-all; }

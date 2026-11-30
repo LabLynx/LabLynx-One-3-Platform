@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields are eLabFTW's names; a line naming one of the platform's own routes is not covered
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the 2.x notebook's names; a line naming one of the platform's own routes is not covered
 """Site configuration (secret values never answered), the usage report, storage units and compounds,
 batch, identity-provider writes, team stats, purging a team's records and site assets."""
 import json
@@ -109,6 +109,11 @@ def test_storage_units(client, world, pool):
     assert client.patch("/api/v2/storage_units/%d" % top, json={"parent_id": child}, headers=h).status_code == 400
     r = client.patch("/api/v2/storage_units/%d" % child, json={"name": "Shelf 2"}, headers=h)
     assert r.status_code == 200 and r.json()["full_path"] == "Cabinet Z > Shelf 2"
+    # one unit is read by its id, as 2.x answers it, and an id with none is 2.x's 404
+    one = client.get("/api/v2/storage_units/%d" % child, headers=h)
+    assert one.status_code == 200 and one.json()["name"] == "Shelf 2" and one.json()["parent_id"] == top
+    gone = client.get("/api/v2/storage_units/999999999", headers=h)
+    assert gone.status_code == 404 and gone.json()["message"] == "Nothing to show with this id"
     # with the edit-rights setting on, a plain member is refused
     client.patch("/api/v2/config", json={"inventory_require_edit_rights": "1"}, headers=world.h("sys"))
     try:
@@ -131,7 +136,7 @@ def test_compounds(client, world, pool):
     assert c["molecular_weight"] == "46.07"
     r = client.patch("/api/v2/compounds/%d" % cid, json={"name": "Ethyl alcohol"}, headers=h)
     assert r.status_code == 200 and r.json()["name"] == "Ethyl alcohol"
-    assert client.get("/api/v2/compounds/%d" % cid, headers=world.h("bea")).status_code == 404
+    assert client.get("/api/v2/compounds/%d" % cid, headers=world.h("bea")).status_code == 403  # another team's: 403, as 2.x does (task 858)
     assert client.patch("/api/v2/compounds/%d" % cid, json={"Bad Name": 1}, headers=h).status_code == 400
     assert client.post("/api/v2/compounds", json={"iupac_name": "only"}, headers=h).status_code == 400
     assert client.delete("/api/v2/compounds/%d" % cid, headers=h).status_code == 204
@@ -167,6 +172,73 @@ def test_batch_is_atomic_audited_and_admin_only(client, world, pool):
     assert r.status_code in (400, 404)
     assert client.post("/api/v2/batch", json={"action": "nope", "tags": [tag_id]}, headers=ha).status_code == 400
     assert client.post("/api/v2/batch", json={"action": "archive"}, headers=ha).status_code == 400
+    # 2.x's own lists, as New sends them: experiments_tags[] picks experiments only, the others empty
+    elab = {"action": "forcelock", "experiments_tags": [tag_id], "items_tags": [], "users_experiments": [],
+            "users_resources": [], "experiments_categories": [], "experiments_status": [], "items_types": [],
+            "items_status": [], "users_experiments_templates": [], "users_resources_templates": []}
+    r = client.post("/api/v2/batch", json=elab, headers=ha)
+    assert r.status_code == 201 and r.headers["location"].endswith("/batch/2")
+    client.post("/api/v2/batch", json=dict(elab, action="forceunlock"), headers=ha)
+    assert client.post("/api/v2/batch", json=dict(elab, experiments_tags=[], items_tags=[tag_id]),
+                       headers=ha).headers["location"].endswith("/batch/0")      # the tag is on experiments only
+    assert client.post("/api/v2/batch", json=dict(elab, experiments_tags=[], items_categories=[999999]),
+                       headers=ha).headers["location"].endswith("/batch/0")      # items_categories[] is taken
+    r = client.post("/api/v2/batch", json=dict(elab, users_experiments_templates=[1]), headers=ha)
+    assert r.status_code == 400 and "templates" in r.json()["message"]
+
+
+def test_batch_owner_delete_restore_and_permissions(client, world, pool):
+    """The five actions of 2.x's Batch actions tab New also sends: updateowner, destroy, restore,
+    setcanread and setcanwrite (can, can_base). Each record is read back; a base the site does not allow is refused
+    before any record changes; a member is refused."""
+    ha, h = world.h("admin"), world.h("alice")
+    ids = [_id(client.post("/api/v2/experiments", json={"title": "Batch five %d" % i}, headers=h)) for i in range(2)]
+    for i in ids:
+        client.post("/api/v2/experiments/%d/tags" % i, json={"tag": "zz-batch-five"}, headers=h)
+    tag_id = client.get("/api/v2/experiments/%d/tags" % ids[0], headers=ha).json()[0]["tag_id"]
+    sel = {"experiments_tags": [tag_id], "items_tags": [], "users_experiments": [], "users_resources": [],
+           "experiments_categories": [], "experiments_status": [], "items_categories": [], "items_status": [],
+           "users_experiments_templates": [], "users_resources_templates": []}
+    read = lambda: [client.get("/api/v2/experiments/%d" % i, headers=ha).json() for i in ids]   # noqa: E731
+    # destroy, then restore: the deleted ones are the ones restore chooses
+    r = client.post("/api/v2/batch", json=dict(sel, action="destroy"), headers=ha)
+    assert r.status_code == 201 and r.headers["location"].endswith("/batch/2")
+    assert [x["state"] for x in read()] == [3, 3]
+    assert client.post("/api/v2/batch", json=dict(sel, action="destroy"), headers=ha).headers["location"].endswith("/batch/0")
+    r = client.post("/api/v2/batch", json=dict(sel, action="restore"), headers=ha)
+    assert r.status_code == 201 and r.headers["location"].endswith("/batch/2")
+    assert [x["state"] for x in read()] == [1, 1]
+    assert _audit(pool, "record.restore") and _audit(pool, "record.delete")
+    # updateowner: the new owner and the team, the owner read back on each
+    bob = world.users["bob"]
+    r = client.post("/api/v2/batch", json=dict(sel, action="updateowner", userid=bob, team=world.teams["A"]), headers=ha)
+    assert r.status_code == 201 and r.headers["location"].endswith("/batch/2")
+    assert [x["userid"] for x in read()] == [bob, bob]
+    assert client.post("/api/v2/batch", json=dict(sel, action="updateowner", userid=world.users["bea"]),
+                       headers=ha).status_code == 400                      # not a member of the team
+    assert client.post("/api/v2/batch", json=dict(sel, action="updateowner"), headers=ha).status_code == 400
+    # setcanread / setcanwrite: the base and the lists replace what each record had
+    can = json.dumps({"teams": [], "teamgroups": [world.group], "users": [bob]})
+    for action, col, base in (("setcanread", "canread", 20), ("setcanwrite", "canwrite", 10)):
+        r = client.post("/api/v2/batch", json=dict(sel, action=action, can=can, can_base=base), headers=ha)
+        assert r.status_code == 201 and r.headers["location"].endswith("/batch/2"), r.text
+        for x in read():
+            got = json.loads(x[col]) if isinstance(x[col], str) else x[col]
+            assert int(x[col + "_base"]) == base
+            assert [int(g) for g in got["teamgroups"]] == [world.group] and [int(u) for u in got["users"]] == [bob]
+            assert not got.get("teams")
+    before = [(x["canread"], x["canread_base"]) for x in read()]
+    client.patch("/api/v2/config", json={"allow_permission_full": "0"}, headers=world.h("sys"))
+    try:
+        r = client.post("/api/v2/batch", json=dict(sel, action="setcanread", can=can, can_base=50), headers=ha)
+        assert r.status_code == 400 and "does not allow the base 50" in r.json()["message"]
+    finally:
+        client.patch("/api/v2/config", json={"allow_permission_full": "1"}, headers=world.h("sys"))
+    assert [(x["canread"], x["canread_base"]) for x in read()] == before   # nothing changed
+    assert client.post("/api/v2/batch", json=dict(sel, action="setcanread", can="not json", can_base=30),
+                       headers=ha).status_code == 400
+    assert client.post("/api/v2/batch", json=dict(sel, action="setcanread", can=can, can_base=30),
+                       headers=h).status_code == 403                       # a member is refused
 
 
 # ---------------------------------------------------------------------------- identity providers

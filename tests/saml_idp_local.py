@@ -98,7 +98,7 @@ class LocalIdP:
             '</saml:SubjectConfirmation></saml:Subject>'
             '<saml:Conditions NotBefore="%(nb)s" NotOnOrAfter="%(until)s"><saml:AudienceRestriction>'
             '<saml:Audience>%(aud)s</saml:Audience></saml:AudienceRestriction></saml:Conditions>'
-            '<saml:AuthnStatement AuthnInstant="%(now)s" SessionIndex="%(si)s">'
+            '<saml:AuthnStatement AuthnInstant="%(now)s"%(si)s>'
             '<saml:AuthnContext><saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:Password'
             '</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement>'
             '<saml:AttributeStatement>'
@@ -108,7 +108,7 @@ class LocalIdP:
             '</saml:Attribute>%(extra)s</saml:AttributeStatement></saml:Assertion>'
         ) % {"extra": extra, "aid": aid, "now": _t(now), "iss": issuer or self.entityid, "sp": sp_entity,
              "nid": name_id or ("_n" + secrets.token_hex(8)), "until": _t(until), "rcpt": recipient or acs_url,
-             "irt": irt, "nb": _t(nb), "aud": audience or sp_entity, "si": session_index or ("_s" + secrets.token_hex(8)),
+             "irt": irt, "nb": _t(nb), "aud": audience or sp_entity, "si": "" if session_index is False else ' SessionIndex="%s"' % (session_index or ("_s" + secrets.token_hex(8))),
              "email": email}
 
     def response(self, *, sp_entity, acs_url, in_response_to, email="alice@example.com", sign="assertion", key=None,

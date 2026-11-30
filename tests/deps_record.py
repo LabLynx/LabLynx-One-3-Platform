@@ -17,8 +17,8 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(os.path.dirname(HERE), "docs", "dependencies.json")
-RUNTIME_ROOTS = ["fastapi", "uvicorn", "pydantic", "pg8000", "nh3", "python-multipart", "cryptography", "pymysql",
-                 "bcrypt"]
+RUNTIME_ROOTS = ["fastapi", "uvicorn", "pydantic", "pg8000", "nh3", "python-multipart", "cryptography",
+                 "bcrypt", "pypdf"]
 TEST_ROOTS = ["pytest", "httpx", "pikepdf"]
 PERMISSIVE = {"MIT", "MIT-0", "BSD-2-Clause", "BSD-3-Clause", "0BSD", "Apache-2.0", "ISC", "Zlib", "Unlicense",
               "CC0-1.0", "BlueOak-1.0.0", "Python-2.0", "PSF-2.0"}
@@ -80,8 +80,10 @@ def build():
 
 
 # Kept by hand, carried over by --write and not compared with the environment: files shipped inside the
-# LabLynx OAP that are not packages (fonts), and programs the checks run when installed but never ship.
-HAND_KEPT = ("bundled_assets", "tools_run_not_shipped")
+# LabLynx OAP that are not packages (fonts), programs the checks run when installed but never ship, and the
+# libraries the PDF writer imports only when an application embeds a font or an image, and programs the Platform runs
+# (Node.js, for the record PDF's math).
+HAND_KEPT = ("bundled_assets", "tools_run_not_shipped", "pdf_writer_libraries", "runtime_programs")
 
 
 if __name__ == "__main__":

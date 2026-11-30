@@ -15,6 +15,7 @@ import re
 
 from .. import errors, timefmt
 from ..audit import writer as audit
+from ..auth.apikeys import PEPPER_CHECK
 from ..auth.binding import NAMES as BINDING_NAMES
 
 # 2.x site settings by name (148, read from the answer of GET /api/v2/config on 2026-10-28).
@@ -49,16 +50,17 @@ ELAB_NAMES = frozenset((
     "support_url", "terms_of_service", "terms_of_service_name", "ts_authority", "ts_balance", "ts_cert", "ts_hash",
     "ts_limit", "ts_login", "ts_password", "ts_url", "uploads_storage", "user_msg_need_local_account_created",
     "users_validity_is_externally_managed"))
-# LabLynx OAP's own settings: read-only mode and its note, whether a team's records may be purged, and
-# the S3 file store's credentials.
+# LabLynx OAP's own settings: read-only mode and its note, whether a team's records may be purged, the S3 file
+# store's credentials, and the most days an API key a person makes may last (0: no end; people/me.py).
 OAP_NAMES = frozenset(("read_only", "allow_purge", "write_policy_note", "s3_access_key", "s3_secret_key",
-                       "upload_max_size", "mail_subject_prefix"))
+                       "upload_max_size", "mail_subject_prefix", "api_key_max_days"))
+WHOLE_NUMBERS = frozenset(("api_key_max_days",))
 NAMES = ELAB_NAMES | OAP_NAMES
 SECRETS = frozenset(("smtp_password", "ldap_password", "dspace_password", "ts_password", "saml_privatekey",
                      "s3_access_key", "s3_secret_key"))
 # Not settable through the API: the schema version is LabLynx OAP's own (only migrations change it).
 READ_ONLY_NAMES = frozenset(("schema",))
-DEFAULTS = {"read_only": "0", "allow_purge": "0", "min_delta_revisions": "100", "max_revisions": "10",
+DEFAULTS = {"read_only": "0", "allow_purge": "0", "api_key_max_days": "365", "min_delta_revisions": "100", "max_revisions": "10",
             "min_days_revisions": "23", "upload_max_size": str(100 * 1024 * 1024),
             "inventory_require_edit_rights": "0", "compounds_require_edit_rights": "0", "ts_hash": "sha256",  # Compatibility API setting names
             "smtp_port": "25", "min_password_length": "12", "admins_create_users_remote_dir": "0",
@@ -66,10 +68,29 @@ DEFAULTS = {"read_only": "0", "allow_purge": "0", "min_delta_revisions": "100", 
             "allow_users_change_identity": "0", "allow_permission_full": "1", "allow_permission_organization": "1",
             "allow_permission_team": "1", "allow_permission_user": "1", "allow_permission_useronly": "1"}
 MAX_VALUE = 100000
+# Dropped features whose 2.x settings are stored and answered for the Compatibility API only, exactly as 2.x reads and
+# writes them, and that nothing on the Platform acts on (inert). The remote directory lookup (look a person up in an
+# outside directory when creating them): dropped by decision, 2026-11-10; the Platform's own
+# admin screens do not offer it.
+INERT = frozenset(("admins_create_users_remote_dir", "remote_dir_service", "remote_dir_config"))
 
 
 class SealKeyMissing(Exception):
     pass
+
+
+class SealKeyWrong(Exception):
+    """A sealed setting does not open under the key in place: it was sealed under another key (the key was replaced,
+    or the setting came from another installation). Carries the setting's name, never its value."""
+
+    def __init__(self, name):
+        super().__init__(name)
+        self.name = name
+
+
+# What an administrator is told when a sealed setting does not open.
+WRONG_KEY_WORDS = ("it was sealed under a different secret-sealing key from the one this server has now. Enter it again "
+                   "in the site settings, or put the original key back")
 
 
 def _sysadmin(p):
@@ -113,9 +134,39 @@ def seal(cfg, name, text):
 
 
 def unseal(cfg, name, blob):
+    """The clear value. SealKeyMissing when the key file is missing; SealKeyWrong when the value does not open under
+    the key in place (the authentication tag does not match: another key, or a value sealed under another name)."""
+    from cryptography.exceptions import InvalidTag
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     blob = bytes(blob)
-    return AESGCM(_key(cfg)).decrypt(blob[:12], blob[12:], name.encode("utf-8")).decode("utf-8")
+    try:
+        return AESGCM(_key(cfg)).decrypt(blob[:12], blob[12:], name.encode("utf-8")).decode("utf-8")
+    except InvalidTag:
+        raise SealKeyWrong(name) from None
+
+
+def unseals(cfg, name, blob):
+    """True when a stored secret opens under the key in place, False when it does not or the key is missing."""
+    try:
+        unseal(cfg, name, blob)
+        return True
+    except (SealKeyMissing, SealKeyWrong):
+        return False
+
+
+def sealing_check(tx, cfg):
+    """The readiness line for the secret-sealing key: 'ok' when every stored secret setting opens under the
+    key in place (or none is stored), else which ones do not and why. Names settings, never values."""
+    rows = tx.all("SELECT name, value_enc FROM oap.site_config WHERE is_secret AND value_enc IS NOT NULL ORDER BY name")
+    try:
+        _key(cfg)
+    except SealKeyMissing:
+        return ("missing: the key file is missing" + (", so %s cannot be read" % ", ".join(r["name"] for r in rows)
+                                                       if rows else "") + " (oap init-secret-key)")
+    bad = [r["name"] for r in rows if not unseals(cfg, r["name"], r["value_enc"])]
+    if bad:
+        return "replaced: %s cannot be unsealed; %s" % (", ".join(bad), WRONG_KEY_WORDS)
+    return "ok"
 
 
 def secret(tx, cfg, name):
@@ -138,17 +189,21 @@ def flag(tx, name):
 
 
 # ---------------------------------------------------------------------------- read and change
-def read_config(tx, p):
+def read_config(tx, p, cfg=None):
+    """The site settings. A secret answers only <name>_is_set; with the process settings (cfg) a stored one also
+    answers <name>_unseals, false when it does not open under the key in place."""
     _sysadmin(p)
     stored = {r["name"]: r for r in tx.all("SELECT name, value, is_secret, value_enc FROM oap.site_config")}
     out = {}
     for name in sorted(NAMES | set(stored)):
-        if name in BINDING_NAMES:
+        if name in BINDING_NAMES or name == PEPPER_CHECK:
             continue      # sign-in binding's own state: changed only through its own acts, never as a site setting
         r = stored.get(name)
         if name in SECRETS or (r is not None and r["is_secret"]):
             out[name] = ""
             out[name + "_is_set"] = bool(r is not None and r["value_enc"] is not None)
+            if cfg is not None and out[name + "_is_set"]:
+                out[name + "_unseals"] = unseals(cfg, name, r["value_enc"])
         else:
             out[name] = r["value"] if r is not None else DEFAULTS.get(name)
     return out
@@ -180,6 +235,9 @@ def patch_config(tx, p, actor, cfg, body):
     if fixed:
         raise errors.bad("This setting cannot be changed: %s" % ", ".join(fixed))
     values = {k: _text(k, v) for k, v in body.items()}          # validate everything first
+    for k in WHOLE_NUMBERS & set(values):
+        if values[k] is not None and not str(values[k]).strip().isdecimal():
+            raise errors.bad("Incorrect value for %s: give a whole number of days, 0 or more" % k)
     sealed = {}
     for k, v in values.items():
         if k in SECRETS and v not in (None, ""):
@@ -211,7 +269,7 @@ def patch_config(tx, p, actor, cfg, body):
                "DO UPDATE SET value = EXCLUDED.value, is_secret = false, value_enc = NULL, updated_at = now(), "
                "updated_by = EXCLUDED.updated_by", n=k, v=v, u=p.user_id)
         audit.write(tx, actor, "config.update", target=k, old=old["value"] if old else DEFAULTS.get(k), new=v)
-    return read_config(tx, p)
+    return read_config(tx, p, cfg)
 
 
 # ------------------------------------------------------------------------- identity providers
@@ -223,7 +281,7 @@ _CERT_PEM = re.compile(r"^[A-Za-z0-9+/=\s-]+$")
 def _idp_values(body, creating):
     vals = {}
     for k, v in body.items():
-        if k in ("id", "certs", "endpoints", "source", "created_at", "modified_at"):
+        if k in ("id", "certs", "endpoints", "source", "created_at", "modified_at", "first_sign_in"):
             continue
         if k not in IDP_COLUMNS:
             raise errors.bad("Unknown identity provider field: %s" % k)
@@ -263,7 +321,7 @@ def _endpoints(body):
         if not loc.startswith("https://"):
             raise errors.bad("Incorrect value for endpoints: location must be an https address")
         binding = (e or {}).get("binding", 0)
-        # 1 HTTP-Redirect, 0 HTTP-POST: the codes eLabFTW stores (auth/saml.py CODE_REDIRECT, CODE_POST)
+        # 1 HTTP-Redirect, 0 HTTP-POST: the codes 2.x stores (auth/saml.py CODE_REDIRECT, CODE_POST)
         binding = {"HTTP-Redirect": 1, "HTTP-POST": 0}.get(binding, binding)
         if binding not in (0, 1):
             raise errors.bad("Incorrect value for endpoints: binding HTTP-Redirect or HTTP-POST")
@@ -286,11 +344,43 @@ def _put_children(tx, idp_id, certs, endpoints, body):
                    i=idp_id, s=is_slo, b=binding, l=loc)
 
 
+def _first_sign_in(body):
+    """first_sign_in in a provider body: True names this provider for first sign-ins, False clears it if it is the one
+    named, None (absent) leaves it. The act is sign-in binding's own (binding.set_first_provider), audited as
+    the command `oap sign-in-binding first-provider` is."""
+    if "first_sign_in" not in body:
+        return None
+    v = body["first_sign_in"]
+    if isinstance(v, bool):
+        return v
+    t = str(v).strip().lower()
+    if t in ("1", "true", "on", "yes"):
+        return True
+    if t in ("0", "false", "off", "no", ""):
+        return False
+    raise errors.bad("Incorrect value for first_sign_in: 1 or 0")
+
+
+def _apply_first_sign_in(tx, p, idp_id, want):
+    from ..auth import binding
+    if want is None:
+        return
+    named = binding.first_provider(tx)
+    try:
+        if want and named != idp_id:
+            binding.set_first_provider(tx, idp_id, p.user_id)
+        elif not want and named == idp_id:
+            binding.set_first_provider(tx, None, p.user_id)
+    except binding.BindingError as e:
+        raise errors.bad(str(e))
+
+
 def create_idp(tx, p, actor, body):
     _sysadmin(p)
     _writer(p)
     body = body or {}
     vals = _idp_values(body, True)
+    first = _first_sign_in(body)
     certs, endpoints = _certs(body), _endpoints(body)
     if tx.val("SELECT 1 FROM oap.idps WHERE entityid = :e", e=vals["entityid"]):
         raise errors.bad("An identity provider with that entityid exists already")
@@ -299,6 +389,7 @@ def create_idp(tx, p, actor, body):
     _apply_idp(tx, idp_id, vals)
     _put_children(tx, idp_id, certs, endpoints, body)
     audit.write(tx, actor, "config.update", target="idp", new=vals["name"], detail={"idp_id": idp_id, "op": "create"})
+    _apply_first_sign_in(tx, p, idp_id, first)
     return idp_id
 
 
@@ -317,6 +408,7 @@ def patch_idp(tx, p, actor, idp_id, body):
     if row is None:
         raise errors.not_found()
     vals = _idp_values(body, False)
+    first = _first_sign_in(body)
     certs, endpoints = _certs(body), _endpoints(body)
     if vals.get("enabled") is False and row["enabled"] and \
             not tx.val("SELECT 1 FROM oap.idps WHERE enabled AND id <> :i", i=idp_id):
@@ -326,6 +418,7 @@ def patch_idp(tx, p, actor, idp_id, body):
     _put_children(tx, idp_id, certs, endpoints, body)
     for k, v in changed.items():
         audit.write(tx, actor, "config.update", target="idp.%s" % k, old=row[k], new=v, detail={"idp_id": idp_id})
+    _apply_first_sign_in(tx, p, idp_id, first)
     return site.get_idp(tx, p, idp_id)
 
 
@@ -341,6 +434,7 @@ def delete_idp(tx, p, actor, idp_id):
         raise errors.bad("People sign in through this identity provider: disable it instead.")
     tx.run("DELETE FROM oap.idps WHERE id = :i", i=idp_id)
     audit.write(tx, actor, "config.update", target="idp", old=row["name"], detail={"idp_id": idp_id, "op": "delete"})
+    _apply_first_sign_in(tx, p, idp_id, False)     # a removed provider is named for nothing
 
 
 def create_idp_source(tx, p, actor, body):
@@ -351,9 +445,28 @@ def create_idp_source(tx, p, actor, body):
     if not url.startswith("https://"):
         raise errors.bad("Incorrect value for url: an https address")
     auto = str(body.get("auto_refresh", 0)).strip().lower() in ("1", "true", "on", "yes")
-    sid = tx.val("INSERT INTO oap.idp_sources (url, auto_refresh) VALUES (:u, :a) RETURNING id", u=url, a=auto)
-    audit.write(tx, actor, "config.update", target="idp_source", new=url, detail={"source_id": sid, "op": "create"})
+    cert = _source_cert(body.get("signing_cert"))
+    sid = tx.val("INSERT INTO oap.idp_sources (url, auto_refresh, signing_cert) VALUES (:u, :a, :c) RETURNING id",
+                 u=url, a=auto, c=cert or None)
+    audit.write(tx, actor, "config.update", target="idp_source", new=url,
+                detail={"source_id": sid, "op": "create", "signing_cert_sha256": _fp(cert)})
     return sid
+
+
+def _source_cert(raw):
+    """signing_cert as stored (base64 DER), '' for none (F-001: the certificate a source's metadata is signed with)."""
+    from . import idp_refresh
+    if raw is None:
+        return ""
+    try:
+        return idp_refresh.signing_cert(str(raw))
+    except idp_refresh.RefreshError as ex:
+        raise errors.bad("Incorrect value for signing_cert: %s" % ex) from None
+
+
+def _fp(cert):
+    from . import idp_refresh
+    return idp_refresh.fingerprint(cert)
 
 
 def may_refresh(p):
@@ -384,9 +497,15 @@ def patch_idp_source(tx, p, actor, source_id, body):
                     tx.run("UPDATE oap.idp_sources SET auto_refresh = :v WHERE id = :i", v=new, i=source_id)
                 audit.write(tx, actor, "config.update", target="idp_source.%s" % name, old=row[name], new=new,
                             detail={"source_id": source_id})
-    r = tx.one("SELECT * FROM oap.idp_sources WHERE id = :i", i=source_id)
-    return {"id": r["id"], "url": r["url"], "auto_refresh": 1 if r["auto_refresh"] else 0,
-            "enabled": 1 if r["enabled"] else 0, "last_fetched_at": timefmt.out(r["last_fetched_at"])}
+    if "signing_cert" in body:
+        # set, replace or clear ('') the certificate the source's metadata must be signed with (F-001)
+        cert = _source_cert(body.get("signing_cert"))
+        if cert != (row.get("signing_cert") or ""):
+            tx.run("UPDATE oap.idp_sources SET signing_cert = :c WHERE id = :i", c=cert or None, i=source_id)
+            audit.write(tx, actor, "config.update", target="idp_source.signing_cert",
+                        old=_fp(row.get("signing_cert")), new=_fp(cert), detail={"source_id": source_id})
+    from . import idp_refresh
+    return idp_refresh.shape(tx.one("SELECT * FROM oap.idp_sources WHERE id = :i", i=source_id))
 
 
 def delete_idp_source(tx, p, actor, source_id):

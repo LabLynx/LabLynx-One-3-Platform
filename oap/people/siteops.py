@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: begin compatibility-api - eLabFTW's inventory (storage units, compounds), served for LabLynx.One through the Compatibility API's /storage_units and /compounds; the platform keeps no inventory of its own (Charter 7.4)
+# oap-vocabulary: begin compatibility-api - the 2.x inventory (storage units, compounds), served for LabLynx.One through the Compatibility API's /storage_units and /compounds; the platform keeps no inventory of its own (Charter 7.4)
 """Writes to inventory lists (storage units and compounds), the usage report and site assets (the
 logos, favicon and sign-in image).
 
@@ -9,7 +9,6 @@ compounds_require_edit_rights) is off, any member of a team may add, change and 
 is on, only people with can_manage_inventory_locations (can_manage_compounds) and sysadmins.
 """
 # oap-vocabulary: end
-import csv
 import io
 import re
 
@@ -19,6 +18,7 @@ from ..db import ident
 from ..files import store as store_mod
 from . import config
 from . import site
+from .. import csvsafe
 
 
 def _writer(p):
@@ -36,7 +36,7 @@ def _right(tx, p, setting, column):
         raise errors.forbidden("Sorry, you are not allowed to perform that action.")
 
 
-# oap-vocabulary: begin compatibility-api - eLabFTW's inventory (storage units, compounds), served for LabLynx.One through the Compatibility API's /storage_units and /compounds; the platform keeps no inventory of its own (Charter 7.4)
+# oap-vocabulary: begin compatibility-api - the 2.x inventory (storage units, compounds), served for LabLynx.One through the Compatibility API's /storage_units and /compounds; the platform keeps no inventory of its own (Charter 7.4)
 _RIGHT_COLUMNS = frozenset(("can_manage_inventory_locations", "can_manage_compounds"))
 
 
@@ -184,8 +184,10 @@ def _json(d):
 
 def _compound(tx, p, compound_id):
     r = tx.one("SELECT * FROM oap.compounds WHERE id = :i FOR UPDATE", i=compound_id)
-    if r is None or r["state"] == 3 or (r["team_id"] not in p.member_teams and not p.is_sysadmin):
+    if r is None or r["state"] == 3 or (p.only_team is not None and r["team_id"] != p.only_team):
         raise errors.not_found()
+    if r["team_id"] not in p.member_teams and not p.is_sysadmin:
+        raise errors.not_allowed()      # another team's compound exists: 403, as 2.x refuses (task 858)
     return r
 
 
@@ -230,7 +232,7 @@ def delete_compound(tx, p, actor, compound_id):
 
 
 # oap-vocabulary: end
-# oap-vocabulary: begin compatibility-api - the Compatibility API's /reports usage report, whose columns are eLabFTW's (Charter Article 8)
+# oap-vocabulary: begin compatibility-api - the Compatibility API's /reports usage report, whose columns are the Compatibility API's (Charter Article 8)
 # -------------------------------------------------------------------------------- usage report
 REPORT_HELP = {"query_parameters": {"format": ["csv", "json (not implemented)"], "scope": ["instance", "team"]}}
 REPORT_COLUMNS = ("userid", "firstname", "lastname", "email", "team", "team_name", "is_admin", "is_sysadmin",
@@ -274,7 +276,7 @@ def report(tx, p, q):
           FROM oap.memberships m JOIN oap.users u ON u.id = m.user_id JOIN oap.teams t ON t.id = m.team_id""" +
                   where + " ORDER BY m.team_id, u.id", **params)
     buf = io.StringIO()
-    w = csv.writer(buf, lineterminator="\n")
+    w = csvsafe.writer(buf, lineterminator="\n")
     w.writerow(REPORT_COLUMNS)
     for r in rows:
         w.writerow([_csv(r[c]) for c in REPORT_COLUMNS])
@@ -298,6 +300,10 @@ ASSET_NAMES = frozenset(("logo", "logo_dark", "favicon", "login_image"))
 ASSET_TYPES = {"image/png", "image/jpeg", "image/svg+xml", "image/webp", "image/gif", "image/x-icon",
                "image/vnd.microsoft.icon"}
 ASSET_MAX = 5 * 1024 * 1024
+# What makes an SVG more than a picture: script (any prefix), embedded content, an on* handler, a javascript: address,
+# a document type or entity. Refused at upload; the asset is also served under a sandboxing CSP (F-007, test copy).
+_SVG_ACTIVE = re.compile(rb"<\s*(?:[\w.-]+:)?(?:script|foreignobject|iframe|embed|object|handler)\b"
+                         rb"|\s(?:[\w.-]+:)?on[a-z]+\s*=|javascript\s*:|<!\s*(?:doctype|entity)", re.I)
 
 
 def asset_name(name):
@@ -327,6 +333,8 @@ def put_asset(tx, p, actor, store, name, data, mime):
         raise errors.bad("The file is empty")
     if len(data) > ASSET_MAX:
         raise errors.OAPError(413, "The file is larger than the %d MB a site asset may be." % (ASSET_MAX >> 20))
+    if mime == "image/svg+xml" and _SVG_ACTIVE.search(data):
+        raise errors.bad("This SVG carries script, an event handler, embedded content or a document type: refused")
     sha, size = store.put_bytes(data)
     store_mod.register(tx, store, sha, size)
     old = tx.one("SELECT sha256 FROM oap.site_assets WHERE name = :n FOR UPDATE", n=name)

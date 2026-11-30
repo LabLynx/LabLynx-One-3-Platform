@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields are eLabFTW's names; a line naming one of the platform's own routes is not covered
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the 2.x notebook's names; a line naming one of the platform's own routes is not covered
 """What a second independent review of acting keys found, written as tests before the fixes.
 
 A key could be lost, and the Host report success, when an update failed after it had written the new key. A report could
@@ -82,7 +82,7 @@ def _an_update_that_fails_at(h, monkeypatch, step):
     h.well_formed = lambda m: None
     h.not_older = lambda *args: None
     h.permissions = lambda *args: None
-    h.supported_here = lambda m: None
+    h.supported_here = lambda *args: None
     monkeypatch.setattr(module.pkg, "unpack", lambda *args: None)
     os.makedirs(os.path.dirname(h.route_file(APP)), exist_ok=True)
     h.put_route(h.route_file(APP), json.dumps({"app": APP, "port": 9000}))

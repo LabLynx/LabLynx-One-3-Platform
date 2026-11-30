@@ -8,28 +8,48 @@ EntitiesDescriptor holding many. Refreshing fetches it (outside any transaction)
 identity provider in it (IDPSSODescriptor: the signing and encryption certificates, the single
 sign-on and single logout endpoints for the HTTP-Redirect and HTTP-POST bindings), and then, in one
 transaction:
-  * a provider LabLynx OAP knows by entityID gets the certificates and endpoints the metadata names now
-    (its name, attributes and enabled switch are the sysadmin's and stay as they are);
+  * a provider this source added (oap.idps.source_id is this source) gets the certificates and endpoints the
+    metadata names now (its name, attributes and enabled switch are the sysadmin's and stay as they are);
+  * a provider with the same entityID that a sysadmin made by hand, or that another source added, is left
+    exactly as it is and counted as kept: a metadata source never replaces the signing certificates of a
+    provider it does not own (security code review of the 0.3.0 test copy, F-001);
   * a provider LabLynx OAP does not know is added DISABLED, tied to the source, named from the
     metadata: a sysadmin turns it on, so a federation's metadata never opens sign-in by
     itself;
   * last_fetched_at moves on and one audit row records the counts.
 A document type declaration is refused (no entity tricks), a document over 10 MB is refused, and
-only https endpoints are kept. The metadata's own XML signature is not checked: the source's https
-address authenticates it.
+only https endpoints are kept. An address inside the server's own network is never fetched (oap/outbound.py).
+
+THE METADATA'S OWN SIGNATURE (security code review of the 0.3.0 test copy, F-001). A source may name the certificate
+its metadata is signed with (oap.idp_sources.signing_cert, migration 0024). Then the document's enveloped XML signature
+on its document element is verified with that certificate alone (auth/xmldsig.py: exclusive canonicalization, SHA-256
+or stronger, the key never taken from the document), and a document that is unsigned or does not verify is refused:
+nothing is changed, and the refusal names the source. A verified document is applied as above.
+A source with NO signing certificate is read the safe way: its document cannot be verified, so a provider of this
+source that already has certificates KEEPS them (a changed certificate is logged and counted, never adopted), while
+its endpoints are treated the same way: a provider that already has sign-in and logout endpoints keeps them (a
+changed endpoint is logged and counted, never adopted), so an unverified document cannot move where people are sent to
+sign in (round 2, F-009). A provider seen for the first time is added disabled with the document's certificates:
+nothing signs in through it until a sysadmin turns it on (or, at first start, the installer's own metadata address
+names exactly one provider, start.py).
 """
+import base64
 import hashlib
+import logging
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 
-from .. import errors, timefmt
+from .. import errors, outbound, timefmt, xmlsafe
 from ..audit import writer as audit
+from ..auth import xmldsig
+
+log = logging.getLogger("oap.idp_refresh")
 
 MD = "{urn:oasis:names:tc:SAML:2.0:metadata}"
 DS = "{http://www.w3.org/2000/09/xmldsig#}"
 MDUI = "{urn:oasis:names:tc:SAML:metadata:ui}"
-from ..auth.saml import BINDING_CODES as BINDINGS   # 1 HTTP-Redirect, 0 HTTP-POST, as eLabFTW stores them
+from ..auth.saml import BINDING_CODES as BINDINGS   # 1 HTTP-Redirect, 0 HTTP-POST, as 2.x stores them
 MAX_BYTES = 10 * 1024 * 1024
 TIMEOUT = 30
 
@@ -44,8 +64,11 @@ def fetch(url, allow_http=False, timeout=TIMEOUT):
     req = urllib.request.Request(url, headers={"Accept": "application/samlmetadata+xml, application/xml",
                                                "User-Agent": "LabLynx_OAP"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:        # noqa: S310 (a sysadmin's https source)
+        # an address inside the server's own network is refused, on every redirect too
+        with outbound.urlopen(req, timeout=timeout, https_only=not allow_http) as r:
             data = r.read(MAX_BYTES + 1)
+    except outbound.Refused as ex:
+        raise RefreshError("The metadata source was not fetched. %s" % ex.why)
     except urllib.error.HTTPError as ex:
         raise RefreshError("The metadata source answered %d." % ex.code)
     except (urllib.error.URLError, OSError) as ex:
@@ -61,10 +84,10 @@ def _pem_body(text):
 
 def parse(data):
     """[{entityid, name, certs: [(purpose, base64)], endpoints: [(is_slo, binding, location)]}]"""
-    if b"<!DOCTYPE" in data[:4096] or b"<!ENTITY" in data:
-        raise RefreshError("The metadata carries a document type declaration: refused.")
     try:
-        root = ET.fromstring(data)
+        root = xmlsafe.fromstring(data)       # refused by the parser, in any encoding
+    except xmlsafe.DTDRefused:
+        raise RefreshError("The metadata carries a document type declaration: refused.")
     except ET.ParseError:
         raise RefreshError("The metadata is not well-formed XML.")
     if root.tag == MD + "EntityDescriptor":
@@ -107,30 +130,97 @@ def parse(data):
     return out
 
 
-def apply(tx, actor, source_id, providers):
-    """Writes what parse() read; returns the counts. Runs in the caller's transaction."""
-    added = updated = 0
+def signing_cert(text):
+    """A source's signing certificate as base64 DER (how oap.idp_certs holds one), from PEM or bare base64; '' clears it.
+    Raises RefreshError when the text is not an X.509 certificate."""
+    text = (text or "").strip()
+    if not text:
+        return ""
+    try:
+        cert = xmldsig.load_cert(text)
+    except (ValueError, TypeError):
+        raise RefreshError("The signing certificate is not an X.509 certificate in PEM or base64.") from None
+    from cryptography.hazmat.primitives import serialization
+    return base64.b64encode(cert.public_bytes(serialization.Encoding.DER)).decode("ascii")
+
+
+def fingerprint(body):
+    """The SHA-256 of a base64 DER certificate, as hex, or None."""
+    if not body:
+        return None
+    return hashlib.sha256(base64.b64decode(body)).hexdigest()
+
+
+def verify(data, cert_body):
+    """Verify the metadata document's own enveloped signature with the source's certificate (F-001). Raises
+    RefreshError when it is unsigned or does not verify."""
+    try:
+        root = xmldsig.parse(data, max_bytes=MAX_BYTES)
+        if xmldsig.signature_of(root) is None:
+            raise RefreshError("The metadata is not signed, and this source names a signing certificate: refused. "
+                               "Nothing was changed.")
+        xmldsig.verify(root, [xmldsig.load_cert(cert_body)])
+    except xmldsig.SignatureError as ex:
+        raise RefreshError("The metadata's signature does not verify with this source's signing certificate (%s): "
+                           "refused. Nothing was changed." % ex) from None
+    except xmldsig.XMLError as ex:
+        raise RefreshError("The metadata could not be read to verify its signature (%s): refused." % ex) from None
+    except ValueError:
+        raise RefreshError("This source's signing certificate could not be read: refused.") from None
+
+
+def apply(tx, actor, source_id, providers, verified=False):
+    """Writes what parse() read; returns the counts. Runs in the caller's transaction. `verified` says the document's
+    signature was verified with the source's certificate; without it, a provider that has certificates keeps them."""
+    added = updated = kept = certs_kept = endpoints_kept = 0
     for pv in providers:
-        row = tx.one("SELECT id FROM oap.idps WHERE entityid = :e FOR UPDATE", e=pv["entityid"])
+        row = tx.one("SELECT id, source_id FROM oap.idps WHERE entityid = :e FOR UPDATE", e=pv["entityid"])
+        if row is not None and row["source_id"] != source_id:
+            kept += 1                     # made by hand or by another source: never this source's to change (F-001)
+            continue
         if row is None:
             idp_id = tx.val("INSERT INTO oap.idps (name, entityid, enabled, source_id) VALUES (:n, :e, false, :s) "
                             "RETURNING id", n=pv["name"], e=pv["entityid"], s=source_id)
             added += 1
         else:
             idp_id = row["id"]
-            tx.run("UPDATE oap.idps SET source_id = coalesce(source_id, :s), modified_at = now() WHERE id = :i",
-                   s=source_id, i=idp_id)
+            tx.run("UPDATE oap.idps SET modified_at = now() WHERE id = :i", i=idp_id)
             updated += 1
-        tx.run("DELETE FROM oap.idp_certs WHERE idp_id = :i", i=idp_id)
-        for purpose, body in pv["certs"]:
+        if row is not None and not verified:
+            have = sorted((r["purpose"], r["x509"]) for r in
+                          tx.all("SELECT purpose, x509 FROM oap.idp_certs WHERE idp_id = :i", i=idp_id))
+            if have:
+                if have != sorted(pv["certs"]):
+                    # an unverified document never replaces a provider's certificates (F-001)
+                    certs_kept += 1
+                    log.warning("metadata source %s names other certificates for %s; kept the recorded ones, because "
+                                "the source has no signing certificate to verify its metadata with",
+                                source_id, pv["entityid"])
+                pv = dict(pv, certs=None)
+            have = sorted((r["is_slo"], r["binding"], r["location"]) for r in
+                          tx.all("SELECT is_slo, binding, location FROM oap.idp_endpoints WHERE idp_id = :i", i=idp_id))
+            if have:
+                if have != sorted(pv["endpoints"]):
+                    # nor its sign-in and logout endpoints (round 2, F-009)
+                    endpoints_kept += 1
+                    log.warning("metadata source %s names other endpoints for %s; kept the recorded ones, because "
+                                "the source has no signing certificate to verify its metadata with",
+                                source_id, pv["entityid"])
+                pv = dict(pv, endpoints=None)
+        if pv["certs"] is not None:
+            tx.run("DELETE FROM oap.idp_certs WHERE idp_id = :i", i=idp_id)
+        for purpose, body in pv["certs"] or ():
             tx.run("INSERT INTO oap.idp_certs (idp_id, purpose, x509, sha256) VALUES (:i, :p, :x, :h) "
                    "ON CONFLICT DO NOTHING", i=idp_id, p=purpose, x=body, h=hashlib.sha256(body.encode()).hexdigest())
-        tx.run("DELETE FROM oap.idp_endpoints WHERE idp_id = :i", i=idp_id)
-        for is_slo, binding, loc in pv["endpoints"]:
+        if pv["endpoints"] is not None:
+            tx.run("DELETE FROM oap.idp_endpoints WHERE idp_id = :i", i=idp_id)
+        for is_slo, binding, loc in pv["endpoints"] or ():
             tx.run("INSERT INTO oap.idp_endpoints (idp_id, is_slo, binding, location) VALUES (:i, :s, :b, :l)",
                    i=idp_id, s=is_slo, b=binding, l=loc)
     tx.run("UPDATE oap.idp_sources SET last_fetched_at = now() WHERE id = :i", i=source_id)
-    counts = {"providers": len(providers), "added_disabled": added, "updated": updated}
+    counts = {"providers": len(providers), "added_disabled": added, "updated": updated, "kept_not_this_source": kept,
+              "verified": 1 if verified else 0, "certificates_kept_unverified": certs_kept,
+              "endpoints_kept_unverified": endpoints_kept}
     audit.write(tx, actor, "config.update", target="idp_source.refresh", detail=dict(counts, source_id=source_id))
     return counts
 
@@ -141,12 +231,23 @@ def refresh(pool, actor, source_id, allow_http=False, fetcher=None):
         src = tx.one("SELECT * FROM oap.idp_sources WHERE id = :i", i=source_id)
     if src is None:
         raise errors.not_found()
+    cert = src.get("signing_cert") or ""
     try:
-        providers = parse((fetcher or fetch)(src["url"], allow_http=allow_http))
+        data = (fetcher or fetch)(src["url"], allow_http=allow_http)
+        if cert:
+            verify(data, cert)
+        providers = parse(data)
     except RefreshError as ex:
+        log.error("metadata source %s was not applied: %s", source_id, ex)
         raise errors.OAPError(502, str(ex))
     with pool.tx() as tx:
-        counts = apply(tx, actor, source_id, providers)
+        counts = apply(tx, actor, source_id, providers, verified=bool(cert))
         r = tx.one("SELECT * FROM oap.idp_sources WHERE id = :i", i=source_id)
-    return ({"id": r["id"], "url": r["url"], "auto_refresh": 1 if r["auto_refresh"] else 0,
-             "enabled": 1 if r["enabled"] else 0, "last_fetched_at": timefmt.out(r["last_fetched_at"])}, counts)
+    return (shape(r), counts)
+
+
+def shape(r):
+    """A metadata source as the API shows it: the certificate by its fingerprint only."""
+    return {"id": r["id"], "url": r["url"], "auto_refresh": 1 if r["auto_refresh"] else 0,
+            "enabled": 1 if r["enabled"] else 0, "last_fetched_at": timefmt.out(r["last_fetched_at"]),
+            "signing_cert_sha256": fingerprint(r.get("signing_cert"))}

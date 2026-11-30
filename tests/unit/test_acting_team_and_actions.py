@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields are eLabFTW's names; a line naming one of the platform's own routes is not covered
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the 2.x notebook's names; a line naming one of the platform's own routes is not covered
 """How far an application's key reaches when it acts for a person, and what a job may read with no person at all.
 
 A team-scope key stays in the team the request names. Having a person's memberships was not enough to say so: owning a
@@ -18,7 +18,8 @@ What was assumed, because the specification leaves it to the build. Each is a li
 the build decides otherwise:
   * THE ROUTE THAT MAKES A KEY TAKES permissions, a list. Absent means none, so a key made without it acts on nothing. They count only when a
     person is named.
-  * THE WANTED ROUTE TAKES scope, beside package_id.
+  * THE WANTED ROUTE TAKES scope, beside package_id. Since then the scope is what the approved package asks for
+    (key.act_for), and a scope the package did not ask for answers 409.
   * THE KEY'S OWN TEAM, for a team-scope key naming nobody, is the team it was made in, as elsewhere.
 
 Written before the code. Scratch databases only: one for this file from conftest, dropped when it finishes."""
@@ -664,7 +665,7 @@ def _want(client, world, app, pkg, **more):
 @pytest.mark.parametrize("scope", ("team", "site"))
 def test_a_wanted_request_makes_the_key_with_the_scope_it_names(client, pool, world, scope):
     app = _next("scoped")
-    pkg = uploaded(client, world, app)
+    pkg = uploaded(client, world, app, extra={"key": {"act_for": scope}})
     assert approve(client, world, pkg).status_code == 200
     top = _top(pool)
     r = _want(client, world, app, pkg, scope=scope)

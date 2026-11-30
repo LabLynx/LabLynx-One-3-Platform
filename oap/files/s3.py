@@ -27,9 +27,9 @@ import http.client
 import os
 import ssl
 import tempfile
-import xml.etree.ElementTree as ET
 from urllib.parse import quote, urlparse
 
+from .. import xmlsafe
 from .store import CHUNK, TooLarge, location
 
 _NS = "{http://s3.amazonaws.com/doc/2006-03-01/}"
@@ -224,9 +224,10 @@ class S3Store:
             status, data = self._request("GET", query=q)
             if status != 200:
                 raise S3Error(status, "listing files")
-            if b"<!DOCTYPE" in data[:512]:
+            try:
+                root = xmlsafe.fromstring(data)       # refused by the parser, in any encoding
+            except xmlsafe.DTDRefused:
                 raise S3Error(status, "listing files (a document type declaration is refused)")
-            root = ET.fromstring(data)
             for c in root.iter(_NS + "Contents"):
                 k = c.findtext(_NS + "Key") or ""
                 name = k[len(self.prefix):].rsplit("/", 1)[-1]

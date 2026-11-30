@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
+# STAGED FOR DEV/OPS. Install as /etc/systemd/system/oap-relay.service, root:root, 0644.
+# LabLynx OAP's relay for outside addresses: the one way an application, or one of its units,
+# reaches an address outside this server. It runs as an account of its own, oap-relay, and is not one of the applications,
+# so the applications' port limit (oap-apps.nft) does not hold it: it is what may reach the outside. Applications reach it
+# on the loopback at relay_port, the second port that limit lets them open.
+#
+# It reads one file, the list LabLynx OAP Host writes (/etc/oap-relay/relay.json, oap-host:oap-relay 0640, in a folder
+# oap-host:oap-relay 2750 that no application's account can open), on every
+# request, so a withdrawn address closes at once and no restart is needed. It knows each caller by the account that owns
+# the connecting socket as well as its token. It carries each connection unread and logs only the caller, the address, the
+# time and the bytes. No row ever opens an address of this machine, a link-local address, or the networks named in
+# OAP_RELAY_REFUSE: this server's container networks.
+#
+# The code is the Host's own, so a Host update reaches the relay at its next restart.
+[Unit]
+Description=LabLynx OAP relay for outside addresses
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=oap-relay
+Group=oap-relay
+Environment=PYTHONPATH=/opt/lablynx/oap-host-current/server
+Environment=PYTHONDONTWRITEBYTECODE=1
+# The networks no row ever opens on this server, its container networks among them, are the server's own: OAP_RELAY_REFUSE
+# in this file, written by the install, a list of networks separated by spaces.
+EnvironmentFile=-/etc/oap-relay/relay.env
+ExecStart=/opt/lablynx/oap-host-env/bin/python -m oap_host relay --list /etc/oap-relay/relay.json --port 8719 --listen 127.0.0.1
+Restart=always
+RestartSec=3
+UMask=0077
+
+# The relay reads its list and its own code, and nothing of the platform's, the Host's or any application's.
+InaccessiblePaths=-/etc/oap -/etc/oap-demo -/etc/oap-apps -/var/www -/var/lib/oap -/var/lib/oap-demo -/var/lib/oap-host -/var/lib/oap-apps -/var/run/postgresql -/run/postgresql -/opt/lablynx/apps -/opt/lablynx/oap -/opt/lablynx/oap-current
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+RestrictNamespaces=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+CapabilityBoundingSet=
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryMax=256M
+TasksMax=512
+
+[Install]
+WantedBy=multi-user.target

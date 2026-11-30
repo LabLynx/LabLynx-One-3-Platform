@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-"""Operations: mail (queue a message, and the synchronous test email) and the sync's status and
-direction. Running the sync on demand waits for the sync engine: a route that queued work nothing
-can do would report a run that never happens."""
+"""Operations: mail (queue a message, and the synchronous test email)."""
 import logging
 from typing import Any
 
@@ -11,7 +9,6 @@ from fastapi.responses import JSONResponse
 
 from ... import errors, mail
 from ...audit import writer as audit
-from ...sync import status as sync_status
 from ..deps import Ctx, ctx
 
 router = APIRouter(tags=["ops"])
@@ -30,7 +27,7 @@ def _clean_line(v, name, limit):
 @router.post("/api/v2/oap/mail", status_code=202, summary="Send an email through the site's mail server (queued)")
 def queue_mail(c: Ctx = Depends(ctx), body: Any = Body(None)):
     p = c.principal
-    if not p.is_sysadmin or not (p.site_scope or p.can_write):
+    if not (p.is_sysadmin or p.stands_in_for("api:mail.write")) or not (p.site_scope or p.can_write):
         raise errors.forbidden("Only a sysadmin or a site-scope key can send mail through LabLynx OAP.")
     body = body if isinstance(body, dict) else {}
     to = str(body.get("to") or "").strip()
@@ -66,24 +63,9 @@ def instance_action(c: Ctx = Depends(ctx), body: Any = Body(None)):
     except Exception as exc:  # noqa: BLE001 - every failure is answered in words; only its type is logged
         log.error("test email failed", extra={"oap": {"event": "test email failed",
                                                       "detail": {"error": type(exc).__name__}}})
-        # With no mail server there is no server's error to give, so the fixed message stays.
+        # With no mail server there is no server's error to give, so the fixed message stays. A stored password that
+        # cannot be unsealed names its cause.
+        if isinstance(exc, mail.MailPasswordUnreadable):
+            raise errors.bad(str(exc))
         raise errors.bad(mail.TEST_FAILED if isinstance(exc, mail.MailNotConfigured) else mail.reason(exc))
     return Response(status_code=200)
-
-
-@router.get("/api/v2/oap/sync", summary="Sync status: direction, last run, lag, counts")
-def get_sync(c: Ctx = Depends(ctx)):
-    with c.pool.tx(readonly=True) as tx:
-        return sync_status.status(tx, c.principal)
-
-
-@router.post("/api/v2/oap/sync/run", summary="Run the sync or a reconciliation now", status_code=202)
-def post_sync_run(c: Ctx = Depends(ctx), body: Any = Body(None)):
-    with c.pool.tx() as tx:
-        return sync_status.request_run(tx, c.principal, body)
-
-
-@router.patch("/api/v2/oap/sync", summary="Set the sync direction (off, A, B); never both")
-def patch_sync(c: Ctx = Depends(ctx), body: Any = Body(None)):
-    with c.pool.tx() as tx:
-        return sync_status.set_direction(tx, c.principal, c.actor, body)

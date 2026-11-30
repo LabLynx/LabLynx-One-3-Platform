@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: begin compatibility-api - eLabFTW's inventory (storage units, compounds), served for LabLynx.One through the Compatibility API's /storage_units and /compounds; the platform keeps no inventory of its own (Charter 7.4)
+# oap-vocabulary: begin compatibility-api - the 2.x inventory (storage units, compounds), served for LabLynx.One through the Compatibility API's /storage_units and /compounds; the platform keeps no inventory of its own (Charter 7.4)
 """Read sides of site and team lists the administration screens open: identity providers, the
 export queue, storage units, compounds and procurement requests; and the write policy switch
 (read-only mode).
@@ -30,17 +30,20 @@ def _sysadmin(p):
 
 
 # ------------------------------------------------------------------------- identity providers
-def _idp_shape(r):
+def _idp_shape(r, first=None):
+    """first: the provider named for first sign-ins (binding.first_provider), answered as first_sign_in 1 or 0."""
     return {"id": r["id"], "name": r["name"], "entityid": r["entityid"], "enabled": _b(r["enabled"]),
             "source": r["source_id"], "email_attr": r["email_attr"], "team_attr": r["team_attr"] or "",
             "fname_attr": r["fname_attr"], "lname_attr": r["lname_attr"], "orgid_attr": r["orgid_attr"],
             "orcid_attr": r["orcid_attr"], "created_at": timefmt.out(r["created_at"]),
-            "modified_at": timefmt.out(r["modified_at"])}
+            "modified_at": timefmt.out(r["modified_at"]), "first_sign_in": _b(first is not None and r["id"] == first)}
 
 
 def list_idps(tx, p):
     _sysadmin(p)
-    return [_idp_shape(r) for r in tx.all("SELECT * FROM oap.idps ORDER BY id")]
+    from ..auth.binding import first_provider
+    first = first_provider(tx)
+    return [_idp_shape(r, first) for r in tx.all("SELECT * FROM oap.idps ORDER BY id")]
 
 
 def get_idp(tx, p, idp_id):
@@ -48,13 +51,15 @@ def get_idp(tx, p, idp_id):
     r = tx.one("SELECT * FROM oap.idps WHERE id = :id", id=idp_id)
     if r is None:
         raise errors.not_found()
-    return _idp_shape(r)
+    from ..auth.binding import first_provider
+    return _idp_shape(r, first_provider(tx))
 
 
 def list_idp_sources(tx, p):
     _sysadmin(p)
+    from .idp_refresh import fingerprint
     return [{"id": r["id"], "url": r["url"], "auto_refresh": _b(r["auto_refresh"]), "enabled": _b(r["enabled"]),
-             "last_fetched_at": timefmt.out(r["last_fetched_at"])}
+             "last_fetched_at": timefmt.out(r["last_fetched_at"]), "signing_cert_sha256": fingerprint(r.get("signing_cert"))}
             for r in tx.all("SELECT * FROM oap.idp_sources ORDER BY id")]
 
 
@@ -72,7 +77,7 @@ def list_exports(tx, p):
              "team": r["team_id"], "modified_at": timefmt.out(r["modified_at"])} for r in rows]
 
 
-# oap-vocabulary: begin compatibility-api - eLabFTW's inventory (storage units, compounds), served for LabLynx.One through the Compatibility API's /storage_units and /compounds; the platform keeps no inventory of its own (Charter 7.4)
+# oap-vocabulary: begin compatibility-api - the 2.x inventory (storage units, compounds), served for LabLynx.One through the Compatibility API's /storage_units and /compounds; the platform keeps no inventory of its own (Charter 7.4)
 # ------------------------------------------------------------------------------ storage units
 def list_storage_units(tx, p, hierarchy=None):
     rows = tx.all("""
@@ -88,8 +93,17 @@ def list_storage_units(tx, p, hierarchy=None):
              "level_depth": r["depth"], "children_count": r["children_count"]} for r in rows]
 
 
+def get_storage_unit(tx, p, unit_id):
+    """One storage unit, as 2.x answers GET /storage_units/{id} (its 404 when there is none): the same
+    fields the list gives it."""
+    found = next((u for u in list_storage_units(tx, p) if u["id"] == unit_id), None)
+    if found is None:
+        raise errors.not_found()
+    return found
+
+
 # ---------------------------------------------------------------------------------- compounds
-# A compound's answer carries the same names whether or not they are set, as eLabFTW's does. These two lists are the
+# A compound's answer carries the same names whether or not they are set, as 2.x's does. These two lists are the
 # names with no column of their own: unset, a registry identifier is null and a hazard is 0.
 _IDENT = ("chebi_id", "chembl_id", "dea_number", "drugbank_id", "dsstox_id", "ec_number", "hmdb_id", "kegg_id",
           "metabolomics_wb_id", "nci_code", "nikkaji_number", "pharmgkb_id", "pharos_ligand_id", "rxcui", "unii",
@@ -150,25 +164,133 @@ def list_compounds(tx, p, q=None, limit=None, offset=None):
 
 def get_compound(tx, p, compound_id):
     r = tx.one(_COMPOUND_SELECT + " WHERE c.id = :id", id=compound_id)
-    if r is None or (not p.site_scope and r["team_id"] not in p.member_teams):
+    if r is None or (p.only_team is not None and r["team_id"] != p.only_team):
         raise errors.not_found()
+    if not p.site_scope and r["team_id"] not in p.member_teams:
+        raise errors.not_allowed()      # it exists and the caller may not see it: 403, as 2.x refuses (task 858)
     return _compound_shape(r)
 # oap-vocabulary: end
 
 
 # ------------------------------------------------------------------------ procurement requests
+# 2.x's procurement states, by value (the names its error message gives)
+PROCUREMENT_STATES = {10: "Pending", 20: "Validated", 30: "Partially received", 40: "Received", 50: "Archived",
+                      60: "Cancelled"}
+PROCUREMENT_CANCELLED = 60
+# what 2.x's PATCH accepts: anything else is "Incorrect target parameter."
+PROCUREMENT_TARGETS = ("state", "qty_received", "body")
+_PROCUREMENT_SELECT = ("SELECT pr.*, r.id AS entity_id, r.title AS entity_title, u.firstname, u.lastname "
+                       "FROM oap.procurement_requests pr JOIN oap.records r ON r.rid = pr.rid "
+                       "JOIN oap.users u ON u.id = pr.requester_id ")
+
+
+def _procurement_shape(r):
+    return {"id": r["id"], "team": r["team_id"], "requester_userid": r["requester_id"],
+            "requester_fullname": ("%s %s" % (r["firstname"], r["lastname"])).strip(), "entity_id": r["entity_id"],
+            "entity_title": r["entity_title"], "qty_ordered": r["qty_ordered"], "qty_received": r["qty_received"],
+            "body": r["body"], "quote": r["quote"], "email_sent_at": timefmt.out(r["email_sent_at"]),
+            "state": r["state"], "created_at": timefmt.out(r["created_at"])}
+
+
+def _procurement_shown(tx, p, rows):
+    """The requests, each naming its record (entity_id, entity_title) only to a caller who may read that record: a
+    member reads every request of the team, and a request may be on a record a member keeps to its owner (security code review
+    of the 0.3.0 test copy, round 2, F-012)."""
+    from ..records import service as RS
+    readable = RS.readable_rids(tx, p, [r["rid"] for r in rows])
+    out = []
+    for r in rows:
+        sh = _procurement_shape(r)
+        if r["rid"] not in readable:
+            sh["entity_id"], sh["entity_title"] = None, None
+        out.append(sh)
+    return out
+
+
 def list_procurement(tx, p, team):
     team_id = p.team_id if str(team) == "current" else _int(team, "team")
     if team_id not in p.member_teams and not p.is_sysadmin and not p.site_scope:
         raise errors.forbidden("You are not a member of that team.")
-    rows = tx.all("SELECT pr.*, r.id AS entity_id, r.title AS entity_title, u.firstname, u.lastname "
-                  "FROM oap.procurement_requests pr JOIN oap.records r ON r.rid = pr.rid "
-                  "JOIN oap.users u ON u.id = pr.requester_id WHERE pr.team_id = :t ORDER BY pr.id DESC", t=team_id)
-    return [{"id": r["id"], "team": r["team_id"], "requester_userid": r["requester_id"],
-             "requester_fullname": ("%s %s" % (r["firstname"], r["lastname"])).strip(), "entity_id": r["entity_id"],
-             "entity_title": r["entity_title"], "qty_ordered": r["qty_ordered"], "qty_received": r["qty_received"],
-             "body": r["body"], "quote": r["quote"], "email_sent_at": timefmt.out(r["email_sent_at"]),
-             "state": r["state"], "created_at": timefmt.out(r["created_at"])} for r in rows]
+    rows = tx.all(_PROCUREMENT_SELECT + "WHERE pr.team_id = :t ORDER BY pr.id DESC", t=team_id)
+    return _procurement_shown(tx, p, rows)
+
+
+def _procurement_for_admin(tx, p, team, req_id):
+    """The request, locked, for a change by a member of its team, as 2.x allows (decided 2026-11-10:
+    any team member, as 2.x); anyone outside the team is refused 403, and every
+    change is audited."""
+    if not p.can_write:
+        raise errors.forbidden("This API key is read-only.")
+    team_id = p.team_id if str(team) == "current" else _int(team, "team")
+    rid = _int(req_id, "id")
+    if team_id not in p.member_teams and not p.is_sysadmin:
+        raise errors.forbidden("You are not a member of that team.")
+    if not 0 < rid < 2 ** 31 or not 0 < team_id < 2 ** 31:
+        raise errors.not_found()
+    row = tx.one(_PROCUREMENT_SELECT + "WHERE pr.id = :id AND pr.team_id = :t FOR UPDATE OF pr", id=rid, t=team_id)
+    if row is None:
+        raise errors.not_found()
+    return row
+
+
+def _procurement_value(target, value):
+    if target == "state":
+        try:
+            v = int(value)
+        except (TypeError, ValueError):
+            v = None
+        if v not in PROCUREMENT_STATES:
+            raise errors.bad("Invalid value for the procurement state.")
+        return v
+    if target == "qty_received":
+        v = _int(value, "qty_received")
+        if v < 0:
+            raise errors.bad("Incorrect value for qty_received")
+        return v
+    return "" if value is None else str(value)
+
+
+def patch_procurement(tx, p, actor, team, req_id, body):
+    """PATCH /api/v2/teams/{team}/procurement_requests/{id}, 2.x's request: any of state (10 Pending, 20 Validated,
+    30 Partially received, 40 Received, 50 Archived, 60 Cancelled), qty_received and body; an action key is ignored, as
+    2.x ignores it. Each changed value is one audit event procurement.update naming who, the field, the old value
+    and the new. Answers the request as the list reads it."""
+    row = _procurement_for_admin(tx, p, team, req_id)
+    body = dict(body or {})
+    body.pop("action", None)
+    if not body:
+        raise errors.bad("Nothing to change: send state, qty_received or body")
+    for k in body:
+        if k not in PROCUREMENT_TARGETS:
+            raise errors.bad("Incorrect target parameter.")
+    values = {k: _procurement_value(k, v) for k, v in body.items()}
+    for target, new in values.items():
+        _procurement_set(tx, actor, row, target, new)
+    return _procurement_shown(tx, p, [tx.one(_PROCUREMENT_SELECT + "WHERE pr.id = :id", id=row["id"])])[0]
+
+
+def cancel_procurement(tx, p, actor, team, req_id):
+    """DELETE /api/v2/teams/{team}/procurement_requests/{id}: as 2.x, a cancel, never a delete, so the request's
+    record can be trusted: its state becomes 60 Cancelled, audited as any other state change."""
+    row = _procurement_for_admin(tx, p, team, req_id)
+    _procurement_set(tx, actor, row, "state", PROCUREMENT_CANCELLED)
+
+
+def _procurement_set(tx, actor, row, target, new):
+    old = row[target]
+    if old == new:
+        return
+    if target == "state":
+        tx.run("UPDATE oap.procurement_requests SET state = :v WHERE id = :id", v=new, id=row["id"])
+    elif target == "qty_received":
+        tx.run("UPDATE oap.procurement_requests SET qty_received = :v WHERE id = :id", v=new, id=row["id"])
+    else:
+        tx.run("UPDATE oap.procurement_requests SET body = :v WHERE id = :id", v=new, id=row["id"])
+    detail = {"procurement_request_id": row["id"], "entity_id": row["entity_id"]}
+    if target == "state":
+        detail.update(old_state=PROCUREMENT_STATES.get(old, str(old)), new_state=PROCUREMENT_STATES[new])
+    audit.write(tx, actor, "procurement.update", team_id=row["team_id"], target=target, old=old, new=new,
+                detail=detail)
 
 
 # ------------------------------------------------------------------------------- write policy
@@ -208,7 +330,7 @@ def set_write_policy(tx, p, actor, body):
 def write_policy(tx, p):
     ro = read_only_on(tx)
     can = bool(p.can_write and (not ro or p.write_exempt))
-    banner = ("LabLynx.One 3.x on LabLynx OAP: changes made here stay in 3.x" if can
-              else "LabLynx.One 3.x on LabLynx OAP: read-only preview")
+    banner = ("LabLynx.One 3.x on the LabLynx.One Platform: changes made here stay in 3.x" if can
+              else "LabLynx.One 3.x on the LabLynx.One Platform: read-only preview")
     note = tx.val("SELECT value FROM oap.site_config WHERE name = 'write_policy_note' AND NOT is_secret") or None
     return {"read_only": 1 if ro else 0, "banner": banner, "caller_can_write": 1 if can else 0, "note": note}

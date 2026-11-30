@@ -21,9 +21,12 @@ def read(name):
         return f.read()
 
 
-def test_the_one_port_allowed_is_the_platforms_default_until_the_install_sets_it():
+def test_the_ports_allowed_are_the_platforms_default_and_the_relays_until_the_install_sets_them():
+    """Two lines since the relay was built: the API's port and the relay's. Since units a third, the reach set,
+    which opens only pairs of an account and a port the root step adds for a unit and its own application, and nothing else."""
     table = read("oap-apps.nft")
-    assert re.findall(r"tcp dport (\S+) accept", table) == ["$api_port"]
+    assert re.findall(r"tcp dport (\S+) accept", table) == ["$api_port", "$relay_port", "@reach"]
+    assert re.findall(r"^\s*oif \"lo\" (.+) accept$", table, re.M)[-1] == "meta skuid . tcp dport @reach"
     port = re.search(r"^define api_port = (\d+)$", table, re.M).group(1)
     assert Settings.base_url.endswith(":" + port)
 
@@ -31,7 +34,7 @@ def test_the_one_port_allowed_is_the_platforms_default_until_the_install_sets_it
 def test_everything_else_an_application_opens_is_refused():
     table = read("oap-apps.nft")
     rules = [line.strip() for line in table.split("chain application {")[1].splitlines() if line.strip()]
-    assert rules[2] == "counter reject" and rules[3] == "}"
+    assert rules[4] == "counter reject" and rules[5] == "}"      # established, the API, the relay, a unit's reach, then refused
 
 
 def test_the_table_matches_at_the_depth_an_application_really_runs():

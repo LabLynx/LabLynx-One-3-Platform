@@ -4,7 +4,7 @@
 
 [project]
 name = "oap"
-version = "0.1.0"
+version = "0.3.0"
 description = "LabLynx Open Application Platform: a headless, generic content management system (database, HTTP API, Python backend)."
 license = "AGPL-3.0-only"
 license-files = ["LICENSE"]
@@ -18,14 +18,25 @@ dependencies = [
   "pydantic==2.14.1",
   "pg8000==1.31.6",
   "nh3==0.3.7",
+  "pypdf==6.21.4",
 ]
 
 [project.optional-dependencies]
+# The PDF writer (oap.pdf): what it imports when an application embeds a TrueType face (fontTools)
+# or places an image (Pillow). The Platform's own exports use neither, so oap-api does not install them.
+pdf = ["fonttools>=4.50", "pillow>=13.0.0"]
 # Test-only: never installed by oap-api. httpx brings certifi (MPL-2.0), test use only.
 test = ["pytest==9.2.0", "httpx==0.28.1", "pikepdf==10.17.0"]
 
 [project.scripts]
 oap = "oap.cli:main"
+
+# The package is oap/ alone; the folders beside it (host/, admin/, deploy/, tests/, docs/) are not Python packages of it.
+[tool.setuptools.packages.find]
+include = ["oap*"]
+
+[tool.setuptools.package-data]
+"*" = ["**/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests/unit"]

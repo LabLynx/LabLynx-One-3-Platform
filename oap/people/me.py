@@ -35,13 +35,13 @@ def _flag(v, name):
 
 # ------------------------------------------------------------------------------------- API keys
 def list_keys(tx, p):
-    rows = tx.all("SELECT k.id, k.name, k.created_at, k.last_used_at, k.can_write, k.site_scope, k.team_id, "
+    rows = tx.all("SELECT k.id, k.name, k.created_at, k.last_used_at, k.can_write, k.site_scope, k.team_id, k.expires_at, "
                   "t.name AS team_name FROM oap.api_keys k JOIN oap.teams t ON t.id = k.team_id "
                   "WHERE k.user_id = :u AND k.revoked_at IS NULL ORDER BY k.id", u=p.user_id)
     return [{"id": r["id"], "name": r["name"], "created_at": timefmt.out(r["created_at"]),
              "last_used_at": timefmt.out(r["last_used_at"]), "hash": None, "can_write": 1 if r["can_write"] else 0,
              "team": r["team_id"], "team_name": r["team_name"], "userid": p.user_id,
-             "site_scope": 1 if r["site_scope"] else 0} for r in rows]
+             "site_scope": 1 if r["site_scope"] else 0, "valid_until": timefmt.out(r["expires_at"])} for r in rows]
 
 
 def list_all_keys(tx, p):
@@ -50,19 +50,58 @@ def list_all_keys(tx, p):
     if not p.is_sysadmin:
         raise errors.forbidden("Only a sysadmin can do that.")
     rows = tx.all("SELECT k.id, k.name, k.created_at, k.last_used_at, k.can_write, k.site_scope, k.team_id, k.user_id, "
-                  "t.name AS team_name, u.firstname, u.lastname FROM oap.api_keys k "
+                  "k.expires_at, t.name AS team_name, u.firstname, u.lastname FROM oap.api_keys k "
                   "JOIN oap.teams t ON t.id = k.team_id JOIN oap.users u ON u.id = k.user_id "
                   "WHERE k.revoked_at IS NULL ORDER BY k.id")
     return [{"id": r["id"], "name": r["name"], "userid": r["user_id"],
              "fullname": ("%s %s" % (r["firstname"] or "", r["lastname"] or "")).strip(), "team": r["team_id"],
              "team_name": r["team_name"], "created_at": timefmt.out(r["created_at"]),
              "last_used_at": timefmt.out(r["last_used_at"]), "can_write": 1 if r["can_write"] else 0,
-             "site_scope": 1 if r["site_scope"] else 0, "hash": None} for r in rows]
+             "site_scope": 1 if r["site_scope"] else 0, "hash": None, "valid_until": timefmt.out(r["expires_at"])}
+            for r in rows]
+
+
+# HOW LONG A KEY LASTS. A key a person makes here
+# ends: on the day they choose (valid_until, 'YYYY-MM-DD', the end of that day in the site's time zone), and never later
+# than the site's api_key_max_days from now (365 when unset). A site that sets api_key_max_days to 0 lets keys run with
+# no end, as before. A key past its end is refused like a revoked one (auth/apikeys.py).
+MAX_DAYS_SETTING = "api_key_max_days"
+DEFAULT_MAX_DAYS = 365
+
+
+def key_max_days(tx):
+    v = tx.val("SELECT value FROM oap.site_config WHERE name = :n AND NOT is_secret", n=MAX_DAYS_SETTING)
+    try:
+        n = int(str(v).strip()) if v is not None and str(v).strip() != "" else DEFAULT_MAX_DAYS
+    except ValueError:
+        return DEFAULT_MAX_DAYS
+    return max(n, 0)
+
+
+def _key_end(tx, body):
+    """When a new key ends: an aware datetime, or None (only when the site allows keys with no end)."""
+    import datetime as dt
+    days = key_max_days(tx)
+    now = tx.val("SELECT now()")
+    latest = now + dt.timedelta(days=days) if days else None
+    asked = body.get("valid_until", body.get("expires_at"))
+    if asked in (None, ""):
+        return latest
+    try:
+        day = timefmt.parse_date(str(asked)[:10])
+    except ValueError:
+        raise errors.bad("Incorrect value for valid_until: give a day as YYYY-MM-DD")
+    end = dt.datetime.combine(day, dt.time(23, 59, 59), tzinfo=timefmt.zone())
+    if end <= now:
+        raise errors.bad("Incorrect value for valid_until: the day has passed")
+    if latest is not None and day > latest.astimezone(timefmt.zone()).date():
+        raise errors.bad("Incorrect value for valid_until: a key may last at most %d days on this site" % days)
+    return min(end, latest) if latest is not None else end
 
 
 def create_key(tx, p, actor, pepper, body):
     """Make a key: name, canwrite, team (any team the caller belongs to; 2.x always uses the calling key's
-    team), site_scope (sysadmins)."""
+    team), site_scope (sysadmins), valid_until (the last day it works; see _key_end)."""
     _writer(p)
     body = body or {}
     name = str(body.get("name") or "").strip()
@@ -75,9 +114,12 @@ def create_key(tx, p, actor, pepper, body):
     site_scope = _flag(body.get("site_scope", 0), "site_scope")
     if site_scope and not p.is_sysadmin:
         raise errors.forbidden("Only a sysadmin can make a site-scope key.")
-    kid, key = apikeys.create(tx, pepper, p.user_id, team, name, can_write=can_write, site_scope=site_scope)
+    end = _key_end(tx, body)
+    kid, key = apikeys.create(tx, pepper, p.user_id, team, name, can_write=can_write, site_scope=site_scope,
+                              expires_at=end)
     audit.write(tx, actor, "apikey.create", team_id=team, target="api_key", new=name,
-                detail={"api_key_id": kid, "can_write": can_write, "site_scope": site_scope})
+                detail={"api_key_id": kid, "can_write": can_write, "site_scope": site_scope,
+                        "valid_until": timefmt.out(end)})
     return kid, key
 
 

@@ -31,6 +31,11 @@ class MailNotConfigured(Exception):
     pass
 
 
+class MailPasswordUnreadable(MailNotConfigured):
+    """The stored password cannot be unsealed. Its words name the cause and are answered to the administrator;
+    they never hold the password."""
+
+
 def _rows(tx):
     return {r["name"]: r for r in tx.all("SELECT name, value, is_secret FROM oap.site_config "
                                          "WHERE name = ANY(CAST(:n AS text[]))", n=list(NAMES + SECRET_NAMES))}
@@ -57,9 +62,14 @@ def settings(tx, cfg=None):
     if pw is not None and pw["is_secret"]:
         if cfg is None:
             raise MailNotConfigured("the mail server's password is sealed and no key file was given")
+        from .people import config as config_mod
         try:
-            from .people import config as config_mod
             password = config_mod.secret(tx, cfg, "smtp_password")
+        except config_mod.SealKeyWrong:
+            raise MailPasswordUnreadable("The mail server's password cannot be unsealed: %s." % config_mod.WRONG_KEY_WORDS)
+        except config_mod.SealKeyMissing:
+            raise MailPasswordUnreadable("The mail server's password cannot be read: the server's secret key file is "
+                                         "missing (oap init-secret-key).")
         except Exception as e:  # noqa: BLE001 - only the type is kept, never the value
             raise MailNotConfigured("the mail server's sealed password cannot be unsealed (%s)" % type(e).__name__)
     try:

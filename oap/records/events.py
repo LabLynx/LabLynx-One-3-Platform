@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - implements the Compatibility API's scheduler routes (/events, /event): eLabFTW's bookings of bookable resources, in eLabFTW's names (Charter 7.4, Article 8)
+# oap-vocabulary: compatibility-api - implements the Compatibility API's scheduler routes (/events, /event): bookings of bookable resources, in the Compatibility API's names (Charter 7.4, Article 8)
 """Bookings: events on a bookable resource.
 
 Rules:
@@ -123,8 +123,7 @@ def _event(tx, p, event_id, for_update=False):
     if r is None:
         raise errors.not_found()
     res = S.fetch(tx, p, K.KINDS["items"], r["item"], full=False)
-    if res is None or not engine.check(p, res, engine.READ):
-        raise errors.not_found()
+    engine.readable_or_raise(p, res, errors)     # a booking on a resource the caller may not read: 403, as 2.x
     return r, res
 
 
@@ -150,10 +149,33 @@ def list_events(tx, p, q):
         except ValueError:
             raise errors.bad("Incorrect value for item")
         sql += " AND r.id = :item"
-    if str(q.get("scope") or "") == "team" or p.only_team is not None:
+    # The bookings of the caller's current team, as 2.x answers them. Only a site-scope
+    # key (the backend's cross-team reads) still reads every team it can see, unless it asks for scope=team.
+    if not p.site_scope or str(q.get("scope") or "") == "team" or p.only_team is not None:
         params["team"] = p.team_id
         sql += " AND e.team_id = :team"
-    return [shape(r) for r in tx.all(sql + " ORDER BY e.start_at, e.id", **params)]
+    return _shown(tx, p, tx.all(sql + " ORDER BY e.start_at, e.id", **params))
+
+
+def _shown(tx, p, rows):
+    """The bookings, each naming its linked entry and item only when the caller may read that record: a booker may link
+    a record only they can read (their own owner-only entry), or its permissions may narrow after, and a booking is read
+    by everyone who can read the resource (security code review of the 0.3.0 test copy, F-011)."""
+    rids = sorted({r[k] for r in rows for k in ("experiment_rid", "item_link_rid") if r[k] is not None})
+    readable = set()
+    if rids:
+        cond, params = engine.list_filter(p, engine.READ, "r")
+        readable = {x["rid"] for x in tx.all("SELECT r.rid FROM oap.records r WHERE r.rid = ANY(CAST(:rids AS bigint[])) "
+                                             "AND " + cond, rids=rids, **params)}
+    out = []
+    for r in rows:
+        sh = shape(r)
+        if r["experiment_rid"] is not None and r["experiment_rid"] not in readable:
+            sh["experiment"], sh["experiment_title"] = None, None
+        if r["item_link_rid"] is not None and r["item_link_rid"] not in readable:
+            sh["item_link"], sh["item_link_title"] = None, None
+        out.append(sh)
+    return out
 
 
 def create(tx, p, actor, item_id, body):
@@ -179,7 +201,7 @@ def create(tx, p, actor, item_id, body):
 
 
 def read(tx, p, event_id):
-    return shape(_event(tx, p, event_id)[0])
+    return _shown(tx, p, [_event(tx, p, event_id)[0]])[0]
 
 
 def _linked(tx, p, kind_code, v, name):
@@ -202,6 +224,9 @@ def patch(tx, p, actor, event_id, body):
     target = body.get("target")
     if target == "datetime":
         start, end = _when(body.get("start"), "start"), _when(body.get("end"), "end")
+        # the resource is locked as create() locks it, so a move and a booking (or two moves) cannot both find the
+        # slot free and both commit
+        tx.run("SELECT 1 FROM oap.records WHERE rid = :rid FOR UPDATE", rid=ev["resource_rid"])
         rules = tx.one("SELECT * FROM oap.resource_booking WHERE rid = :rid", rid=ev["resource_rid"]) or {}
         _rules(tx, p, res, rules, start, end, ev["user_id"], exclude_id=event_id)
         tx.run("UPDATE oap.events SET start_at = :s, end_at = :e, modified_at = now() WHERE id = :id",

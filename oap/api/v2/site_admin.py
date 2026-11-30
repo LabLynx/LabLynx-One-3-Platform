@@ -28,7 +28,7 @@ def _store(c: Ctx):
 @router.get("/api/v2/config", summary="Site configuration (secret values are never answered)")
 def read_config(c: Ctx = Depends(ctx)):
     with c.pool.tx(readonly=True) as tx:
-        return CFG.read_config(tx, c.principal)
+        return CFG.read_config(tx, c.principal, c.settings)
 
 
 @router.patch("/api/v2/config", summary="Change site configuration")
@@ -172,8 +172,14 @@ def read_asset(name: str, request: Request):
     store = store_mod.for_settings(request.app.state.settings)
     with request.app.state.pool.tx(readonly=True) as tx:
         mime, fh = OPS.read_asset(tx, store, name)
+    # an SVG opened as a page of its own runs nothing: no script, no request, a sandboxed origin (security code review
+    # of the 0.3.0 test copy, F-007). As an <img> the picture draws as before.
     return StreamingResponse(store_mod.iter_file(fh), media_type=mime,
-                             headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "public, max-age=300"})
+                             headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "public, max-age=300",
+                                      "Content-Security-Policy": ASSET_CSP})
+
+
+ASSET_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"
 
 
 @router.put("/api/v2/oap/site/assets/{name}", summary="Replace a site asset (sysadmin)")

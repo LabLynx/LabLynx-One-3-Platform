@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives record lists through the Compatibility API (Charter Article 8), whose paths and parameters are eLabFTW's
+# oap-vocabulary: compatibility-api - drives record lists through the Compatibility API (Charter Article 8), whose paths and parameters keep the 2.x notebook's
 """A list in date order or by last change is served by an index, and the indexes change nothing about the
 order: most recent first, undated records last, and records of one date by id."""
 import pytest

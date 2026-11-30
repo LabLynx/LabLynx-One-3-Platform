@@ -73,9 +73,15 @@ REPORTS = "/api/v2/oap/reports"
 REPORTED = "/api/v2/oap/reported"
 HOST_KEYS = "/api/v2/oap/host/keys"
 HOST_ROUTES = {("GET", PACKAGES), ("GET", PACKAGES + "/{package_id}"), ("GET", PACKAGES + "/{package_id}/archive"),
-               ("GET", WANTED), ("POST", REPORTS), ("GET", REPORTED)}
+               ("GET", WANTED), ("POST", REPORTS), ("GET", REPORTED),
+               # Reading what an administrator asked of LabLynx's package store, and answering it
+               ("GET", "/api/v2/oap/store/requests"), ("POST", "/api/v2/oap/store/requests/{request_id}/listing"),
+               ("POST", "/api/v2/oap/store/requests/{request_id}/refusal"), ("POST", "/api/v2/oap/store/requests/{request_id}/package"),
+               # Reading a site administrator's request to check the installed files
+               ("GET", "/api/v2/oap/files-check")}
 NEW_ROUTES = HOST_ROUTES | {("POST", PACKAGES), ("POST", PACKAGES + "/{package_id}/approve"), ("PUT", WANTED + "/{app}"),
                             ("DELETE", WANTED + "/{app}"), ("POST", HOST_KEYS)}
+UNITS_ROUTES = {("GET", "/api/v2/oap/units"), ("PUT", "/api/v2/oap/units/{unit_kind}/{name}"), ("DELETE", "/api/v2/oap/units/{unit_kind}/{name}")}
 READ_ONLY_REFUSED = 403
 OTHERS = ["admin", "alice", "alice_ro", "bea", "out"]
 MANIFEST_KEYS = ("format", "kind", "name", "version", "publisher", "requires", "depends", "permissions", "health", "files")
@@ -126,7 +132,8 @@ def uploaded(client, world, *args, **kw):
 
 
 def approve(client, world, pkg, who="sys"):
-    return client.post("%s/%d/approve" % (PACKAGES, pkg["id"]), json={"permissions": pkg["permissions"]}, headers=world.h(who))
+    return client.post("%s/%d/approve" % (PACKAGES, pkg["id"]), json={"permissions": pkg["permissions"], "asks": pkg.get("asks", [])},
+                       headers=world.h(who))
 
 
 def want(client, world, app, pkg, who="sys"):
@@ -631,6 +638,8 @@ def test_an_application_key_is_refused_on_every_other_route(client, world, host_
     for method, path in sorted(set(_every_route(client.app))):
         url = _concrete(path)
         if method == "GET" and url.startswith(ENTRIES):
+            continue
+        if (method, path) in UNITS_ROUTES:      # an application asks for its own units with its own key, whatever it holds
             continue
         if client.request(method, url, json={}).status_code not in (401, 403):
             continue

@@ -14,8 +14,13 @@ under, so every way of ending that one ends this one, and nothing has to be swep
 else: it never moves the twelve hours and never keeps the platform session alive. Only a new ticket opens another, and
 that needs the person's browser and a live platform session.
 
+A unit whose kind declares act-for redeems the same ticket with its own key, bound to its team: the application's service,
+having the ticket from the person's browser, hands it to that team's unit instead of redeeming it itself. The ticket must be
+the unit's application's, and the person must be in the unit's team; the session it opens reaches that team alone.
+
 An application's address comes from the server's web settings alone, read each time from the file and never from the
-request or the database, so no API caller can send a ticket anywhere else. The web step (deploy/oap-web-apply.py) is
+request or the database, so no API caller can send a ticket anywhere else. On a lablynxone stack the one application its
+front serves on the stack's own site answers there, as the stack file says (OAP_SITE_APP, OAP_SITE_ADDRESS). The web step (deploy/oap-web-apply.py) is
 what opens or refuses a route. This makes the same host, and gives none for a reserved host or an over-long name.
 """
 import base64
@@ -75,6 +80,15 @@ def address(web, app):
     return None if not host or host in closed else host
 
 
+def app_address(cfg, app):
+    """The host a ticket for this application goes back to: the stack's own site for the application the stack names
+    there (settings.stack_site), else what the web settings give (address). None where it has none."""
+    site = settings_mod.stack_site(cfg)
+    if site and isinstance(app, str) and app == site[0]:
+        return site[1]
+    return address(web_settings(cfg), app)
+
+
 def _key(pepper):
     return hashlib.sha256(b"oap application ticket\0" + pepper).digest()
 
@@ -114,9 +128,22 @@ def spend(tx, claims):
 
 
 def fits(claims, limit, state):
-    """Whether this ticket was made for the application holding this key, under this state."""
-    return (bool(limit) and limit["role"] == "application" and limit["app"] == claims["app"] and isinstance(state, str)
-            and hmac.compare_digest(claims["state"], _state_hash(state)))
+    """Whether this ticket was made for the application holding this key, or for the application whose unit holds it with
+    act-for in its own team, under this state."""
+    if not limit or limit["role"] not in ("application", "unit") or limit["app"] != claims["app"] or not isinstance(state, str):
+        return False
+    if limit["role"] == "unit" and limit.get("act_for_scope") != "team":
+        return False
+    return hmac.compare_digest(claims["state"], _state_hash(state))
+
+
+def in_units_team(tx, key, claims):
+    """For a unit's key, whether the person the ticket names is an active member of the key's own team: a unit of another
+    team learns nothing. Any other key answers True, as it did before units."""
+    if not key.limit or key.limit["role"] != "unit":
+        return True
+    return tx.val("SELECT 1 FROM oap.memberships WHERE user_id = :u AND team_id = :t AND NOT is_archived",
+                  u=claims["user"], t=key.team_id) is not None
 
 
 def may_ask(tx, app):
@@ -128,8 +155,10 @@ def _token_hash(token):
 
 
 def open_session(tx, key, claims):
-    """(the session's id, its token) for a ticket a key with a scope redeemed, or None when there is nothing to open. The
-    team reach is the person's active memberships now, under the key's scope, so a membership added later needs a new ticket."""
+    """(the session's id, its token, its team reach) for a ticket a key with a scope redeemed, or None when there is nothing
+    to open. The team reach is the person's active memberships now, under the key's scope, so a membership added later needs
+    a new ticket. The reach is answered too, so the application starts in one of them with one check
+    instead of asking team by team."""
     named = claims.get("session")
     if not limits.may_name_someone(key.limit) or not named:
         return None
@@ -142,7 +171,7 @@ def open_session(tx, key, claims):
     token = secrets.token_urlsafe(SESSION_TOKEN_BYTES)
     return tx.val("INSERT INTO oap.application_sessions (token_hash, user_id, app, api_key_id, session_hash, teams) "
                   "VALUES (:t, :u, :a, :k, :s, CAST(:r AS int[])) RETURNING id", t=_token_hash(token), u=claims["user"], a=key.limit["app"],
-                  k=key.api_key_id, s=platform_session, r=teams), token
+                  k=key.api_key_id, s=platform_session, r=teams), token, teams
 
 
 def open_session_id(tx, token, key, person_id, team):

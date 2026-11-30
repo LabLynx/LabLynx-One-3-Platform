@@ -11,6 +11,8 @@ After=network.target
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/sbin/nft -f /usr/local/lib/oap/oap-apps.nft
+# The pairs of the units that were running, kept by the root step, back into the limit the line above just loaded.
+ExecStartPost=/usr/local/lib/oap/oap-app-step.py reach-load
 ExecStop=/usr/sbin/nft delete table inet oap_apps
 
 [Install]

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives record searches through the Compatibility API (Charter Article 8), whose paths and parameters are eLabFTW's
+# oap-vocabulary: compatibility-api - drives record searches through the Compatibility API (Charter Article 8), whose paths and parameters keep the 2.x notebook's
 """A search holding a word nearly every record holds asks the text index for its rarest word only, and still answers
 exactly the records holding the whole search: the same rows, in the same order, as asking the index for all of it."""
 import pytest

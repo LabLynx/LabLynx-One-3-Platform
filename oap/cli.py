@@ -6,6 +6,7 @@
     oap status                     where the database stands against the migration files
     oap fresh-compare              build a scratch database from the migrations and compare it
     oap init-pepper                create the API key pepper file if it is missing (0600)
+    oap accept-pepper              record the current pepper's check value after a deliberate change (health reads ok)
     oap init-secret-key            create the secret-sealing key file (OAP_SECRET_KEY_FILE) if it is
                                    missing (32 random bytes, 0600); without it, secrets cannot be set or read
     oap bootstrap --email E --firstname F --lastname L --team T --key-file PATH
@@ -37,7 +38,10 @@
                                    on (refused without a recorded preflight that holds, or while a
                                    site administrator has no identifier seen) | off |
                                    clear --user (ends the sessions; the account may bind again) |
-                                   reject --user or --identifier (it binds no account again)
+                                   reject --user or --identifier (it binds no account again) |
+                                   first-provider --idp N (with two or more enabled providers, an
+                                   account never seen at one signs in first only there; no --idp
+                                   clears it, and such a first sign-in is refused)
 
 --database NAME points any command at another database on the same socket (a scratch one in
 tests). A key is written to --key-file with mode 0600 and never printed.
@@ -47,9 +51,9 @@ import json
 import os
 import sys
 
-from . import db, settings as settings_mod
+from . import db, logs, settings as settings_mod
 from .auth import apikeys
-from .db import migrate, scratch
+from .db import migrate, scratch, wait
 
 
 def _cfg(args):
@@ -167,6 +171,9 @@ def sign_in_binding(cfg, args):
                     elif args.act == "off":
                         B.turn_off(tx, by)
                         out = B.status(tx)
+                    elif args.act == "first-provider":
+                        B.set_first_provider(tx, args.idp or None, by)
+                        out = B.status(tx)
                     elif args.act == "clear":
                         if user is None:
                             print("Name the account with --user EMAIL.")
@@ -193,6 +200,7 @@ def main(argv=None):
     sub.add_parser("fresh-compare")
     sub.add_parser("init-pepper")
     sub.add_parser("init-secret-key")
+    sub.add_parser("accept-pepper")
     sw = sub.add_parser("sweep-files")
     sw.add_argument("--dry-run", action="store_true")
     sw.add_argument("--grace-hours", type=float, default=24.0)
@@ -218,7 +226,7 @@ def main(argv=None):
     w.add_argument("--seconds", type=float)
     sb = sub.add_parser("sign-in-binding")
     sb.add_argument("act", choices=("status", "preflight", "record-preflight", "attribute", "on", "off", "clear",
-                                    "reject"))
+                                    "reject", "first-provider"))
     sb.add_argument("--by")
     sb.add_argument("--attribute")
     sb.add_argument("--user")
@@ -227,6 +235,17 @@ def main(argv=None):
     args = ap.parse_args(argv)
     cfg = _cfg(args)
     params = cfg.db_params()
+
+    if args.cmd in ("migrate", "worker"):
+        # The container starts (the api's entry runs migrate; the worker's command is worker): the database may be
+        # restarting in the same stack update, so wait for it instead of exiting. The wait's one line per try goes to
+        # the JSON log on standard error (without this the CLI had no handler and the lines were dropped).
+        logs.setup(cfg.log_level)
+        try:
+            wait.wait_for_db(params, timeout=cfg.db_wait_seconds)
+        except wait.DatabaseUnreachable as e:
+            print(str(e), file=sys.stderr)
+            return 1
 
     if args.cmd == "migrate":
         done = migrate.migrate(params)
@@ -242,6 +261,15 @@ def main(argv=None):
     elif args.cmd == "init-pepper":
         made = apikeys.make_pepper_file(cfg.api_key_pepper_file)
         print("created" if made else "exists already")
+    elif args.cmd == "accept-pepper":
+        # After a deliberate change of the API key pepper: the health answer reads ok again. Keys made under the earlier
+        # pepper stay refused; they are made again.
+        pool = db.Pool(params, size=1)
+        try:
+            changed = apikeys.accept_pepper(pool, apikeys.read_pepper(cfg.api_key_pepper_file))
+        finally:
+            pool.close()
+        print("recorded the current pepper" if changed else "the current pepper was recorded already")
     elif args.cmd == "init-secret-key":
         from .people import config as C
         made = C.make_secret_key(cfg.secret_key_file)

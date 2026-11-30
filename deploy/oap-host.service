@@ -24,7 +24,9 @@ ProtectSystem=strict
 ProtectHome=true
 # /opt/lablynx is here for the two links the Host replaces. The folder is sticky, so the account can change
 # only what it made (INSTALL-oap-host.md, step 1).
-ReadWritePaths=/var/lib/oap-host /var/lib/oap-apps /etc/oap-apps /etc/oap-host/routes /opt/lablynx
+# /etc/oap-relay holds the relay's list (oap-relay.service): oap-host:oap-relay, 2750, so the list the Host writes
+# there takes the relay's group, and the relay alone reads it.
+ReadWritePaths=/var/lib/oap-host /var/lib/oap-apps /etc/oap-apps /etc/oap-host/routes /etc/oap-relay /opt/lablynx
 
 [Install]
 WantedBy=multi-user.target

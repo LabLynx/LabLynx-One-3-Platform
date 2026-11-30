@@ -334,3 +334,62 @@ def test_a_plain_route_file_still_opens(tmp_path):
 def test_nginx_does_not_follow_a_link_the_hosts_account_put_in_an_application(site):
     block = block_at(W.conf_for(ROUTE, "sample-app.json", site=site), "/")
     assert "disable_symlinks on;" in block
+
+
+# ------------------------------------------------------------------ a lablynxone stack's own site
+# On a lablynxone stack the platform has no web settings file: the stack's front serves LabLynx.One on the stack's own
+# site with the platform at /oap there, and the stack file names that site to the Host (LABLYNXONE_SITE_*) and to
+# the platform (OAP_SITE_APP, OAP_SITE_ADDRESS). Without the platform's half, every ticket was refused with "This
+# application cannot ask who is signed in." (first seen in a practice load run on a test stack).
+STACK_SITE = "https://site-teams.example.org"
+
+
+def _ticket_answer(client, cfg, pool, world, app):
+    with pool.tx() as tx:
+        cookie = sessions.create(tx, apikeys.read_pepper(cfg.api_key_pepper_file), world.users["alice"], world.teams["A"])
+    return client.get(START, params={"app": app, "state": "s"}, headers={"Cookie": "oap_session=" + cookie}, follow_redirects=False)
+
+
+def test_on_a_stack_the_named_application_gets_its_ticket_at_the_stacks_site(client, cfg, pool, world):
+    keep = (cfg.web_settings_file, getattr(cfg, "site_app", ""), getattr(cfg, "site_address", ""))
+    try:
+        cfg.web_settings_file = ""                       # as on a stack: the api service is given no web settings file
+        host_key = client.post(HOST_KEYS, json={"name": "the stack's Host"}, headers=world.h("sys")).json()["key"]
+        ready(client, world, "lablynx-one", permissions=("api:identity.read",))
+        ready(client, world, "stack-other", permissions=("api:identity.read",))
+        key = wanted_row(client, {"Authorization": host_key}, "lablynx-one")["app_key"]
+        cfg.site_app, cfg.site_address = "", ""
+        refused = _ticket_answer(client, cfg, pool, world, "lablynx-one")
+        assert refused.status_code == 403 and "cannot ask who is signed in" in refused.text      # what the run met
+        cfg.site_app, cfg.site_address = "lablynx-one", STACK_SITE
+        answer = _ticket_answer(client, cfg, pool, world, "lablynx-one")
+        assert answer.status_code == 302, answer.text
+        where = urlsplit(answer.headers["location"])
+        assert (where.scheme, where.netloc, where.path) == ("https", "site-teams.example.org", "/")
+        ticket = parse_qs(where.fragment)["ticket"][0]
+        assert client.post(REDEEM, json={"ticket": ticket, "state": "s"}, headers={"Authorization": key}).status_code == 200
+        # only the application the stack names gets the site: another still has no address here
+        assert _ticket_answer(client, cfg, pool, world, "stack-other").status_code == 403
+        listed = {r["app"]: r["host"] for r in client.get("/api/v2/oap/addresses", headers=world.h("sys")).json()}
+        assert listed.get("lablynx-one") == "site-teams.example.org" and listed.get("stack-other") is None
+    finally:
+        cfg.web_settings_file, cfg.site_app, cfg.site_address = keep
+
+
+@pytest.mark.parametrize("lines", ["OAP_SITE_APP=lablynx-one\n", "OAP_SITE_ADDRESS=%s\n" % STACK_SITE,
+                                   "OAP_SITE_APP=lablynx-one\nOAP_SITE_ADDRESS=http://site-teams.example.org\n",
+                                   "OAP_SITE_APP=lablynx-one\nOAP_SITE_ADDRESS=%s/oap\n" % STACK_SITE,
+                                   "OAP_SITE_APP=Not An App\nOAP_SITE_ADDRESS=%s\n" % STACK_SITE])
+def test_the_platform_does_not_start_on_half_or_a_malformed_stack_site(tmp_path, lines):
+    env = tmp_path / "oap.env"
+    env.write_text(lines)
+    with pytest.raises(ValueError):
+        settings_mod.load(env_file=str(env))
+
+
+def test_the_stack_site_setting_is_read(tmp_path):
+    env = tmp_path / "oap.env"
+    # as a stack gives it: the Platform at its own https address with the __Host- names (the hand-over refuses without them)
+    env.write_text("OAP_SITE_APP=lablynx-one\nOAP_SITE_ADDRESS=%s\nOAP_BASE_URL=https://site-platform.example.org\n"
+                   "OAP_SESSION_COOKIE_HOST_PREFIX=1\n" % STACK_SITE)
+    assert settings_mod.stack_site(settings_mod.load(env_file=str(env))) == ("lablynx-one", "site-teams.example.org")

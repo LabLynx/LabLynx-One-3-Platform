@@ -68,8 +68,6 @@ def _keep(keep, shared):
     return _own_folder(os.path.join(root, DUMPS)), _own_folder(os.path.join(root, DIGESTS))
 
 
-def _socket_dir(params):
-    return os.path.dirname(params["unix_sock"])
 
 
 def _digest_of(fh):
@@ -120,8 +118,9 @@ def backup(params, keep, name, shared=None):
     fd, tmp = tempfile.mkstemp(dir=dumps, prefix=".step-")
     os.close(fd)
     try:
-        subprocess.run(["pg_dump", "--format=custom", "--schema=oap", "--file=" + tmp, "--host=" + _socket_dir(params),
-                        "--username=" + params["user"], "--dbname=" + params["database"]], check=True, capture_output=True, text=True)
+        reach, env = db.pg_tool(params)
+        subprocess.run(["pg_dump", "--format=custom", "--schema=oap", "--file=" + tmp] + reach
+                       + ["--dbname=" + params["database"]], env=env, check=True, capture_output=True, text=True)
         with open(tmp, "rb") as fh:
             digest, size = _digest_of(fh), os.fstat(fh.fileno()).st_size
         os.replace(tmp, os.path.join(dumps, name))
@@ -165,8 +164,9 @@ def restore(params, keep, name, shared=None):
             raise StepError("the backup of that name is not the platform's own file, so it is not restored")
         if st.st_size != record.get("size") or _digest_of(fh) != record["sha256"]:
             raise StepError("the backup of that name has changed since it was made, so it is not restored")
-        subprocess.run(["pg_restore", "--clean", "--if-exists", "--single-transaction", "--exit-on-error", "--host=" + _socket_dir(params),
-                        "--username=" + params["user"], "--dbname=" + params["database"]], stdin=fh, check=True, capture_output=True)
+        reach, env = db.pg_tool(params)
+        subprocess.run(["pg_restore", "--clean", "--if-exists", "--single-transaction", "--exit-on-error"] + reach
+                       + ["--dbname=" + params["database"]], stdin=fh, env=env, check=True, capture_output=True)
 
 
 def run(params, step, folder, keep=None):

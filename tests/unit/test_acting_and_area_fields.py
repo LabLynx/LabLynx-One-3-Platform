@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields are eLabFTW's names; a line naming one of the platform's own routes is not covered
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the 2.x notebook's names; a line naming one of the platform's own routes is not covered
 """What the build of acting for a person and of an area's extra fields added beyond the acceptance tests: the mark in the code agrees with the catalog, a
 number in a header buys no allowance, a timestamp stays the person's own, and a kept answer is never out of date.
 Scratch databases only."""
@@ -176,9 +176,9 @@ def test_a_change_never_costs_more_than_one_statement_and_the_read_stays_one(cli
     {"extra_fields": {"Odd": {"value": "v", "options": "not a list"}}},
     {"extra_fields": {"Odd": "not an object"}},
     {"extra_fields": ["not", "an", "object"]},
-    {"elabftw": {"extra_fields_groups": [{"name": "no id"}, "not an object"]}, "extra_fields": {"Odd": {"value": "v", "group_id": 1}}},
-    {"elabftw": "not an object", "extra_fields": {"Odd": {"value": True}}},
-), ids=("words-for-numbers", "huge-numbers", "options-text", "field-text", "fields-list", "groups-odd", "elabftw-text"))
+    {"lablynx": {"extra_fields_groups": [{"name": "no id"}, "not an object"]}, "extra_fields": {"Odd": {"value": "v", "group_id": 1}}},
+    {"lablynx": "not an object", "extra_fields": {"Odd": {"value": True}}},
+), ids=("words-for-numbers", "huge-numbers", "options-text", "field-text", "fields-list", "groups-odd", "metadata-key-text"))
 def test_a_record_with_odd_metadata_does_not_stop_the_read(client, world, pool, doc):
     """Metadata is whatever a client wrote, so one odd record must not take the whole area's answer down."""
     eid = _id(client.post(ENTRIES, json={"title": "Odd metadata"}, headers=world.h("alice")))

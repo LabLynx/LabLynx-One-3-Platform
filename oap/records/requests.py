@@ -17,7 +17,7 @@ from . import service as S
 
 ACTIONS = frozenset((10, 20, 30, 40, 50))
 NOTIF_REQUEST = 20            # notification category for a new request
-# oap-vocabulary: begin compatibility-api - the eLabFTW page each kind opens, answered as entity_page (Charter Article 8)
+# oap-vocabulary: begin compatibility-api - the 2.x page each kind opens, answered as entity_page (Charter Article 8)
 PAGES = {"experiments": "experiments.php", "items": "database.php", "experiments_templates": "templates.php",
          "items_types": "resources-templates.php"}
 # oap-vocabulary: end
@@ -163,13 +163,24 @@ def search(tx, p, q):
     scope = q.get("scope") or None
     if scope not in (None, "site"):
         raise errors.bad("Incorrect value for scope: site")
-    everyone = p.is_sysadmin or p.site_scope
-    if scope and not everyone:
-        raise errors.forbidden("Only a site administrator can read every team's requests.")
     sql = _SQL_WITH_TEAM + " WHERE TRUE"
     params = {}
     target = _user(q.get("target_userid"), p, "target_userid")
     requester = _user(q.get("requester_userid"), p, "requester_userid")
+    if p.acting:
+        # An application acting for a person reads only that person's own
+        # requests, the ones asked of them or by them, named as one of the two; anything else gets the one refusal a
+        # closed route gives (item 4)
+        if scope or (target, requester).count(None) != 1 or (target if target is not None else requester) != p.user_id:
+            from ..packages import limits as L
+            raise errors.forbidden(L.CLOSED_TO_ACTING)
+    everyone = p.is_sysadmin or p.site_scope
+    if scope and not everyone:
+        raise errors.forbidden("Only a site administrator can read every team's requests.")
+    if p.acting:
+        if p.only_team is not None:
+            sql += " AND r.team_id = :ot"
+            params["ot"] = p.only_team
     if target is not None:
         sql += " AND ra.target_user_id = :t"
         params["t"] = target
@@ -201,4 +212,14 @@ def search(tx, p, q):
             sql += " AND r.team_id = ANY(CAST(:adm AS int[]))"
             params["adm"] = sorted(p.admin_teams)
     rows = tx.all(sql + " ORDER BY ra.id DESC" + ("" if scope else " LIMIT 1000"), **params)
-    return [dict(shape(r), team_id=r["team_id"], team_name=r["team_name"]) for r in rows]
+    # each request names its record (entity_id, entity_title) only to a caller who may read it: a team admin naming
+    # another person, or a requester whose record has since been narrowed, may not (security code review of the 0.3.0
+    # test copy, round 2, F-012)
+    readable = S.readable_rids(tx, p, [r["rid"] for r in rows])
+    out = []
+    for r in rows:
+        sh = dict(shape(r), team_id=r["team_id"], team_name=r["team_name"])
+        if r["rid"] not in readable:
+            sh["entity_id"], sh["entity_title"] = None, None
+        out.append(sh)
+    return out

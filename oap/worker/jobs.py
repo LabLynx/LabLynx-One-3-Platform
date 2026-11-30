@@ -21,6 +21,8 @@ a worker that died is put back after STALE_MINUTES.
 import datetime as dt
 import traceback
 
+from .. import errors
+from ..audit import writer as audit
 from ..db import jsonb
 
 HANDLERS = {}
@@ -57,8 +59,8 @@ def reap(tx):
                   "WHERE state = 'running' AND locked_at < now() - make_interval(mins => :m)", m=STALE_MINUTES)
 
 
-# Jobs the sync process runs itself (a sync pass or a reconciliation asked for through the API):
-# it holds the source's read-only login and the sync lock, so the general worker never takes them.
+# Kinds of job that nothing here runs any more. A database that once had them may still hold some, so the worker
+# never takes them.
 SYNC_KINDS = ("sync", "reconcile")
 
 
@@ -132,6 +134,62 @@ def counts(tx):
     out = {s: 0 for s in ("queued", "running", "done", "failed", "dead")}
     out.update({r["state"]: int(r["n"]) for r in rows})
     return out
+
+
+STATES = ("queued", "running", "done", "failed", "dead")
+SITE_PAGE = 50
+SITE_MOST = 500
+
+
+def site_view(tx, state=None, kind=None, limit=SITE_PAGE):
+    """What a site administrator reads of the background work (GET /api/v2/oap/jobs): every job by state, the
+    schedules, and the newest jobs. A job's payload is never answered: it can hold what a handler was given."""
+    sched = tx.all("SELECT s.name, s.cron, s.job_kind, s.enabled, s.last_run_at, s.next_run_at, s.last_job_id, "
+                   "j.state AS last_job_state FROM oap.job_schedules s LEFT JOIN oap.jobs j ON j.id = s.last_job_id "
+                   "ORDER BY s.name")
+    rows = tx.all("SELECT id, kind, state, priority, attempts, max_attempts, run_at, created_at, finished_at, last_error "
+                  "FROM oap.jobs WHERE (CAST(:s AS text) IS NULL OR state = :s) AND (CAST(:k AS text) IS NULL OR kind = :k) "
+                  "ORDER BY id DESC LIMIT :n", s=state, k=kind, n=int(limit))
+    return {"counts": counts(tx), "schedules": [dict(r) for r in sched], "jobs": [dict(r) for r in rows]}
+
+
+RETRYABLE = ("failed", "dead")
+REASON_MOST = 500
+
+
+def retry(tx, actor, job_id, reason):
+    """Run a failed or dead job again (POST /api/v2/oap/jobs/{id}/retry; decided 2026-11-10: "Yes, site admins,
+    audited"). The caller has already been checked to be a site administrator with a key that may write. The job is
+    queued now with its attempts counted from nothing, and one audit event job.retry names who, the state it left, and
+    why (detail.reason), with the job's kind and its last error. Refused in plain words: no reason, no such job, a job
+    that is not failed or dead, or the same work already queued under the job's dedupe key."""
+    reason = str(reason or "").strip()
+    if not reason:
+        raise errors.bad("Say why in reason: a failed or dead job is run again only with a reason, which the audit "
+                         "log keeps.")
+    if len(reason) > REASON_MOST:
+        raise errors.bad("The reason is longer than %d characters." % REASON_MOST)
+    job = tx.one("SELECT id, kind, state, attempts, max_attempts, dedupe_key, last_error FROM oap.jobs "
+                 "WHERE id = :id FOR UPDATE", id=job_id)
+    if job is None:
+        raise errors.not_found("No job with that id")
+    if job["state"] not in RETRYABLE:
+        raise errors.conflict("Job %d is %s, not failed or dead: only a failed or dead job can be run again."
+                              % (job["id"], job["state"]))
+    if job["dedupe_key"]:
+        other = tx.val("SELECT id FROM oap.jobs WHERE dedupe_key = :d AND state IN ('queued','running') AND id <> :id",
+                       d=job["dedupe_key"], id=job["id"])
+        if other:
+            raise errors.conflict("The same work is already queued as job %d, so job %d is not run again."
+                                  % (other, job["id"]))
+    row = tx.one("UPDATE oap.jobs SET state = 'queued', attempts = 0, run_at = now(), finished_at = NULL, "
+                 "locked_by = NULL, locked_at = NULL WHERE id = :id "
+                 "RETURNING id, kind, state, priority, attempts, max_attempts, run_at, created_at, finished_at, "
+                 "last_error", id=job["id"])
+    audit.write(tx, actor, "job.retry", target="state", old=job["state"], new="queued",
+                detail={"job_id": job["id"], "kind": job["kind"], "reason": reason,
+                        "attempts_before": int(job["attempts"]), "last_error": job["last_error"]})
+    return dict(row)
 
 
 def utcnow():

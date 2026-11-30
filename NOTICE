@@ -1,0 +1,28 @@
+SPDX-License-Identifier: AGPL-3.0-only
+Copyright (c) 2026 LabLynx, Inc.
+
+LabLynx Open Application Platform (LabLynx OAP). Licensed AGPL-3.0 (see LICENSE). This notice is
+covered by the lines above; each work it names keeps its own license.
+
+Libraries the PDF writer (oap/pdf) imports when an application uses it to embed a TrueType face or
+place an image. They are not installed for the Platform's own exports (pyproject.toml, extra "pdf";
+docs/dependencies.json, pdf_writer_libraries):
+
+  fontTools   MIT License        https://github.com/fonttools/fonttools
+  Pillow      MIT-CMU License    https://github.com/python-pillow/Pillow
+
+Files shipped inside LabLynx OAP under their own license:
+
+  DejaVu Sans, DejaVu Sans Bold (oap/pdf/fonts)   Bitstream Vera license; text in oap/pdf/fonts/LICENSE-DejaVu
+  Lucide icons (admin/vendor/icons.svg)            ISC License; text in admin/vendor/third-party-notices.txt
+  MathJax 3.2.2 (oap/pdf/mathjax/mathjax-3.2.2)     Apache License 2.0; text in oap/pdf/mathjax/mathjax-3.2.2/LICENSE;
+                                                   the files are MathJax's own, unchanged (pinned in mathjax/vendor.json)
+
+A program the Platform runs when it is installed: Node.js (MIT License, https://nodejs.org), which draws a record's TeX
+for its PDF export with the MathJax files above. The api and worker images carry it (docs/dependencies.json,
+runtime_programs).
+
+The PDF writer's core-font widths (oap/pdf/_corefonts.py) are the Adobe Core 14 AFM metrics,
+reproduced under Adobe's notice, which that file retains.
+
+Runtime packages the Platform's server installs, with their licenses: docs/dependencies.json.

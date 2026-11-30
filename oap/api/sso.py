@@ -12,18 +12,22 @@ the person straight back in; LabLynx OAP sets its cookie and returns to next. If
 browser still returns to next, with oap_sso=none added, and the screen can offer a normal sign-in
 (the same URL without passive=1).
 """
+import logging
 import secrets
 import time
+from html import escape
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Form, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from .. import errors
+from .. import errors, logs
 from ..audit import writer as audit
-from ..auth import binding, saml, sessions, signup
+from ..auth import binding, handoff, saml, sessions, signup
 from . import old_names
 
 router = APIRouter(prefix="/auth/saml", tags=["single sign-on"])
+log = logging.getLogger("oap.sso")
 
 
 def _sp(request):
@@ -45,7 +49,10 @@ def _cookie_path(request):
 def _set_pending(request, resp, pending):
     # SameSite=None: the identity provider answers with a cross-site POST, and a Lax cookie would
     # not come back with it. The cookie holds only signed request ids, so it is no credential.
-    resp.set_cookie(saml.req_cookie_name(request.app.state.settings), saml.pack_pending(request.app.state.pepper(), pending), max_age=saml.REQUEST_TTL,
+    # Kept within what a browser stores and a proxy passes: a long page is trimmed here rather than the cookie
+    # silently dropped or the answer refused.
+    name = saml.req_cookie_name(request.app.state.settings)
+    resp.set_cookie(name, saml.fit_pending(request.app.state.pepper(), pending, name), max_age=saml.REQUEST_TTL,
                     path=_cookie_path(request), secure=True, httponly=True, samesite="none")
 
 
@@ -72,12 +79,23 @@ def _send(sp, request, binding, location, param, xml_text, relay_state, sign_id,
 
 @router.get("/login", summary="Start single sign-on", response_class=Response,
             responses={302: {"description": "to the identity provider"}})
-def login(request: Request, idp: int = Query(None), next: str = Query(""), passive: int = Query(0)):
+def login(request: Request, idp: int = Query(None), next: str = Query(""), passive: int = Query(0), team: int = Query(None),
+          bind: str = Query("")):
     cfg = request.app.state.settings
+    if handoff.on_site(cfg, request):
+        return _to_platform(request, cfg, idp, next, passive, team)
     sp = _sp(request)
     pepper = _pepper(request)
     try:
-        dest = saml.safe_next(next, cfg.base_url)
+        page = handoff.site_page(cfg, next)
+        if page is not None:
+            # A sign-in started on LabLynx.One's site: it goes back there through the hand-over, and only
+            # with the hash of the binding cookie the site set on that browser.
+            if not handoff.BIND_HASH.fullmatch(bind or ""):
+                raise saml.SamlError(400, "A sign-in for LabLynx.One's site starts on that site.")
+            dest = handoff.site_url(cfg, saml.safe_next(page, cfg.base_url))
+        else:
+            dest = saml.safe_next(next, cfg.base_url)
         with request.app.state.pool.tx(readonly=True) as tx:
             provider = saml.load_idp(tx, idp_id=idp)
     except saml.SamlError as e:
@@ -87,22 +105,54 @@ def login(request: Request, idp: int = Query(None), next: str = Query(""), passi
                                    "sign-in address.")
     rid = saml.new_id()
     pending = saml.unpack_pending(pepper, request.cookies.get(saml.req_cookie_name(request.app.state.settings)))
-    pending.append({"rid": rid, "next": dest, "passive": 1 if passive else 0, "idp": provider.id,
-                    "exp": int(time.time()) + saml.REQUEST_TTL})
+    item = {"rid": rid, "next": dest, "passive": 1 if passive else 0, "idp": provider.id,
+            "exp": int(time.time()) + saml.REQUEST_TTL, "team": int(team) if team else None}
+    if page is not None:
+        item["handoff"] = bind
+    pending.append(item)
     xml_text = saml.authn_request(sp, provider, rid, passive=bool(passive))
     resp = _send(sp, request, provider.sso[0], provider.sso[1], "SAMLRequest", xml_text, rid, sign_id=rid)
     _set_pending(request, resp, pending[-saml.MAX_PENDING:])
     return resp
 
 
-def _team_for(tx, user_id):
+def _to_platform(request, cfg, idp, next, passive, team):
+    """On the site: set the binding cookie and send the sign-in on to the Platform's own address, where the identity
+    provider answers, carrying the page as an address on the site and only the binding cookie's hash."""
+    try:
+        page = saml.safe_next(next, handoff.site_url(cfg, ""))
+    except saml.SamlError as e:
+        raise _err(e)
+    value = handoff.bind_value(request, cfg)
+    q = {"next": handoff.site_url(cfg, page), "bind": handoff.bind_hash(value)}
+    if passive:
+        q["passive"] = 1
+    if team:
+        q["team"] = int(team)
+    if idp is not None:
+        q["idp"] = int(idp)
+    resp = RedirectResponse(cfg.base_url + cfg.root_path + "/auth/saml/login?" + urlencode(q), status_code=302)
+    handoff.set_bind(resp, cfg, value)
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    return resp
+
+
+def _team_for(tx, user_id, hint=None):
     """The team a new session starts in: the team of the person's latest session when they are
-    still a member of it, else their first team."""
+    still a member of it; for a person the platform has never seen, the team the application that sent them
+    named (LabLynx.One names the person's last team on 2.x) when they are a member of it; else their
+    first team. The hint is only a preference among the person's own teams: it never opens another team."""
     last = tx.val("SELECT s.team_id FROM oap.sessions s JOIN oap.memberships m ON m.team_id = s.team_id "
                   "AND m.user_id = s.user_id AND NOT m.is_archived WHERE s.user_id = :u "
                   "ORDER BY s.created_at DESC LIMIT 1", u=user_id)
     if last is not None:
         return last
+    if hint:
+        member = tx.val("SELECT team_id FROM oap.memberships WHERE user_id = :u AND team_id = :t AND NOT is_archived",
+                        u=user_id, t=int(hint))
+        if member is not None:
+            return member
     return tx.val("SELECT team_id FROM oap.memberships WHERE user_id = :u AND NOT is_archived ORDER BY team_id "
                   "LIMIT 1", u=user_id)
 
@@ -136,16 +186,24 @@ def acs(request: Request, SAMLResponse: str = Form(""), RelayState: str = Form("
             return resp
         raise _err(e)
     except saml.SamlError as e:
+        logs.security_event(request, "auth.signin.refused", e)
         raise _err(e)
     p = by_rid[login_.in_response_to]
+    if p.get("idp") is not None and str(p.get("idp")) != str(login_.idp_id):
+        logs.security_event(request, "auth.signin.refused", "answered by another identity provider")
+        # The answer must come from the provider the sign-in was started at, or a person of one
+        # enabled provider could answer a sign-in begun at another
+        raise errors.forbidden("The answer came from a different identity provider than the one this sign-in was "
+                               "started at: sign in again.")
     with pool.tx() as tx:
         if not saml.remember_assertion(tx, login_):
+            logs.security_event(request, "auth.signin.refused", "assertion replayed")
             raise errors.OAPError(403, "This assertion has already been used: sign in again.")
     rid_ = getattr(request.state, "request_id", None)
     try:
         with pool.tx() as tx:
             user_id = binding.admit(tx, login_, rid_)
-            team = _team_for(tx, user_id)
+            team = _team_for(tx, user_id, p.get("team"))
             if team is None:
                 raise errors.forbidden("Your account is not a member of any team.")
             ident = binding.identifier(tx, login_)
@@ -161,11 +219,90 @@ def acs(request: Request, SAMLResponse: str = Form(""), RelayState: str = Form("
         with pool.tx() as tx:      # the refused sign-in rolled back; its refusal is kept
             binding.write_refusal(tx, refusal, rid_)
         raise errors.forbidden(refusal.message)
-    resp = RedirectResponse(p["next"], status_code=302)
+    if p.get("handoff"):
+        resp = _handoff_page(request, pepper, p, user_id, team, cookie)
+    else:
+        resp = RedirectResponse(p["next"], status_code=302)
     resp.set_cookie(sessions.cookie_name(request.app.state.settings), cookie, path=sessions.cookie_path(request.app.state.settings), secure=True, httponly=True, samesite="lax")
     old_names.clear_old_cookie(resp)      # a session cookie of the former name is never read (Charter 4.3)
     _set_pending(request, resp, [x for x in pending if x["rid"] != login_.in_response_to])
     resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+def _handoff_page(request, pepper, p, user_id, team, cookie):
+    """After a sign-in started on the site: a page that posts a hand-over code to the site in a form body, never in an
+    address. It goes only to the site the stack file names."""
+    cfg = request.app.state.settings
+    page = handoff.site_page(cfg, p["next"])
+    if page is None:
+        raise errors.bad("This sign-in was for a site this server no longer names: sign in again.")
+    code = handoff.make(pepper, user_id, team, cookie, p["handoff"], page)
+    action = handoff.site_url(cfg, handoff.SITE_PREFIX + handoff.HANDOFF_PATH)
+    nonce = secrets.token_urlsafe(16)
+    resp = HTMLResponse(handoff.page_form(action, code, nonce), headers={"Content-Security-Policy": saml.post_csp(action, nonce)})
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    return resp
+
+
+HANDOFF_REFUSED = ('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Sign in again</title></head>'
+                   '<body style="font:15px/1.6 system-ui,sans-serif;max-width:34rem;margin:14vh auto;padding:0 1.5rem">'
+                   '<h1 style="font-size:1.25rem">Sign in again</h1><p>Your sign-in could not be finished on this site: %s. '
+                   'Nothing was signed in.</p><p><a href="/">Sign in again</a></p></body></html>')
+
+
+def _handoff_refused(request, why, claims=None):
+    """A refused hand-over: no session, the reason recorded, and plain words for the person."""
+    rid_ = getattr(request.state, "request_id", None)
+    log.warning("sign-in hand-over refused: %s", why)
+    if claims is not None:      # a code this Platform signed earns a row in the audit log; anything else is only logged
+        with request.app.state.pool.tx() as tx:
+            audit.write(tx, audit.Actor(kind="system", request_id=rid_), "auth.handoff_refused", target="session",
+                        detail={"user": claims.get("user"), "team": claims.get("team"), "why": why})
+    resp = HTMLResponse(HANDOFF_REFUSED % escape(why), status_code=403)
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    return resp
+
+
+@router.post("/handoff", summary="On LabLynx.One's site: redeem a sign-in hand-over code and set the site's session cookie",
+             response_class=Response, responses={303: {"description": "to the page the sign-in started on"}})
+def handoff_redeem(request: Request, code: str = Form("")):
+    cfg = request.app.state.settings
+    if not handoff.on_site(cfg, request):
+        raise errors.not_found("Nothing here: a sign-in is handed over only on LabLynx.One's own site.")
+    pepper = _pepper(request)
+    pool = request.app.state.pool
+    claims = handoff.read(pepper, code)
+    if claims is None:
+        return _handoff_refused(request, "the sign-in code is not one this server made, or it is more than a minute old")
+    with pool.tx() as tx:
+        first = handoff.spend(tx, claims)
+    if not first:
+        return _handoff_refused(request, "the sign-in code has already been used", claims)
+    if not handoff.bound(claims, request.cookies.get(handoff.bind_cookie_name(cfg))):
+        return _handoff_refused(request, "the sign-in was started in another browser", claims)
+    try:
+        page = saml.safe_next(claims.get("next"), handoff.site_url(cfg, ""))
+    except saml.SamlError:
+        return _handoff_refused(request, "the sign-in code names no page on this site", claims)
+    rid_ = getattr(request.state, "request_id", None)
+    with pool.tx() as tx:
+        row = handoff.platform_session(tx, claims)
+        if row is not None:
+            cookie = sessions.create(tx, pepper, row["user_id"], row["team_id"], idp_id=row["idp_id"],
+                                     name_id=row["saml_name_id"], session_index=row["saml_session_index"],
+                                     user_agent=request.headers.get("user-agent"), signed_in_at=row["created_at"])
+            audit.write(tx, audit.Actor(kind="user", user_id=row["user_id"], team_id=row["team_id"], request_id=rid_),
+                        "auth.handoff", team_id=row["team_id"], target="session", detail={"idp": row["idp_id"]})
+    if row is None:
+        return _handoff_refused(request, "the sign-in it came from has ended", claims)
+    resp = RedirectResponse(page, status_code=303)
+    resp.set_cookie(sessions.cookie_name(cfg), cookie, path=sessions.cookie_path(cfg), secure=True, httponly=True,
+                    samesite="lax")
+    old_names.clear_old_cookie(resp)
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["Referrer-Policy"] = "no-referrer"
     return resp
 
 
@@ -188,7 +325,10 @@ def sls(request: Request):
     cfg = request.app.state.settings
     pool = request.app.state.pool
     qs = request.url.query
-    q = saml.query_dict(qs)
+    try:
+        q = saml.query_dict(qs)
+    except saml.SamlError as e:
+        raise _err(e)
     cookie = request.cookies.get(sessions.cookie_name(cfg))
     try:
         if q.get("SAMLRequest"):
@@ -197,23 +337,29 @@ def sls(request: Request):
             with pool.tx(readonly=True) as tx:
                 provider = saml.load_idp(tx, entityid=issuer)
             signed = saml.verify_redirect(provider, qs, "SAMLRequest")
+            vouched = signed or _sent_by_provider(request, provider)
             nid = root.find(saml.SAML, "NameID")
             name_id = nid.text().strip() if nid is not None else ""
             indexes = [s.text().strip() for s in root.find_all(saml.SAMLP, "SessionIndex")]
             with pool.tx() as tx:
+                if signed or vouched:
+                    saml.check_logout_request(tx, sp, provider, root)        # fresh, here, once (F-009)
                 if signed and name_id:
                     # A signed request is the provider speaking: end every session it names.
                     rows = tx.all("UPDATE oap.sessions SET revoked_at = now() WHERE idp_id = :i AND saml_name_id = :n "
                                   "AND revoked_at IS NULL AND (CAST(:any AS boolean) OR saml_session_index = ANY(:ix)) "
                                   "RETURNING user_id, team_id", i=provider.id, n=name_id, any=not indexes,
                                   ix=indexes or [""])
-                elif cookie:
-                    # Unsigned: only this browser's own session, and only when it is the person named.
+                elif cookie and vouched:
+                    # Unsigned but navigated here from the provider's own pages: only this browser's own session, and only
+                    # when it is the person named. Without that, a link on any site could sign a person out (F-011).
                     rows = tx.all("UPDATE oap.sessions SET revoked_at = now() WHERE id_hash = :h AND idp_id = :i "
                                   "AND saml_name_id = :n AND revoked_at IS NULL RETURNING user_id, team_id",
                                   h=sessions.hash_cookie(cookie), i=provider.id, n=name_id)
                 else:
                     rows = []
+                if rows:
+                    saml.spend_logout_request(tx, provider, root)
                 for r in rows:
                     audit.write(tx, audit.Actor(kind="user", user_id=r["user_id"], team_id=r["team_id"],
                                                 request_id=getattr(request.state, "request_id", None)),
@@ -232,20 +378,39 @@ def sls(request: Request):
             _root, issuer = saml.read_redirect_message(q["SAMLResponse"], "LogoutResponse")
             with pool.tx(readonly=True) as tx:
                 provider = saml.load_idp(tx, entityid=issuer)
-            saml.verify_redirect(provider, qs, "SAMLResponse")
-            if cookie:
+            vouched = saml.verify_redirect(provider, qs, "SAMLResponse") or _sent_by_provider(request, provider)
+            if cookie and vouched:
                 with pool.tx() as tx:
-                    sessions.revoke(tx, cookie)
+                    handoff.revoke_both(tx, cfg, cookie)      # both sessions one sign-in opened
             try:
                 dest = saml.safe_next(q.get("RelayState") or "/", cfg.base_url)
             except saml.SamlError:
                 dest = "/"
             resp = RedirectResponse(dest, status_code=302)
-            _clear_session(request, resp)
+            if vouched:
+                _clear_session(request, resp)
             return resp
     except saml.SamlError as e:
         raise _err(e)
     raise errors.bad("Expected SAMLRequest or SAMLResponse.")
+
+
+def _sent_by_provider(request, provider):
+    """True when the browser came to /sls from one of the identity provider's own pages.
+
+    A logout message the provider did not sign proves nothing about who sent it, and the session cookie is SameSite=Lax,
+    so a link or redirect from any site arrives with it. An earlier design decision let an unsigned message end the presenting
+    browser's own session, reasoning that a forger could only sign out themselves; but the presenting browser is the
+    victim's when the forger's page sends it. An unsigned message is therefore honored only when the browser says it
+    navigated from the provider's sign-in or sign-out host (Referer, or Origin), which a page elsewhere cannot make it
+    say. A provider that signs its logout messages is never affected."""
+    from urllib.parse import urlsplit
+    came = (request.headers.get("referer") or request.headers.get("origin") or "").strip()
+    host = urlsplit(came).netloc.lower() if came else ""
+    if not host:
+        return False
+    hosts = {urlsplit(ep[1]).netloc.lower() for ep in (provider.sso, provider.slo) if ep and ep[1]}
+    return host in hosts
 
 
 def logout_url(request, tx, cookie, relay_state="/"):

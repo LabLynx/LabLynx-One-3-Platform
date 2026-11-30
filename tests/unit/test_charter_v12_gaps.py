@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields are eLabFTW's names; a line naming one of the platform's own routes is not covered
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the 2.x notebook's names; a line naming one of the platform's own routes is not covered
 """An application's key acting for a named person, a duplicate's fixed permissions, every outstanding request
 across the site and one answer for an area's extra fields, written before the code (Charter 17.5).
 
@@ -846,7 +846,7 @@ FIELDS = "/api/v2/oap/%s/extra-fields"
 
 def _doc(**fields):
     """A record's metadata. Each field is (type, value, group, position, options)."""
-    out = {"elabftw": {"extra_fields_groups": [{"id": 1, "name": "Chemistry"}, {"id": 2, "name": "Run"}]}, "extra_fields": {}}
+    out = {"lablynx": {"extra_fields_groups": [{"id": 1, "name": "Chemistry"}, {"id": 2, "name": "Run"}]}, "extra_fields": {}}
     for name, (kind, value, group, position, options) in fields.items():
         f = {"type": kind, "value": value}
         if group is not None:
@@ -1002,6 +1002,14 @@ class _Statements:
                 counter.seen.append(" ".join(sql.split()))
             return real(con, sql, *a, **k)
         monkeypatch.setattr(db.pgn.Connection, "run", run)
+        # a statement with values is prepared once per connection and run by name; each such run counts too
+        real_named = db.pgn.PreparedStatement.run
+
+        def run_named(ps, *a, **k):
+            with counter.lock:
+                counter.seen.append(" ".join(ps.statement.split()))
+            return real_named(ps, *a, **k)
+        monkeypatch.setattr(db.pgn.PreparedStatement, "run", run_named)
 
     def of(self, fn):
         with self.lock:

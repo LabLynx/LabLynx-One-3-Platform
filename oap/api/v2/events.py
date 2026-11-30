@@ -51,6 +51,7 @@ def delete_event(event_id: int, c: Ctx = Depends(ctx)):
 
 # ------------------------------------------------------------------------------------ request actions
 @router.get("/oap/request_actions", summary="Open requests across records")
+@acts_for       # for a person, only that person's own requests (records/requests.search)
 def search_requests(request: Request, c: Ctx = Depends(ctx)):
     with c.pool.tx(readonly=True) as tx:
         return RQ.search(tx, c.principal, query_dict(request))

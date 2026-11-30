@@ -12,8 +12,8 @@ Signature file:    "untrusted comment: ..." / base64("ED" | key id | Ed25519(BLA
                    "trusted comment: <text>" / base64(Ed25519(signature (64) | trusted comment text)).
 
 scrypt's cost comes from opslimit and memlimit the way libsodium's scryptsalsa208sha256 derives it
-(r = 8; N and p from the two limits). LabLynx OAP writes opslimit 2^20 and memlimit 2^25 (N = 2^15,
-r = 8, p = 1: 32 MB, about a tenth of a second here), not the tool's own 1 GB default, which this
+(r = 8; N and p from the two limits). LabLynx OAP writes opslimit 2^21 and memlimit 2^27 (N = 2^16,
+r = 8, p = 1: 64 MB, about a fifth of a second here; 2^20 and 2^25 before the 3.0.2 security review), not the tool's own 1 GB default, which this
 shared server cannot spend on every signature. Any minisign reads the limits from
 the file, so the tool still opens a LabLynx OAP key.
 """
@@ -26,8 +26,10 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
-OPSLIMIT = 1 << 20
-MEMLIMIT = 1 << 25
+# A new key is sealed at N = 2^16 (64 MB, about a fifth of a second here), twice the N = 2^15 keys made before
+# the 3.0.2 security review's limits carry; those still open, because the limits are read from each key file.
+OPSLIMIT = 1 << 21
+MEMLIMIT = 1 << 27
 MIN_PASSPHRASE = 12
 
 

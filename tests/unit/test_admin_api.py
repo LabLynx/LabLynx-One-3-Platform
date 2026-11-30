@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields are eLabFTW's names; a line naming one of the platform's own routes is not covered
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the 2.x notebook's names; a line naming one of the platform's own routes is not covered
 """Teams, groups, team tags, users, the person's own lists, sessions and the write policy:
 administering teams, groups and users, API keys, to-do lists, favorite tags, notifications, signature
 keys, the audit log read, the session (read, switch team, sign out), history notes and read-only mode."""
@@ -103,8 +103,10 @@ def test_team_tag_rename_refused_merge_and_delete(client, world):
                      headers=world.h("admin"))
     assert r.status_code == 200 and r.json()["tag"] == "ttg-renamed"
     assert [t["tag"] for t in client.get("/api/v2/experiments/%d/tags" % e1, headers=h).json()] == ["ttg-renamed"]
-    found = client.get("/api/v2/experiments", params={"q": "ttg-renamed"}, headers=h).json()
-    assert any(x["id"] == e1 for x in found)                         # search follows the rename
+    found = client.get("/api/v2/experiments", params={"tags": ["ttg-renamed"]}, headers=h).json()
+    assert any(x["id"] == e1 for x in found)                         # the tag filter follows the rename
+    # the 2.x notebook's q does not match tags (proved on 2.x), so the rename is not found through q
+    assert not any(x["id"] == e1 for x in client.get("/api/v2/experiments", params={"q": "ttg-renamed"}, headers=h).json())
     r = client.patch("/api/v2/teams/%d/tags/%d" % (A, tags["ttg-old"]), json={"tag": "ttg-target"},
                      headers=world.h("admin"))
     assert r.status_code == 400                                      # onto an existing tag: refused, not merged
@@ -181,11 +183,10 @@ def test_api_keys_are_shown_once_and_never_stored(client, world, pool):
     assert client.get("/api/v2/users/me", headers={"Authorization": key}).status_code == 401
 
 
-def test_a_key_carried_from_elabftw_works_and_moves_to_the_oap_form(client, world, pool):
+def test_a_key_carried_from_2x_works_and_moves_to_the_oap_form(client, world, pool):
     import secrets as _s
     import bcrypt
-    from oap.sync import apply as A, mapping as M
-    secret = _s.token_hex(44)[:87]          # eLabFTW's keys are longer than the 72 bytes bcrypt reads
+    secret = _s.token_hex(44)[:87]          # 2.x's keys are longer than the 72 bytes bcrypt reads
     php = "$2y$" + bcrypt.hashpw(secret.encode()[:72], bcrypt.gensalt(rounds=4)).decode()[4:]
     with pool.tx() as tx:
         tx.run("INSERT INTO oap.api_keys (id, user_id, team_id, name, hash_scheme, hash, can_write) "
@@ -196,43 +197,13 @@ def test_a_key_carried_from_elabftw_works_and_moves_to_the_oap_form(client, worl
     assert r.status_code == 200 and r.json()["userid"] == world.users["bob"]
     with pool.tx() as tx:
         row = tx.one("SELECT hash, hash_scheme, migrated_hash FROM oap.api_keys WHERE id = 4242")
-        spec = next(sp for sp in M.SPECS if sp.oap == "api_keys")
-        seen = A.finish_projection(tx, spec, {"4242": dict(tx.one(
-            "SELECT %s FROM oap.api_keys WHERE id = 4242" % ", ".join(spec.cols)))}, None, None)["4242"]
     assert row["hash_scheme"] == "hmac-sha256" and row["migrated_hash"] == php and row["hash"] != php
-    assert seen["hash"] == php and seen["hash_scheme"] == "legacy-bcrypt"     # the sync still sees eLabFTW's row
     assert client.get("/api/v2/users/me", headers={"Authorization": key}).status_code == 200   # again, now without bcrypt
     assert client.get("/api/v2/users/me", headers={"Authorization": "4242-x" + secret[1:]}).status_code == 401
     assert client.get("/api/v2/users/me", headers={"Authorization": "oap_4242_" + "A" * 43}).status_code == 401
     with pool.tx() as tx:
         tx.run("UPDATE oap.api_keys SET revoked_at = now() WHERE id = 4242")
     assert client.get("/api/v2/users/me", headers={"Authorization": key}).status_code == 401
-
-
-def test_sync_run_is_asked_for_by_a_sysadmin_and_runs_one_at_a_time(client, world, pool):
-    from oap.worker import jobs
-    url = "/api/v2/oap/sync/run"
-    assert client.post(url, json={"mode": "sync"}, headers=world.h("admin")).status_code == 403      # sysadmins only
-    assert client.post(url, json={"mode": "sync"}, headers=world.h("sys_site")).status_code == 403   # a read-only key
-    assert client.post(url, json={"mode": "everything"}, headers=world.h("sys")).status_code == 400
-    with pool.tx() as tx:
-        tx.run("UPDATE oap.sync_settings SET direction = 'off', enabled = false WHERE id = 1")
-    r = client.post(url, json={"mode": "sync"}, headers=world.h("sys"))
-    assert r.status_code == 409 and "switched off" in r.json()["message"]
-    r = client.post(url, json={"mode": "reconcile"}, headers=world.h("sys"))
-    assert r.status_code == 202 and r.json()["mode"] == "reconcile"
-    jid = r.json()["run_id"]
-    assert client.post(url, json={"mode": "reconcile"}, headers=world.h("sys")).status_code == 409   # one at a time
-    with pool.tx() as tx:
-        taken = jobs.claim(tx, "general-worker")
-        assert taken is None or taken["kind"] not in jobs.SYNC_KINDS                         # never a sync job
-        if taken is not None:
-            tx.run("UPDATE oap.jobs SET state = 'queued', locked_by = NULL WHERE id = :i", i=taken["id"])
-        row = tx.one("SELECT kind, state, payload FROM oap.jobs WHERE id = :i", i=jid)
-        assert row["kind"] == "reconcile" and row["state"] == "queued"                    # the general worker left it
-        status = client.get("/api/v2/oap/sync", headers=world.h("sys")).json()
-        assert status["pending"] == 1
-        tx.run("UPDATE oap.jobs SET state = 'done', finished_at = now() WHERE id = :i", i=jid)
 
 
 def test_todo_favtags_notifications_sigkeys(client, world, pool):
@@ -312,13 +283,13 @@ def test_write_policy_switch_and_read_only_refusal(client, world, pool):
         r = client.post("/api/v2/todolist", json={"content": "x"}, headers=world.h("alice"))
         assert r.status_code == 403 and r.json()["message"] == "This is a read-only preview of LabLynx.One 3.x."
         assert client.get("/api/v2/oap/write-policy", headers=world.h("alice")).json()["banner"] == \
-            "LabLynx.One 3.x on LabLynx OAP: read-only preview"
+            "LabLynx.One 3.x on the LabLynx.One Platform: read-only preview"
     finally:
         # the sysadmin is not write_exempt in this world and can still turn it off, so read-only mode can never lock everybody out
         r = client.patch("/api/v2/oap/write-policy", json={"read_only": 0}, headers=world.h("sys"))
         assert r.status_code == 200 and r.json()["read_only"] == 0
     assert client.get("/api/v2/oap/write-policy", headers=world.h("alice")).json()["banner"] == \
-        "LabLynx.One 3.x on LabLynx OAP: changes made here stay in 3.x"
+        "LabLynx.One 3.x on the LabLynx.One Platform: changes made here stay in 3.x"
     assert [r["new_value"] for r in _audit(pool, "config.update", target="read_only")][-2:] == ["1", "0"]
 
 
@@ -355,7 +326,7 @@ def test_site_lists_answer_and_are_guarded(client, world, pool):
     comps = client.get("/api/v2/compounds", headers=world.h("alice")).json()
     assert comps[0]["name"] == "Acetone" and comps[0]["ec_number"] == "200-662-2" and comps[0]["chebi_id"] is None
     assert client.get("/api/v2/compounds", headers=world.h("bea")).json() == []
-    assert client.get("/api/v2/compounds/%d" % comps[0]["id"], headers=world.h("bea")).status_code == 404
+    assert client.get("/api/v2/compounds/%d" % comps[0]["id"], headers=world.h("bea")).status_code == 403  # another team's: 403, as 2.x does (task 858)
     assert client.get("/api/v2/teams/current/procurement_requests", headers=world.h("alice")).json() == []
 
 

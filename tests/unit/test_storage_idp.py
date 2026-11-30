@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields are eLabFTW's names; a line naming one of the platform's own routes is not covered
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the 2.x notebook's names; a line naming one of the platform's own routes is not covered
 """The file store on disk and on S3, the weekly orphaned-file sweep, the
 identity-provider metadata refresh (action=refresh and the idp-refresh job) and the enabled flag
 on create.
@@ -211,7 +211,7 @@ def test_parse_reads_providers_and_refuses_tricks():
     a, b = got
     assert a["name"] == "Lab Login" and b["name"] == "Other University"
     assert a["certs"] == [(0, CERT), (1, ENC)] and b["certs"] == [(0, CERT), (1, CERT)]      # no use: both
-    # stored as eLabFTW stores them: 1 HTTP-Redirect, 0 HTTP-POST
+    # stored as 2.x stores them: 1 HTTP-Redirect, 0 HTTP-POST
     assert sorted(a["endpoints"]) == [(False, 0, "https://idp.example.org/sso-post"), (False, 1, "https://idp.example.org/sso"),
                                       (True, 1, "https://idp.example.org/slo")]
     for bad in (b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "aaaa">]><x>&a;</x>', b"not xml", b"<other/>",
@@ -220,7 +220,9 @@ def test_parse_reads_providers_and_refuses_tricks():
             idp_refresh.parse(bad)
 
 
-def test_fetch_is_https_only_and_reads_a_local_source():
+def test_fetch_is_https_only_and_reads_a_local_source(monkeypatch):
+    """The local source is on this machine, which the platform refuses unless the operator allows it (F-S01)."""
+    monkeypatch.setenv("OAP_OUTBOUND_ALLOW", "127.0.0.1/32")
     body = _metadata("https://c.example.org/idp", "https://d.example.org/idp")
 
     class H(http.server.BaseHTTPRequestHandler):
@@ -269,15 +271,17 @@ def test_refresh_through_the_api_and_the_job(client, world, pool, monkeypatch, c
         assert new["enabled"] is False and new["source_id"] == sid and new["name"] == "Other University"
         assert rows["https://known.example.org/idp"]["name"] == "Known"            # the sysadmin's name stays
         assert rows["https://known.example.org/idp"]["enabled"] is False
+        # a provider made by hand is never this source's: its endpoints and source stay as they were (F-001, test copy)
+        assert rows["https://known.example.org/idp"]["source_id"] is None
         eps = tx.all("SELECT location FROM oap.idp_endpoints WHERE idp_id = :i ORDER BY location", i=known)
-        assert [e["location"] for e in eps] == ["https://idp.example.org/slo", "https://idp.example.org/sso",
-                                                "https://idp.example.org/sso-post"]
+        assert eps == []
     # the daily job does the same for sources with auto_refresh on, and reports a failing one
     from oap.worker import handlers, runner
     import logging
     wctx = runner.WorkerCtx(pool=pool, settings=cfg, store=fstore.for_settings(cfg), log=logging.getLogger("t"))
     out = handlers.idp_refresh(wctx, {})
-    assert out["sources"] == 1 and out["refreshed"][0]["updated"] == 2 and not out["failed"]
+    assert out["sources"] == 1 and out["refreshed"][0]["updated"] == 1 and not out["failed"]
+    assert out["refreshed"][0]["kept_not_this_source"] == 1
 
     def down(url, allow_http=False):
         raise idp_refresh.RefreshError("The metadata source answered 503.")

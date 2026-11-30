@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields are eLabFTW's names; a line naming one of the platform's own routes is not covered
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the 2.x notebook's names; a line naming one of the platform's own routes is not covered
 """The audit chain: the stored row is hashed in a canonical,
 time-zone-independent form; the Python verifier recomputes every hash from the stored columns;
 one altered row (triggers disabled, scratch copy only) makes the verifier and the verify endpoint name that row."""
@@ -196,3 +196,20 @@ def test_audit_log_reading_follows_the_permission_rules(client, world):
     nxt = client.get("/api/v2/oap/audit", params={"limit": 2, "cursor": page["next"]}, headers=world.h("sys")).json()
     assert nxt["events"][0]["id"] < page["events"][-1]["id"]
     assert client.get("/api/v2/oap/audit", params={"limit": 5000}, headers=world.h("sys")).status_code == 400
+
+
+def test_until_a_date_alone_takes_in_the_whole_of_that_day(client, world):
+    """LabLynx OAP Admin's To box sends a date alone. To today must find what was done today (the 3.x OQ's screen run,
+    2026-11-27: From and To both today answered "Nothing matches" over a day of entries). A time of day still bounds
+    exactly."""
+    client.post("/api/v2/experiments", json={"title": "audited today"}, headers=world.h("alice"))
+    # "today" is the day the audit log itself recorded, not the UTC date of the machine running the test: after
+    # 6 PM US Central the two differ and the test failed every evening (ship refused, 2026-11-27 8 PM CST).
+    newest = client.get("/api/v2/oap/audit", headers=world.h("sys")).json()["events"]
+    today = max(str(e["at"]) for e in newest)[:10]
+    got = client.get("/api/v2/oap/audit", params={"since": today, "until": today}, headers=world.h("sys")).json()["events"]
+    assert got, "To today found nothing done today"
+    assert all(str(e["at"])[:10] == today for e in got)
+    none = client.get("/api/v2/oap/audit", params={"since": today, "until": today + " 00:00:00"},
+                      headers=world.h("sys")).json()["events"]
+    assert none == [] or all(str(e["at"])[:19] <= today + " 00:00:00" for e in none)

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - the Compatibility API's /import, whose entity_type takes eLabFTW's kind names (Charter Article 8)
+# oap-vocabulary: compatibility-api - the Compatibility API's /import, whose entity_type takes the Compatibility API's kind names (Charter Article 8)
 """Import: .eln and .csv up to the site's upload limit, creating records as the caller.
 
 CSV: the first row names the columns; 'title' is required (case does not matter);
@@ -49,7 +49,7 @@ def _owner(tx, p, opts):
     return uid
 
 
-def _create(tx, cfg, p, actor, kind, body, owner, files=(), zf=None):
+def _create(tx, cfg, p, actor, kind, body, owner, files=(), zf=None, budget=None):
     new_id = S.create(tx, p, actor, kind, body)
     row = S.fetch(tx, p, kind, new_id, full=False, for_update=True)
     if owner:
@@ -58,8 +58,17 @@ def _create(tx, cfg, p, actor, kind, body, owner, files=(), zf=None):
                     team_id=row["team_id"], target="userid", old=p.user_id, new=owner, detail={"import": True})
     st = fstore.for_settings(cfg)
     for name, member, mime in files:
-        with zf.open(member) as fh:
-            sha, size = st.put(iter(lambda: fh.read(fstore.CHUNK), b""))
+        # What an archive unpacks to is capped as it is copied, each member and the whole import at
+        # the site's upload limit (budget), however small the archive was; a member named by many records counts each time
+        left = None if budget is None else budget["left"]
+        try:
+            with zf.open(member) as fh:
+                sha, size = st.put(iter(lambda: fh.read(fstore.CHUNK), b""), max_size=left)
+        except fstore.TooLarge:
+            raise errors.OAPError(413, "The .eln file's contents are too large.",
+                                  "Unpacked, its attachments may hold up to %d bytes in all." % budget["limit"])
+        if budget is not None:
+            budget["left"] -= size
         U.attach(tx, cfg, actor, kind, row, name, mime, sha, size, user_id=p.user_id)
     audit.write(tx, actor, "record.update", kind_id=kind.id, record_id=new_id, rid=row["rid"], team_id=row["team_id"],
                 target="import", new="imported", detail={"files": len(files)})
@@ -129,7 +138,9 @@ def run(tx, cfg, p, actor, filename, fileobj, size, opts):
         finally:
             text.detach()
     else:
-        zf, recs = eln.read(fileobj)
+        most = int(getattr(cfg, "import_max_records", 10000) or 0)
+        zf, recs = eln.read(fileobj, max_bytes=limit, max_records=most)
+        budget = {"limit": limit, "left": limit}
         with zf:
             for r in recs:
                 body = dict(common)
@@ -146,7 +157,7 @@ def run(tx, cfg, p, actor, filename, fileobj, size, opts):
                     body["tags"] = r["tags"]
                 if r["extra_fields"]:
                     body["metadata"] = {"extra_fields": r["extra_fields"]}
-                _create(tx, cfg, p, actor, kind, body, owner, r["files"], zf)
+                _create(tx, cfg, p, actor, kind, body, owner, r["files"], zf, budget)
                 n += 1
     if n == 0:
         raise errors.bad("Nothing to import: the file holds no records.")

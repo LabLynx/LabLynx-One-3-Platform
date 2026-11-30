@@ -160,6 +160,8 @@ def authority(tx, cfg):
         except C.SealKeyMissing:
             raise errors.OAPError(503, "The timestamping password cannot be read: the server's secret key file is "
                                        "missing (oap init-secret-key).")
+        except C.SealKeyWrong:
+            raise errors.OAPError(503, "The timestamping password cannot be unsealed: %s." % C.WRONG_KEY_WORDS)
     ca = (C.value(tx, "ts_cert") or "").strip() or None
     name = (C.value(tx, "ts_authority") or "").strip() or "custom"
     return url, login, password, ca, name

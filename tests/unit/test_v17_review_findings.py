@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields are eLabFTW's names; a line naming one of the platform's own routes is not covered
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the 2.x notebook's names; a line naming one of the platform's own routes is not covered
 """What an independent review of application sessions found, written before the code. Whoever builds these builds what is
 marked, or changes this file and says why. A test with no mark passes today and guards something no other test was seen
 to guard: taking the guarded line out makes it fail.
@@ -47,7 +47,9 @@ JOB = ("api:jobs.write", "api:entries.read", "api:entries.write", "api:teams.wri
 # What a key naming nobody still reaches. Each is a route's method and path as the published list spells it.
 STILL_OPEN = frozenset((("POST", "/api/v2/oap/application-tickets/redeem"), ("GET", "/api/v2/teams"), ("GET", "/api/v2/teams/{team}"),
                         ("GET", "/api/v2/teams/{team}/{lookup}"), ("GET", "/api/v2/teams/{team}/{lookup}/{lookup_id}"),
-                        ("GET", "/api/v2/teams/{team}/teamgroups"), ("GET", "/api/v2/oap/site/assets/{name}")))
+                        ("GET", "/api/v2/teams/{team}/teamgroups"), ("GET", "/api/v2/oap/site/assets/{name}"),
+                        # an application asks for its own units with its own key; these reach no record
+                        ("GET", "/api/v2/oap/units"), ("PUT", "/api/v2/oap/units/{unit_kind}/{name}"), ("DELETE", "/api/v2/oap/units/{unit_kind}/{name}")))
 
 
 def _account(pool, key):
@@ -291,7 +293,8 @@ def test_a_failed_run_is_not_compared_once_the_chain_is_whole_again(chain):
 # ------------------------------------------------------------------------------ what the rules hold when one line goes
 def test_another_teams_shared_status_is_not_in_a_team_scope_keys_list(sealed):
     name = _next("Shared by Team B")
-    r = sealed.client.post("/api/v2/teams/%d/experiments_status" % sealed.b, json={"name": name}, headers=sealed.reach.dora["h"])
+    r = sealed.client.post("/api/v2/teams/%d/experiments_status" % sealed.b, json={"name": name, "is_private": 0},
+                           headers=sealed.reach.dora["h"])
     assert r.status_code == 201, r.text
     url = "/api/v2/teams/%d/experiments_status" % sealed.a
     wide = sealed.client.get(url, headers=sealed.opened(sealed.site, "dana").h)
@@ -308,8 +311,12 @@ def test_a_booking_held_by_another_team_is_not_in_a_team_scope_keys_list(sealed,
                                 headers=world.h("alice")).headers["location"].rsplit("/", 1)[1])
     with pool.tx() as tx:
         tx.run("UPDATE oap.events SET team_id = :t WHERE id = :i", t=sealed.b, i=ev)
-    wide = sealed.client.get("/api/v2/events", params=WHOLE_DAY, headers=sealed.opened(sealed.site, "dana").h)
+    # A read for a person answers the current team's bookings, as 2.x does, so only a site-scope
+    # key itself still lists a booking another team holds; the team-scope key's rule is still what keeps it out below
+    wide = sealed.client.get("/api/v2/events", params=WHOLE_DAY, headers=world.h("sys_site"))
     assert ev in [e["id"] for e in wide.json()]
+    acting = sealed.client.get("/api/v2/events", params=WHOLE_DAY, headers=sealed.opened(sealed.site, "dana").h)
+    assert acting.status_code == 200 and ev not in [e["id"] for e in acting.json()]
     narrow = sealed.client.get("/api/v2/events", params=WHOLE_DAY, headers=sealed.opened(sealed.team, "dana").h)
     assert narrow.status_code == 200 and ev not in [e["id"] for e in narrow.json()]
 

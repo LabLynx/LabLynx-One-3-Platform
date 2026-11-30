@@ -8,6 +8,18 @@ SHA-256. Forward only: a mistake is fixed by the next migration. The runner stop
 nothing, when a file that was already applied has changed, when an applied version has no file,
 or when a file is numbered below one already applied (a gap filled in later).
 
+REWORDED COMMENTS (REWORDED below). A file whose comment lines were reworded after it was applied, and
+nothing else, is listed by name with the fingerprint it had and the one it has now. An installation that
+recorded the old fingerprint accepts that file only while it has exactly the new one; any other change,
+and the old fingerprint on any other file, is still refused. Each entry is reviewed: the SQL outside its
+comment lines is byte-identical before and after.
+
+RESTATED (when the Platform stopped naming another product). 0001 is the one file whose SQL was also changed after
+it was applied: it named another product in four places (a column comment, a check, a default, a comment line), and it now creates the Platform's own names
+instead. It is listed in REWORDED like the others, because migration 0023 restates exactly those four things on every
+database, so a database that ran the old 0001 and one that runs the new one leave 0023 with the same schema
+(tests/unit/test_migration_rewording.py proves it against the old file, read from git).
+
 WHERE THE BOOKKEEPING IS. The platform's schema was named occ until migration 0007 renamed it oap
 (the terminology pass, Charter 7.6), and the bookkeeping table moved with it. So the runner looks for it under oap
 first and occ second, every time it reads or writes it: a database not yet at 0007 keeps its
@@ -28,6 +40,35 @@ NAME = re.compile(r"^(\d{4})_([a-z0-9_]+)\.sql$")
 
 class MigrationError(Exception):
     pass
+
+
+# (version, name): {fingerprint it had: fingerprint it has now}. Comment-only rewording
+# (no other product's name and no internal reference in the public repository); SQL outside the comment lines
+# unchanged, checked with git on 2026-11-20 and 2026-11-25. A file reworded twice lists both earlier fingerprints.
+REWORDED = {
+    (1, "schema_v1"): {      # RESTATED above: 0023 brings a database that ran the old file to the same schema
+        "0e71539c19f715c831f97fd85758cacc3531de9f767b9d086a6333f877c8ff21":
+            "f0e2d19b8c0bc206bac746e0fd7a2bc4952c4b958bd0b6269e9946710ad9e84f"},
+    (4, "api_keys_migrated_hash"): {
+        "9aec704660ab41a8b38a47aaba6a2255445833301df086a5e84c359b22bfe44d":
+            "6e1738b61e52ea3018d551c9770d3724c5c4dc5233ea46fa41adf33c7e4fd39d"},
+    (20, "new_team_defaults_match_2x"): {
+        "cc93336c9ace3eb5e97209ece1ad8d464a7d05964470060c72376aae57cceddf":
+            "0b3cf69d789db23747b87c703a8fba066326170c3accfdda5f35f7b1e4414639",
+        "967984eae81a9cd446ad9e83a4ea730e18c4b9b38d810975a2765871b4620a72":
+            "0b3cf69d789db23747b87c703a8fba066326170c3accfdda5f35f7b1e4414639"},
+    (21, "reindex_char_btree"): {
+        "a2d76e4dd47cb31387fd96bb148b6ae803abf46a57c63011fa007fd25003eedd":
+            "e1ccbd92c8742ad92afea3249546c9cf3a2ad9e683d85fd93c266f78d00aba64"},
+    (22, "load_indexes"): {
+        "b1e2a93b2f9be79f208408237723b3a887d3e4bb9d9a0299fe3d40671965165f":
+            "c4f8c18c27c592ffbe36488e4179fa992648761ff391112f1f436ed1c1717d42"},
+}
+
+
+def current_fingerprint(version, name, recorded):
+    """The fingerprint a recorded one stands for now: the reworded file's, when REWORDED lists it, else itself."""
+    return REWORDED.get((version, name), {}).get(recorded, recorded)
 
 
 def files(directory=MIGRATIONS_DIR):
@@ -78,7 +119,7 @@ def plan(con, directory=MIGRATIONS_DIR):
         f = by_version.get(a["version"])
         if f is None:
             raise MigrationError("migration %04d is recorded as applied but its file is missing" % a["version"])
-        if f["sha256"] != a["sha256"]:
+        if f["sha256"] != current_fingerprint(a["version"], a["name"], a["sha256"]):
             raise MigrationError("migration %04d_%s changed after it was applied (recorded %s, file %s)"
                                  % (a["version"], a["name"], a["sha256"][:12], f["sha256"][:12]))
     top = max((a["version"] for a in done), default=0)

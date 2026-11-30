@@ -1,7 +1,9 @@
-<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 <!-- Copyright (c) 2026 LabLynx, Inc. -->
 
-# LabLynx Open Application Platform (LabLynx OAP)
+# LabLynx.One Platform
+
+The code and settings call it LabLynx OAP (LabLynx Open Application Platform).
 
 LabLynx OAP is LabLynx's own headless, generic content management system: a PostgreSQL database, an
 HTTP API, and the Python backend behind them. It stores records, people, teams, permissions, files
@@ -24,29 +26,32 @@ product, runs on top of it and reaches it only through its API. You can do the s
 Direct database access is possible, but the goal is an API complete enough that nobody needs it.
 Please build on the API.
 
-The API mirrors the eLabFTW API v2 and adds to it under `/api/v2/oap/`. LabLynx OAP contains no
-eLabFTW code: it is written from its own specification and the API contract.
+The API is the Compatibility API, LabLynx's own, kept stable so that integrations and scripts written
+for LabLynx.One 2.x keep working; LabLynx OAP adds to it under `/api/v2/oap/`. LabLynx.One is compatible
+with ELN data sources, including the ELN Consortium's .eln format. LabLynx OAP is written from its own
+specification and the API contract, and contains no code copied or adapted from any other electronic
+lab notebook.
 
 ## Status
 
-Early development, not yet released. The schema, the API and the backend are being built and
-tested; single sign-on, signatures, trusted timestamps, PDF/A export and an S3 file store are not
-built yet. Expect changes.
+Work in progress. Version 0.3.0 in this repository is not a release: a release is marked with a tag, and there is none
+yet. The schema, the API, the background worker, single sign-on (SAML 2.0), signatures, trusted timestamps, exports
+(PDF/A included) and an S3 file store are built. Expect changes.
 
 ## Requirements
 
 - Linux
 - Python 3.12 or later
-- PostgreSQL 18, reached over its local socket with peer authentication (no database password is
-  stored anywhere; a database URL with a password or a TCP host is refused)
+- PostgreSQL 18, reached over its local socket with peer authentication, or over TCP with the password in the file
+  `OAP_DATABASE_PASSWORD_FILE` names (a password in the database URL is always refused)
 
 ## Install
 
 The full steps, including serving the LabLynx OAP Admin program, are in `docs/install-guide.md`.
 
 ```
-git clone https://github.com/LabLynx/LabLynx-OAP.git lablynx-oap
-cd lablynx-oap
+git clone https://github.com/LabLynx/LabLynx-One-Platform.git
+cd LabLynx-One-Platform
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 ```
@@ -75,10 +80,11 @@ from the environment. The main ones:
 | `OAP_SECRET_KEY_FILE` | The key stored secrets are sealed with (made by `init-secret-key`) |
 | `OAP_LOG_LEVEL` | `INFO` by default |
 
-Create the pepper API keys are hashed with:
+Create the pepper API keys are hashed with, and the key stored secrets are sealed with:
 
 ```
 .venv/bin/python -m oap.cli init-pepper
+.venv/bin/python -m oap.cli init-secret-key   # the key site secrets, such as the mail password, are sealed with
 ```
 
 ## Run
@@ -103,7 +109,7 @@ and put a web server in front of it for anything else. Other commands:
 ## Test
 
 ```
-.venv/bin/pip install pytest==9.2.0 httpx==0.28.1
+.venv/bin/pip install -r requirements-test.txt
 .venv/bin/python -m pytest -q tests/unit
 ```
 
@@ -114,10 +120,15 @@ its own scratch database, named `oap_scratch_` and a suffix, and drops it at the
 ## Layout
 
 ```
-oap/              the Python package: api/ (routers), auth/, perms/ (the permission engine),
-                  records/, people/, files/, exports/, audit/, search/, worker/, db/ and migrations/
+oap/              the Python package: api/ (routers), auth/, perms/ (the permission engine), records/,
+                  people/, files/, exports/, pdf/, signing/, packages/, audit/, search/, query/, worker/,
+                  db/ and migrations/
+admin/            LabLynx OAP Admin: the administrator's screens, static files for your web server
+host/             the Host, which installs and runs applications, and its sample applications
+deploy/           the service files the Host runs under
 tests/unit/       the unit tests
-docs/design/      the database schema and the table mapping
+docs/             the install, admin, host and application guides, release notes, and the database
+                  schema (docs/design/)
 ```
 
 ## Rules the code keeps
@@ -134,3 +145,7 @@ docs/design/      the database schema and the table mapping
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
 Copyright (c) 2026 LabLynx, Inc.
+
+---
+
+Copyright © 2026 LabLynx, Inc. Licensed under the Creative Commons Attribution 4.0 International License (CC BY 4.0). https://creativecommons.org/licenses/by/4.0/

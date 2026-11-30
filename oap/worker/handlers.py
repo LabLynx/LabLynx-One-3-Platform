@@ -21,7 +21,7 @@ OUTBOX_BATCH = 50
 NOTIFY_BATCH = 500
 # Notification categories as the mirror numbers them (seen in 2.x data: 13 is a step deadline).
 CATEGORY_STEP_DEADLINE = 13
-# oap-vocabulary: begin compatibility-api - the eLabFTW page each kind opens, answered as entity_page (Charter Article 8)
+# oap-vocabulary: begin compatibility-api - the 2.x page each kind opens, answered as entity_page (Charter Article 8)
 PAGES = {"experiments": "experiments.php", "items": "database.php", "experiments_templates": "templates.php",
          "items_types": "resources-templates.php"}
 # oap-vocabulary: end
@@ -170,14 +170,14 @@ def notify_email(ctx, job):
     """Hands notifications marked send_email to the outbox: one message per person when
     email_send_grouped is on, otherwise one per notification. email_sent_at records the hand-off.
 
-    A notification carried from eLabFTW (it has an id_map row) is never mailed from here: eLabFTW owns
+    A notification carried from 2.x (it has an id_map row) is never mailed from here: 2.x owns
     the mail for its own notifications, whether or not it sent it, and a copy kept in step with it
-    must not mail people a second time, or at all. The carried row stays exactly as eLabFTW holds it."""
+    must not mail people a second time, or at all. The carried row stays exactly as 2.x holds it."""
     with ctx.pool.tx() as tx:
         rows = tx.all("SELECT n.id, n.user_id, n.category, n.body, n.created_at, u.email, "
                       "(u.archived_at IS NULL AND u.deleted_at IS NULL) AS active FROM oap.notifications n "
                       "JOIN oap.users u ON u.id = n.user_id WHERE n.send_email AND n.email_sent_at IS NULL "
-                      "AND NOT EXISTS (SELECT 1 FROM oap.id_map m WHERE m.system = 'elabftw' "
+                      "AND NOT EXISTS (SELECT 1 FROM oap.id_map m WHERE m.system = '2x' "
                       "AND m.oap_table = 'notifications' AND m.oap_id = CAST(n.id AS text)) "
                       "ORDER BY n.user_id, n.id LIMIT :n FOR UPDATE OF n SKIP LOCKED", n=NOTIFY_BATCH)
         if not rows:

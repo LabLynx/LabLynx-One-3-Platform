@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives lists, compounds, people, settings and single sign-on through the Compatibility API (Charter Article 8), whose paths, bodies and fields are eLabFTW's names
+# oap-vocabulary: compatibility-api - drives lists, compounds, people, settings and single sign-on through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the 2.x notebook's names
 """Small faults that need no decision, written before the code (Charter 17.5). Whoever builds them builds these, or
 changes this file and says why. Scratch databases only: one for this file from conftest, dropped when it finishes.
 
-What was read on eLabFTW 5.6.12, the Compatibility API's reference, with GET and SELECT only, on 2026-11-02:
+What was read on 2.x, the Compatibility API's reference, with GET and SELECT only, on 2026-11-02:
   * a list: limit=0 answers what no limit answers (20 of 20 experiments, 49 of 49 items), and so does limit=999999;
   * a list: offset=3 with no limit, and with limit=0, is ignored; offset=3 with limit=5 is honored;
   * a compound: molecular_weight is text, '58.08'. Its column is decimal(10,2), so an unset one is '0.00';
@@ -133,7 +133,7 @@ def test_a_read_that_fails_midway_leaves_its_connection_in_step(cfg):
 
     one = db.Pool(cfg.db_params(), size=1)
     try:
-        con = one._get()
+        con, _ = one._get()
         reads_an_int = con.pg_types[INT4]
         con.pg_types[INT4] = fails
         one._put(con)
@@ -287,14 +287,14 @@ def test_history_copied_from_2x_keeps_its_own_date(client, world, pool):
         rid = tx.val("SELECT rid FROM oap.records WHERE kind_id = 1 AND id = :i", i=eid)
         tx.val("SELECT oap.audit_append(CAST(:p AS jsonb))",
                p=json.dumps({"actor_kind": "system", "category": "record.update", "kind_id": 1, "record_id": eid, "rid": rid,
-                             "target": "status", "new_value": "5", "origin": "elabftw-import",
+                             "target": "status", "new_value": "5", "origin": "2x-import",
                              "orig_at": "2024-03-05T15:00:00+00:00"}))
     paged = client.get("/api/v2/oap/entries/%d/changelog" % eid, headers=h).json()["entries"]
     whole = client.get("/api/v2/experiments/%d" % eid, headers=h).json()["changelog"]
     for entries in (paged, whole):
-        copied = next(e for e in entries if e["origin"] == "elabftw-import")
+        copied = next(e for e in entries if e["origin"] == "2x-import")
         assert copied["created_at"].startswith("2024-03-05"), copied
-        assert next(e for e in entries if e["origin"] != "elabftw-import")["created_at"][:4] != "2024"
+        assert next(e for e in entries if e["origin"] != "2x-import")["created_at"][:4] != "2024"
 
 
 @pytest.mark.parametrize("limit", (-2, -5, -1000))
@@ -328,8 +328,9 @@ def test_a_history_page_with_limit_zero_answers_what_no_limit_answers(client, wo
 
 @pytest.mark.parametrize("changes", (0, 3), ids=("one entry", "four entries"))
 def test_a_history_page_with_limit_minus_one_answers_400_not_500(client, world, changes):
-    """-1 used to answer 500 on a record with one entry, and to drop the newest-but-last entry on any other. Its range
-    starts at 0, as a list's does until what -1 asks for is decided."""
+    """-1 used to answer 500 on a record with one entry, and to drop the newest-but-last entry on any other. A history
+    page is the platform's own read, not a Compatibility API list, so a list's limit=-1 (everything up to 10,000) is not
+    its: its range starts at 0, and -1 is refused."""
     h = world.h("alice")
     eid = _record(client, h, "history minus one %d" % changes)
     for n in range(changes):

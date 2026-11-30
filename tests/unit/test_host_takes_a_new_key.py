@@ -10,6 +10,7 @@ import json
 import os
 import stat
 import subprocess
+import time
 import sys
 
 import pytest
@@ -40,6 +41,9 @@ def host(tmp_path):
     h.write_secret(h.path("etc/oap-apps/%s/app.env" % APP), OLD)
     h.state["apps"][APP] = {"version": VERSION, "sha256": SHA, "requires": {}}
     h.state["settled"][APP] = h.fingerprint(_row())
+    # The application here is a state alone, with no sealed package or folder, so the hourly files check would
+    # stop it. These tests are about its key: the check is marked just done, and test_installed_files_check.py proves it.
+    h.state["files"] = {"_last": time.time()}
     h.save()
     return h
 

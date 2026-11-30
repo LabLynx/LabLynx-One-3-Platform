@@ -96,6 +96,7 @@ export async function teams(el) {
 
   await load();
   el.append(h('h1', { tabindex: '-1' }, 'Teams'),
+    h('p', { class: 'lead' }, 'Purging a team for good, with everything in it, is left out, because it cannot be undone and is not an everyday task; it stays reachable through the API.'),
     h('form', { role: 'search', class: 'bar', onsubmit: (e) => { e.preventDefault(); draw(); } },
       h('div', { class: 'grow' }, field('Find a team', box)), button('Find', draw)),
     h('div', { class: 'bar' }, add), area.host, list);

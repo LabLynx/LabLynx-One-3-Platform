@@ -10,6 +10,7 @@ a rollback: going back is a command on the server, so a stolen administrator key
 An application learns who is signed in from a one-use ticket (packages/tickets.py). Its address comes from the
 server's web settings alone, so no request and no route here can send a ticket anywhere else, or change an address.
 """
+import time
 from typing import Any
 from urllib.parse import quote, urlencode
 
@@ -19,11 +20,14 @@ from starlette.concurrency import run_in_threadpool
 
 from ... import errors
 from ...audit import writer as audit
-from ...auth import sessions
+from ... import settings as settings_mod
+from ...auth import handoff, sessions
 from ...files import store as store_mod
 from ...packages import manifest as M
+from ...packages import outside as O
 from ...packages import record as R
 from ...packages import tickets as T
+from ...packages import units as U
 from ..deps import Ctx, ctx, top_level
 
 router = APIRouter(prefix="/api/v2/oap", tags=["applications"])
@@ -94,15 +98,27 @@ def read_archive(package_id: int, c: Ctx = Depends(ctx)):
 def approve(package_id: int, c: Ctx = Depends(ctx), body: Any = Body(None)):
     _administrator(c)
     with c.pool.tx() as tx:
-        return R.approve(tx, c.actor, c.principal, package_id, body)
+        return R.approve(tx, c.actor, c.principal, package_id, body, c.settings.units_memory_mb, c.settings.base_url)
 
 
-@router.get("/wanted", summary="What should be running (site administrator or the Host's key)")
-def wanted(request: Request, c: Ctx = Depends(ctx)):
+WAIT_MOST = 25
+WAIT_STEP = 0.5
+STAMP = "X-OAP-Wanted-Stamp"
+
+
+@router.get("/wanted", summary="What should be running (site administrator or the Host's key). With wait and since, held open until it changes")
+def wanted(request: Request, c: Ctx = Depends(ctx), wait: int = Query(0, ge=0, le=WAIT_MOST), since: str = Query("", max_length=64)):
+    """With wait (seconds, at most 25) and since (the stamp of the last answer), the answer comes as soon as anything the Host
+    reads here changes, and otherwise when the wait is over. The Host still opens every connection."""
     _reader(c)
     pepper = request.app.state.pepper() if _is_host(c.principal) else None
-    with c.pool.tx(readonly=True) as tx:
-        return R.wanted_all(tx, pepper)
+    until = time.monotonic() + wait
+    while True:
+        with c.pool.tx(readonly=True) as tx:
+            now = U.stamp(tx)
+            if not since or now != since or time.monotonic() >= until:
+                return JSONResponse(R.wanted_all(tx, pepper), headers={STAMP: now, "Cache-Control": "no-store"})
+        time.sleep(WAIT_STEP)
 
 
 @router.put("/wanted/{app}", summary="Say which package should be running for an application (site administrator)")
@@ -117,6 +133,89 @@ def unwant(app: str, c: Ctx = Depends(ctx), body: Any = Body(None)):
     _administrator(c)
     with c.pool.tx() as tx:
         return R.unwant(tx, c.actor, c.principal, app, body)
+
+
+@router.get("/outside-addresses", summary="The outside addresses approved for each application (site administrator)")
+def outside_addresses(c: Ctx = Depends(ctx)):
+    if not c.principal.is_sysadmin:
+        raise errors.forbidden("Only a site administrator can read that.")
+    with c.pool.tx(readonly=True) as tx:
+        return O.list_all(tx)
+
+
+@router.put("/outside-addresses/{app}", summary="Approve an outside address for an application, named by its package or under a purpose it declares (site administrator)")
+def approve_outside_address(app: str, c: Ctx = Depends(ctx), body: Any = Body(None)):
+    _administrator(c)
+    with c.pool.tx() as tx:
+        return O.approve(tx, c.actor, c.principal, app, body, c.settings.base_url)
+
+
+@router.delete("/outside-addresses/{app}", summary="Withdraw an outside address from an application (site administrator)")
+def withdraw_outside_address(app: str, c: Ctx = Depends(ctx), body: Any = Body(None)):
+    _administrator(c)
+    with c.pool.tx() as tx:
+        return O.withdraw(tx, c.actor, c.principal, app, body)
+
+
+def _own_app(c: Ctx):
+    """The application whose own key this is, or a refusal: the units routes are its own and no one else's."""
+    limit = c.principal.limit
+    if not limit or limit["role"] != "application" or c.principal.acting:
+        raise errors.forbidden("Only an application's own key asks for its units.")
+    return limit["app"]
+
+
+@router.get("/units", summary="An application's own units, with what the Host last reported of each (its own key); every unit (site administrator)")
+def list_units(c: Ctx = Depends(ctx)):
+    if c.principal.is_sysadmin:
+        with c.pool.tx(readonly=True) as tx:
+            return U.list_all(tx)
+    app = _own_app(c)
+    with c.pool.tx(readonly=True) as tx:
+        return U.list_for_app(tx, app)
+
+
+@router.put("/units/{unit_kind}/{name}", summary="Ask for one of the application's own units: its teams, running or stopped (its own key)")
+def put_unit(unit_kind: str, name: str, request: Request, c: Ctx = Depends(ctx), body: Any = Body(None)):
+    app = _own_app(c)
+    with c.pool.tx() as tx:
+        return U.put(tx, c.actor, c.principal, request.app.state.pepper(), app, unit_kind, name, body)
+
+
+@router.delete("/units/{unit_kind}/{name}", summary="Remove one of the application's own units; its folder is kept and listed as left behind (its own key)")
+def delete_unit(unit_kind: str, name: str, c: Ctx = Depends(ctx)):
+    app = _own_app(c)
+    with c.pool.tx() as tx:
+        return U.remove(tx, c.actor, c.principal, app, unit_kind, name)
+
+
+@router.get("/unit-ceilings", summary="Every application's unit kinds, ceilings and the memory they take at most (site administrator)")
+def unit_ceilings(c: Ctx = Depends(ctx)):
+    if not c.principal.is_sysadmin:
+        raise errors.forbidden("Only a site administrator can read that.")
+    with c.pool.tx(readonly=True) as tx:
+        return U.ceilings_all(tx, c.settings.units_memory_mb)
+
+
+@router.put("/unit-ceilings/{app}", summary="Change the ceiling of one of an application's unit kinds (site administrator)")
+def set_unit_ceiling(app: str, c: Ctx = Depends(ctx), body: Any = Body(None)):
+    _administrator(c)
+    with c.pool.tx() as tx:
+        return U.set_ceiling(tx, c.actor, c.principal, app, body, c.settings.units_memory_mb)
+
+
+@router.put("/unit-sharing/{app}", summary="Approve one unit serving exactly these teams (site administrator)")
+def approve_unit_sharing(app: str, c: Ctx = Depends(ctx), body: Any = Body(None)):
+    _administrator(c)
+    with c.pool.tx() as tx:
+        return U.approve_sharing(tx, c.actor, c.principal, app, body)
+
+
+@router.delete("/unit-sharing/{app}", summary="Withdraw a unit's sharing approval (site administrator)")
+def withdraw_unit_sharing(app: str, c: Ctx = Depends(ctx), body: Any = Body(None)):
+    _administrator(c)
+    with c.pool.tx() as tx:
+        return U.withdraw_sharing(tx, c.actor, c.principal, app, body)
 
 
 @router.post("/host/keys", status_code=201, summary="Make a key for LabLynx OAP Host; its text is answered once (site administrator)")
@@ -154,6 +253,29 @@ def reported(c: Ctx = Depends(ctx)):
         return R.reported(tx)
 
 
+FILES_ASKED = "package.files_check_asked"
+
+
+@router.post("/files-check", status_code=201,
+             summary="Ask the Host to check every installed version's files against its sealed package now (site administrator)")
+def files_check_ask(c: Ctx = Depends(ctx)):
+    """The request is an audit entry of its own, so who asked and when is in the audit log; the Host reads the latest one on
+    its next pass, and each result comes back as its report."""
+    _administrator(c)
+    with c.pool.tx() as tx:
+        asked = audit.write(tx, c.actor, FILES_ASKED, target="package", new="every installed application",
+                            detail={"asked": "check the installed files of every installed version"}, at_once=True)
+    return JSONResponse({"asked": asked}, status_code=201)
+
+
+@router.get("/files-check", summary="The latest request to check the installed files (site administrator or the Host's key)")
+def files_check_asked(c: Ctx = Depends(ctx)):
+    _reader(c)
+    with c.pool.tx(readonly=True) as tx:
+        r = tx.one("SELECT id FROM oap.audit_events WHERE category = :c ORDER BY id DESC LIMIT 1", c=FILES_ASKED)
+    return JSONResponse({"asked": r["id"] if r else 0}, headers={"Cache-Control": "no-store"})
+
+
 def _bare_redirect(url):
     return RedirectResponse(url, status_code=302, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
 
@@ -173,9 +295,11 @@ def ticket_start(request: Request, app: str = Query(..., max_length=64), state: 
         if e.status != 401:
             raise
         root = request.app.state.settings.root_path or ""
+        if handoff.on_site(request.app.state.settings, request):
+            root = handoff.SITE_PREFIX      # on a stack's site the Platform is published at /oap (the front's /oap/ location)
         back = "%s%s/application-tickets/start?%s" % (root, router.prefix, urlencode({"app": app, "state": state}))
         return _bare_redirect("%s/auth/saml/login?next=%s" % (root, quote(back, safe="")))
-    host = T.address(T.web_settings(c.settings), app)
+    host = T.app_address(c.settings, app)
     with c.pool.tx(readonly=True) as tx:
         allowed = host is not None and T.may_ask(tx, app)
     if not allowed:
@@ -184,7 +308,7 @@ def ticket_start(request: Request, app: str = Query(..., max_length=64), state: 
     return _bare_redirect("https://%s/#%s" % (host, urlencode({"ticket": ticket, "state": state})))
 
 
-@router.post("/application-tickets/redeem", summary="An application's own key presents a ticket and learns who is signed in")
+@router.post("/application-tickets/redeem", summary="An application's own key, or its act-for unit's, presents a ticket and learns who is signed in")
 def ticket_redeem(request: Request, c: Ctx = Depends(ctx), body: Any = Body(None)):
     """Any try at a real ticket uses it up, so the spending commits before the refusal is raised: a refusal raised
     inside the transaction would undo it and leave the ticket good."""
@@ -193,13 +317,17 @@ def ticket_redeem(request: Request, c: Ctx = Depends(ctx), body: Any = Body(None
     who = None
     if claims is not None:
         with c.pool.tx() as tx:
-            if T.spend(tx, claims) and T.fits(claims, c.principal.limit, body.get("state")):
+            if T.spend(tx, claims) and T.fits(claims, c.principal.limit, body.get("state")) and T.in_units_team(tx, c.principal, claims):
                 who = T.person(tx, claims)
                 if who is not None:
                     opened = T.open_session(tx, c.principal, claims)
                     detail = {"app": claims["app"]}
+                    if c.principal.limit["role"] == "unit":
+                        detail.update(unit=c.principal.limit["unit"], team=c.principal.team_id)
                     if opened:
-                        detail["app_session"], who["app_session"] = opened
+                        # The session's team reach, so the application starts in one of them with one
+                        # check; never the token in the audit row
+                        detail["app_session"], who["app_session"], who["teams"] = opened
                     audit.write(tx, c.actor, "application.identity", target="user", new=str(who["userid"]), detail=detail)
     if who is None:
         raise errors.forbidden("That ticket is not good for this application.")
@@ -214,5 +342,6 @@ def addresses(c: Ctx = Depends(ctx)):
     with c.pool.tx(readonly=True) as tx:
         apps = [r["app"] for r in tx.all("SELECT app FROM oap.wanted WHERE app <> :p ORDER BY app", p=M.PLATFORM)]
     own = T.own_host_app(web)
-    named = sorted(set(apps) | set(web.get("sites") or {}) | ({own} if own else set()))
-    return [{"app": app, "host": T.address(web, app), "own_host": app == own} for app in named]
+    site = settings_mod.stack_site(c.settings)
+    named = sorted(set(apps) | set(web.get("sites") or {}) | ({own} if own else set()) | ({site[0]} if site else set()))
+    return [{"app": app, "host": T.app_address(c.settings, app), "own_host": app == own} for app in named]

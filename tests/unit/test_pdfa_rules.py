@@ -12,7 +12,8 @@ import sys
 
 import pytest
 
-from oap.exports import pdf, render
+from oap.exports import render
+from oap.pdf import archival as pdf
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 pikepdf = pytest.importorskip("pikepdf")
@@ -168,7 +169,7 @@ BROKEN = {
     "6.1.2-1": _bytes(lambda d: b"x" + d),
     "6.1.2-2": _bytes(lambda d: d.replace(b"%\xe2\xe3\xcf\xd3", b"%abcd", 1)),
     "14.4-1": _bytes(lambda d: d.replace(b"/ID [<", b"/XD [<")),
-    "6.1.3-2": _bytes(lambda d: d.replace(b"trailer\n<< ", b"trailer\n<< /Encrypt 1 0 R ")),
+    "6.1.3-2": _bytes(lambda d: re.sub(rb"trailer\n<<", b"trailer\n<< /Encrypt 1 0 R ", d, count=1)),
     "7.5.5-3": _bytes(lambda d: d + b"junk\n"),
     "6.1.4-2": _bytes(lambda d: d.replace(b"\nxref\n0 ", b"\nxref \n0 ")),
     "6.1.7.1-1": _bytes(_length_plus_one),

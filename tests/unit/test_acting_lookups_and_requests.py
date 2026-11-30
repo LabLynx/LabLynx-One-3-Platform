@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields are eLabFTW's names; a line naming one of the platform's own routes is not covered
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the 2.x notebook's names; a line naming one of the platform's own routes is not covered
 """The last two routes open to an application acting for a person: changing a status or category and asking
 someone to act on a record. A request asks and signs nothing, so the tests about it are as much about what
 stays shut as what opens. Written before the routes were marked. Scratch databases only."""
@@ -101,7 +101,9 @@ def test_the_two_routes_are_open_and_their_neighbors_are_not():
     assert {CHANGE_A_LIST, ASK_SOMEONE} <= marked
     assert not marked & {("GET", "/api/v2/{kind}/{}/request_actions"), ("PATCH", "/api/v2/{kind}/{}/request_actions/{}"),
                          ("DELETE", "/api/v2/{kind}/{}/request_actions/{}"), ("DELETE", "/api/v2/teams/{}/{lookup}/{}"),
-                         ("GET", "/api/v2/teams/{}/{lookup}/{}"), ("GET", "/api/v2/oap/request_actions")}
+                         ("GET", "/api/v2/teams/{}/{lookup}/{}")}
+    # GET /api/v2/oap/request_actions left this list: open for the person's own requests
+    # only, proved in test_request_actions_acting.py
 
 
 def test_routes_beside_them_still_refuse_and_change_nothing(client, pool, world, cast):

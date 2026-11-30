@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import APIRouter, Body, Depends, Request, Response
 from fastapi.responses import JSONResponse
 
+from ... import errors
 from ...people import admin as A
 from ...people import me as M
 from ...people import site as S
@@ -76,6 +77,20 @@ def procurement(team: str, c: Ctx = Depends(ctx)):
         return S.list_procurement(tx, c.principal, team)
 
 
+@router.patch("/teams/{team}/procurement_requests/{req_id}", summary="Change a procurement request's state (team admin)")
+def patch_procurement(team: str, req_id: str, c: Ctx = Depends(ctx), body: Any = Body(None)):
+    with c.pool.tx() as tx:
+        return S.patch_procurement(tx, c.principal, c.actor, team, req_id, body if isinstance(body, dict) else {})
+
+
+@router.delete("/teams/{team}/procurement_requests/{req_id}", status_code=204,
+               summary="Cancel a procurement request (team admin)")
+def cancel_procurement(team: str, req_id: str, c: Ctx = Depends(ctx)):
+    with c.pool.tx() as tx:
+        S.cancel_procurement(tx, c.principal, c.actor, team, req_id)
+    return Response(status_code=204)
+
+
 # ----------------------------------------------------------------------------------- users
 @router.get("/users/me/notifications", summary="My notifications")
 def notifications(c: Ctx = Depends(ctx)):
@@ -110,8 +125,12 @@ def create_sig_key(c: Ctx = Depends(ctx), body: Any = Body(None)):
 
 
 @router.patch("/users/{user}", summary="Change a user, or a membership action")
-def patch_user(user: str, c: Ctx = Depends(ctx), body: Any = Body(None)):
+def patch_user(user: str, request: Request, c: Ctx = Depends(ctx), body: Any = Body(None)):
     with c.pool.tx() as tx:
+        if isinstance(body, dict) and "email" in body:
+            # The email address is what selects an account at sign-in when binding is off, so changing it from a
+            # browser needs a recent sign-in, as making an API key does.
+            _recent_sign_in(tx, request, c.principal, "change an email address")
         return A.patch_user(tx, c.principal, c.actor, user, body or {})
 
 
@@ -129,9 +148,33 @@ def list_keys(c: Ctx = Depends(ctx)):
         return M.list_keys(tx, c.principal)
 
 
+RECENT_SIGN_IN_MINUTES = 15
+
+
+def _recent_sign_in(tx, request, p, what="make an API key"):
+    """A key made from a browser needs a sign-in in the last RECENT_SIGN_IN_MINUTES. A key keeps
+    working after the session that made it ends, so a session somebody else got hold of (through a script on a page,
+    say) could otherwise be turned into a credential that outlives every sign-out. A key presenting a key is not
+    asked: it is already a key."""
+    if getattr(p, "via", None) != "session":
+        return
+    from ...auth import sessions
+    cookie = request.cookies.get(sessions.cookie_name(request.app.state.settings))
+    row = sessions.row(tx, cookie) if cookie else None
+    fresh = row is not None and tx.val("SELECT CAST(:c AS timestamptz) > now() - make_interval(mins => :m)",
+                                       c=row["created_at"], m=RECENT_SIGN_IN_MINUTES)
+    if not fresh:
+        if what == "make an API key":
+            raise errors.forbidden("Sign in again to make an API key: a key needs a sign-in in the last %d minutes."
+                                   % RECENT_SIGN_IN_MINUTES, "Sign out, sign in, and make the key straight away.")
+        raise errors.forbidden("Sign in again to %s: it needs a sign-in in the last %d minutes."
+                               % (what, RECENT_SIGN_IN_MINUTES), "Sign out, sign in, and make the change straight away.")
+
+
 @router.post("/apikeys", status_code=201, summary="Make an API key; its text is answered once")
 def create_key(request: Request, c: Ctx = Depends(ctx), body: Any = Body(None)):
     with c.pool.tx() as tx:
+        _recent_sign_in(tx, request, c.principal)
         kid, key = M.create_key(tx, c.principal, c.actor, request.app.state.pepper(), body or {})
     return JSONResponse({"id": kid, "key": key}, status_code=201,
                         headers={"Location": c.location("apikeys/%d" % kid), "Cache-Control": "no-store"})
@@ -219,6 +262,12 @@ def list_exports(c: Ctx = Depends(ctx)):
 def storage_units(request: Request, c: Ctx = Depends(ctx)):
     with c.pool.tx(readonly=True) as tx:
         return S.list_storage_units(tx, c.principal, request.query_params.get("hierarchy"))
+
+
+@router.get("/storage_units/{unit_id}", summary="One storage unit, with its full path")
+def storage_unit(unit_id: int, c: Ctx = Depends(ctx)):
+    with c.pool.tx(readonly=True) as tx:
+        return S.get_storage_unit(tx, c.principal, unit_id)
 
 
 @router.get("/compounds", summary="Compounds of my teams")

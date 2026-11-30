@@ -182,8 +182,8 @@ def test_health_answers_an_administrator(client, world):
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["ok"] is True
-    assert set(body["checks"]) == CHECKS
-    assert all(str(v).startswith("ok") for v in body["checks"].values()), body
+    assert set(body["checks"]) == CHECKS | {"secret_sealing_key"}        # named, not counted in ok
+    assert all(str(body["checks"][k]).startswith("ok") for k in CHECKS), body
 
 
 def test_health_is_answered_away_from_the_server_itself(client, world):

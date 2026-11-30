@@ -5,6 +5,7 @@
 Run under uvicorn bound to 127.0.0.1 only (a web server in front handles the outside):
     OAP_ENV_FILE=/etc/oap/oap.env uvicorn oap.main:app --host 127.0.0.1 --port 8710 --workers 2
 """
+import contextlib
 import os
 import time
 import uuid
@@ -14,14 +15,14 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import __version__, db, errors, logs, ratelimit, settings as settings_mod, timefmt
+from . import __version__, bodycap, db, errors, logs, outbound, ratelimit, settings as settings_mod, timefmt
 from .api import old_names
 from .audit import reads as audited_reads
 from .auth import apikeys, sessions
 from .db import migrate
 from .records import extra_fields
 
-# oap-vocabulary: begin compatibility-api - eLabFTW's endpoint list, answered by the Compatibility API's /info (Charter Article 8)
+# oap-vocabulary: begin compatibility-api - the Compatibility API's endpoint list, answered by the Compatibility API's /info (Charter Article 8)
 API_ENDPOINTS = ("apikeys, batch, compounds, config, event, events, experiments, experiments_templates, exports, "
                  "extra_fields_keys, favtags, idps, idps_sources, import, info, instance, items, items_types, oap, "
                  "reports, storage_units, team_tags, teams, todolist, unfinished_steps, users")
@@ -32,11 +33,19 @@ LOCAL = {"127.0.0.1", "::1", "localhost", "testclient"}
 def create_app(cfg=None):
     cfg = cfg or settings_mod.load()
     timefmt.set_zone(cfg.timezone)
+    outbound.configure(cfg.outbound_allow)
     log = logs.setup(cfg.log_level)
-    app = FastAPI(title="LabLynx OAP", version=__version__, root_path=cfg.root_path or "",
+    @contextlib.asynccontextmanager
+    async def lifespan(started):
+        hook = getattr(started.state, "at_start", None)
+        if hook is not None:
+            hook()
+        yield
+
+    app = FastAPI(lifespan=lifespan, title="LabLynx OAP", version=__version__, root_path=cfg.root_path or "",
                   openapi_url="/api/v2/openapi.json", docs_url=None, redoc_url=None,
-                  description="LabLynx Open Application Platform, LabLynx OAP (AGPL-3.0-only). Mirrors eLabFTW API v2 and adds to it "
-                              "under /api/v2/oap/.")
+                  description="LabLynx Open Application Platform, LabLynx OAP (AGPL-3.0-only). Serves the Compatibility API, LabLynx's own, "
+                              "and adds to it under /api/v2/oap/.")
     app.state.settings = cfg
     app.state.pool = db.Pool(cfg.db_params(), size=cfg.pool_size)
     _pepper_cache = {}
@@ -47,7 +56,8 @@ def create_app(cfg=None):
         return _pepper_cache["v"]
     app.state.pepper = pepper
     app.state.metrics = {"requests": 0, "errors_5xx": 0}
-    app.state.limiter = ratelimit.Limiter(cfg.rate_burst, cfg.rate_sustained, cfg.rate_downloads)
+    app.state.limiter = ratelimit.Limiter(cfg.rate_burst, cfg.rate_sustained, cfg.rate_downloads,
+                                          site_burst=cfg.rate_site_burst, site_sustained=cfg.rate_site_sustained)
     app.state.extra_fields = extra_fields.Answers()
     app.state.today = old_names.today_utc        # the clock old_names reads; a test replaces it
 
@@ -76,7 +86,11 @@ def create_app(cfg=None):
             try:
                 limited = not request.url.path.endswith(ratelimit.EXEMPT_PATHS)
                 names_someone = ratelimit.names_someone(request)
-                wait = counted(request, spend=not names_someone) if limited else None
+                who = ratelimit.caller_id(request, sessions.cookie_name(cfg)) if limited else None
+                credential = bool(who) and who[:2] in ("k:", "s:")
+                wait = app.state.limiter.failing(who, ratelimit.client_host(request)) if credential else None
+                if wait is None:
+                    wait = counted(request, spend=not names_someone) if limited else None
                 if wait is not None:
                     response = too_many(wait)
                 elif old_names.is_old_route(request.scope):
@@ -87,6 +101,11 @@ def create_app(cfg=None):
                         response = await audited_reads.recorded(request, response)
                 if limited and names_someone and wait is None and not request.state.rate_counted:
                     counted(request)                         # refused or not a route's: the credential's own allowance
+                if credential and wait is None:              # a refused credential counts against the address (F-004)
+                    if response.status_code == 401:
+                        app.state.limiter.failed(ratelimit.client_host(request), who)
+                    elif response.status_code < 400:
+                        app.state.limiter.worked(who)
             except Exception as exc:  # noqa: BLE001 - answered here, so the connection stays usable
                 log.error("unhandled", exc_info=exc, extra={"oap": {"request_id": rid, "event": "unhandled error"}})
                 response = JSONResponse({"code": 500, "message": "Something went wrong on the server.",
@@ -103,6 +122,9 @@ def create_app(cfg=None):
                               user_id=request.state.user_id, team=request.state.team)
         response.headers["X-Request-Id"] = rid
         response.headers["Cross-Origin-Resource-Policy"] = "same-origin"      # a page elsewhere cannot load any answer
+        if "cache-control" not in response.headers and "/api/" in request.url.path:
+            # laboratory data is not kept by a shared workstation's browser or a proxy after sign-out
+            response.headers["Cache-Control"] = "no-store"
         return response
 
     @app.exception_handler(errors.OAPError)
@@ -123,7 +145,7 @@ def create_app(cfg=None):
     @app.exception_handler(StarletteHTTPException)
     async def http_error(request: Request, exc: StarletteHTTPException):
         if exc.status_code == 404 and "/api/v2" in request.url.path:
-            # As eLabFTW does: an unknown endpoint answers 400 listing the endpoints.
+            # As the Compatibility API does on 2.x: an unknown endpoint answers 400 listing the endpoints.
             return JSONResponse({"code": 400, "message": "Invalid endpoint: available endpoints: " + API_ENDPOINTS,
                                  "description": ""}, status_code=400)
         return JSONResponse({"code": exc.status_code, "message": str(exc.detail), "description": ""},
@@ -149,7 +171,8 @@ def create_app(cfg=None):
         return {"ok": True}
 
     def readiness():
-        """The four checks and whether all pass: /readyz and an administrator's GET /api/v2/oap/health
+        """The four checks and whether all pass, with the secret-sealing key named beside them (not counted):
+        /readyz and an administrator's GET /api/v2/oap/health
         answer from this one place. The reasons name a state or an error's type, never a path."""
         checks = {}
         try:
@@ -175,13 +198,44 @@ def create_app(cfg=None):
         except OSError as e:
             checks["file_store"] = "not writable (%s)" % type(e).__name__
         try:
-            pepper()
-            checks["api_key_pepper"] = "ok"
+            p = pepper()
         except apikeys.PepperMissing:
             checks["api_key_pepper"] = "missing"
-        return all(str(v).startswith("ok") for v in checks.values()), checks
+        else:
+            try:
+                checks["api_key_pepper"] = apikeys.pepper_state(app.state.pool, p)
+            except Exception as e:  # noqa: BLE001 - the database line already says why
+                checks["api_key_pepper"] = "cannot compare (%s)" % type(e).__name__
+        ready = all(str(v).startswith("ok") for v in checks.values())
+        # The secret-sealing key is named, but does not count against readiness. Only mail and
+        # timestamps need it; sign-in, records and API keys do not, so an update is not rolled back over it.
+        try:
+            from .people import config as config_mod
+            with app.state.pool.tx(readonly=True) as tx:
+                checks["secret_sealing_key"] = config_mod.sealing_check(tx, cfg)
+        except Exception as e:  # noqa: BLE001 - reported, not raised
+            checks["secret_sealing_key"] = "cannot read (%s)" % type(e).__name__
+        return ready, checks
 
     app.state.readiness = readiness
+
+    def set_up_at_start():
+        """A new client server sets up its first administrator, the Host's key and its sign-in provider (oap/start.py).
+        Each step does nothing once it is done, and one that fails waits for the next start. Every start also records
+        the pepper's check value if none is kept yet, and compares it (apikeys.pepper_state): a replaced pepper is
+        logged here and named on every health answer."""
+        try:
+            state = apikeys.pepper_state(app.state.pool, pepper())
+            if state != "ok":
+                log.warning("api key pepper %s", state)
+        except Exception:  # noqa: BLE001 - a missing pepper or an unready database is the health answer's to name
+            pass
+        if cfg.first_admin_email or cfg.host_key or cfg.idp_metadata_url:
+            from . import start
+            from .db import wait
+            wait.wait_for_db(cfg.db_params(), timeout=cfg.db_wait_seconds)
+            start.run(cfg, app.state.pool, pepper)
+    app.state.at_start = set_up_at_start
 
     @app.get("/readyz", include_in_schema=False)
     def readyz(request: Request):
@@ -197,6 +251,10 @@ def create_app(cfg=None):
                 "# TYPE oap_errors_5xx_total counter\noap_errors_5xx_total %d\n"
                 "# TYPE oap_rate_limited_total counter\noap_rate_limited_total %d\n"
                 % (m["requests"], m["errors_5xx"], app.state.limiter.refused))
+        by = app.state.limiter.refusals()           # refusals per caller, by a short hash, never the key
+        if by:
+            text += "# TYPE oap_rate_limited_by_caller_total counter\n" + "".join(
+                'oap_rate_limited_by_caller_total{caller="%s"} %d\n' % (c, n) for c, n in by)
         try:
             # The worker: jobs by state (a dead job is one that failed five times), the last blob check's
             # mismatches and whether the last audit checkpoint verified.
@@ -212,26 +270,32 @@ def create_app(cfg=None):
             text += "# TYPE oap_blob_mismatches gauge\noap_blob_mismatches %d\n" % int(bad_blobs or 0)
             if chain_ok is not None:
                 text += "# TYPE oap_audit_chain_ok gauge\noap_audit_chain_ok %d\n" % (1 if chain_ok else 0)
-            from .sync import status as sync_status          # how far the sync lags behind 2.x
-            with app.state.pool.tx(readonly=True) as tx:
-                text += sync_status.metrics_text(tx)
         except Exception as e:  # noqa: BLE001 - the counters above still answer
             text += "# oap_jobs unavailable: %s\n" % type(e).__name__
         return PlainTextResponse(text)
 
     from .api import sso
-    from .api.platform import additions, applications, ops
+    from .api.platform import additions, applications, ops, store
+    from .api.platform import identifiers   # lxnum-123: Entry Numbering's record identifiers (held from a Platform release)
     from .api.v2 import events, files, people, records, site_admin, teams
     app.include_router(sso.router)
     app.include_router(additions.router)
+    app.include_router(identifiers.router)   # lxnum-123
     app.include_router(ops.router)
     app.include_router(applications.router)
+    app.include_router(store.router)
     app.include_router(teams.router)
     app.include_router(people.router)
     app.include_router(events.router)
     app.include_router(site_admin.router)
     app.include_router(files.router)
     app.include_router(records.router)
+
+    def upload_limit():
+        from .files import uploads as U
+        with app.state.pool.tx(readonly=True) as tx:
+            return U.max_bytes(tx)
+    app.add_middleware(bodycap.BodyCap, limit=upload_limit)      # a form body capped before it is spooled
 
     return app
 

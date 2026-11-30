@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
+# STAGED FOR DEV/OPS. Install as /etc/systemd/system/oap-unit@.service, root:root, 0644, beside oap-app@.service.
+# The template a unit runs under: a service an application asked the platform for, which LabLynx OAP Host starts,
+# such as one runtime per team. The instance is <app>--<version>--<unit>. It is oap-app@.service with four differences and
+# no others, so nothing opens by accident: the description names a unit; the Host's links for the instance name the unit's
+# own folder, so the same bind lines bind it; ExecStart runs the kind's start file, which the Host names in the env file
+# from the sealed manifest; and LoadCredential hands the unit its secret as a file, whose path OAP_UNIT_SECRET_FILE names,
+# so the secret is in no environment and no child process inherits it. A test holds the two templates to that.
+# The unit's account is its own (oap-unit-<app>--<unit>, made by the root step's unit-account), and so is its folder.
+[Unit]
+Description=LabLynx OAP unit %i
+Requires=oap-apps-firewall.service
+After=network.target oap-apps-firewall.service
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Type=exec
+Slice=oapapps.slice
+# One account for every version of an application, so what one version writes the next can read: oap-app-<name>,
+# made by the application's root step (oap-app-step.py, account), which names it for each instance in a drop-in. This
+# account never exists, so an instance the step has not prepared does not start.
+User=oap-app-no-account
+Group=oap-app-no-account
+RemoveIPC=yes
+EnvironmentFile=/etc/oap-apps/%i.env
+Environment=PYTHONPATH=/opt/lablynx/app/server/lib PYTHONDONTWRITEBYTECODE=1 OAP_APP_DATA=/opt/lablynx/data
+WorkingDirectory=/opt/lablynx/app/server
+# With no limit loaded the application does not start: oap-apps.nft is what holds it to the API's port.
+ExecStartPre=+/usr/sbin/nft list set inet oap_apps apps
+ExecStart=/usr/bin/python3 ${OAP_UNIT_ENTRY}
+# The unit's secret, which the Host derives from its master key, as a file only this service reads.
+LoadCredential=unit-secret:/etc/oap-apps/%i.secret
+Environment=OAP_UNIT_SECRET_FILE=%d/unit-secret
+Restart=on-failure
+RestartSec=3
+UMask=0000
+
+# Everything of the platform's and of other applications is out of sight. The tmpfs hides all of
+# /opt/lablynx; the two binds put back this application's own code, read-only, and its data.
+TemporaryFileSystem=/opt/lablynx:ro
+BindReadOnlyPaths=/var/lib/oap-host/instances/%i/app:/opt/lablynx/app
+BindPaths=/var/lib/oap-host/instances/%i/data:/opt/lablynx/data
+InaccessiblePaths=-/etc/oap -/etc/oap-demo -/etc/oap-host -/etc/oap-apps -/etc/lablynx -/var/www -/var/log -/var/lib/oap -/var/lib/oap-demo -/var/lib/oap-host -/var/lib/oap-apps -/var/run/postgresql -/run/postgresql -/opt/lablynx/oap -/opt/lablynx/oap-current
+# Other processes are invisible, and /proc shows only process folders: no kernel settings, memory or CPU details.
+ProtectProc=invisible
+ProcSubset=pid
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+CapabilityBoundingSet=
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+# Network sockets only. AF_UNIX is left out on purpose: it is how PostgreSQL is reached on this server.
+RestrictAddressFamilies=AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+NFTSet=cgroup:inet:oap_apps:apps
+MemoryMax=512M
+TasksMax=128

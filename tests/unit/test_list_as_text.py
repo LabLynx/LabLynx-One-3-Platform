@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives record lists through the Compatibility API (Charter Article 8), whose paths and parameters are eLabFTW's names
+# oap-vocabulary: compatibility-api - drives record lists through the Compatibility API (Charter Article 8), whose paths and parameters keep the 2.x notebook's names
 """A list's rows are written by the database as JSON text (records.service._TEXT_RENDER), and shape_row() is still the
 definition of a row. So every row a list answers that way must equal what shape_row() makes of the same record: the same
 fields, the same values, canread and canwrite the same text, in the same order of rows.

@@ -48,7 +48,7 @@ SAMLP = "urn:oasis:names:tc:SAML:2.0:protocol"
 MD = "urn:oasis:names:tc:SAML:2.0:metadata"
 BINDING_REDIRECT = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect"
 BINDING_POST = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST"
-# How an endpoint's binding is stored (oap.idp_endpoints.binding), the same codes eLabFTW stores and its
+# How an endpoint's binding is stored (oap.idp_endpoints.binding), the same codes 2.x stores and its
 # API names: 1 is HTTP-Redirect, 0 is HTTP-POST. Every reader and writer of the column uses these two.
 CODE_REDIRECT = 1
 CODE_POST = 0
@@ -62,6 +62,24 @@ SKEW = 180                    # seconds of clock difference allowed with the ide
 REQUEST_TTL = 600             # a sign-in must finish within ten minutes of starting
 MAX_PENDING = 4               # sign-ins started at once in one browser (several tabs)
 REQ_COOKIE = "oap_saml_req"
+# A browser keeps a cookie only while its name and value together are at most 4096 bytes (RFC 6265 6.1's minimum, and what
+# Chromium and Firefox enforce); over that it drops it silently, and the identity provider's answer then matches no request.
+# Each pending sign-in carries its page (up to 2048 characters, safe_next, more once JSON escapes it), so a long page, or
+# several tabs, could pass that. The cookie also rides in the answer's headers beside the identity
+# provider's signed request address (about 1 KB) or the page itself, and a proxy in front of the Platform reads an answer's
+# headers into one buffer, 4 KB by default in nginx (proxy_buffer_size), refusing more as 502 Bad Gateway: a sign-in walk met
+# exactly that with a 1,900-character page. So fit_pending keeps the cookie within half of it. That also bounds the page
+# an answer later sends the browser to (a page kept whole in the cookie is under about 1,300 characters), so the answer
+# that carries both, the identity provider's at the Platform, fits as well.
+PENDING_COOKIE_LIMIT = 2048
+# A page also travels in addresses: the site's redirect to the Platform's sign-in carries it form-encoded (_to_platform),
+# and the hand-over's 303 and the identity provider's answer send the browser to it. An address escapes what it cannot
+# carry, so '"' becomes %22 (three bytes) and an accented letter two escaped bytes (six characters): a page of 2048 such characters would be a
+# 6-12 KB Location, past the front's 4 KB answer headers (502) and its 8 KB request line (414). So a
+# page is bounded by its length once fully escaped (quote with nothing safe, the most any of those addresses escapes it),
+# and one longer is trimmed as fit_pending trims: to its path, then to its site's root. 2560 lets every page of 2048
+# characters that needs little escaping through whole, and keeps the longest Location under about 2.8 KB.
+NEXT_ESCAPED_LIMIT = 2560
 
 
 def req_cookie_name(cfg):
@@ -100,6 +118,7 @@ class SP:
     metadata_url: str
     key: object
     cert: object
+    authn_context: tuple = ()      # AuthnContextClassRef values a sign-in must carry; empty: whatever the provider did
 
     @property
     def cert_b64(self):
@@ -134,7 +153,8 @@ def sp_from_settings(cfg):
     base = cfg.base_url + cfg.root_path + "/auth/saml"
     key, cert = _read_keypair(cfg.saml_sp_key, cfg.saml_sp_crt)
     return SP(entity_id=cfg.saml_sp_entity_id or base + "/metadata", acs_url=base + "/acs", sls_url=base + "/sls",
-              metadata_url=base + "/metadata", key=key, cert=cert)
+              metadata_url=base + "/metadata", key=key, cert=cert,
+              authn_context=tuple((getattr(cfg, "saml_authn_context", "") or "").split()))
 
 
 @dataclass
@@ -236,7 +256,19 @@ def safe_next(value, base_url):
     if (not v.startswith("/") or v.startswith("//") or "\\" in v or len(v) > 2048
             or any(ord(ch) < 32 or ord(ch) == 127 for ch in v)):
         raise SamlError(400, "Incorrect value for next: it must be a path on this site.")
-    return v
+    return fit_next(v)
+
+
+def escaped_length(page):
+    """The page's length once an address escapes everything in it that is not a letter, a digit or one of _.-~."""
+    return len(quote(page or "", safe=""))
+
+
+def fit_next(page):
+    """The page, or a shorter page on the same site, whose escaped length is within NEXT_ESCAPED_LIMIT."""
+    while page is not None and escaped_length(page) > NEXT_ESCAPED_LIMIT:
+        page = _shorter_page(page)
+    return page or "/"
 
 
 def _with_marker(path, key, value):
@@ -252,6 +284,40 @@ def pack_pending(pepper, pending):
     body = base64.urlsafe_b64encode(json.dumps(pending, separators=(",", ":")).encode()).rstrip(b"=")
     mac = base64.urlsafe_b64encode(hmac.new(_state_key(pepper), body, hashlib.sha256).digest()).rstrip(b"=")
     return (body + b"." + mac).decode("ascii")
+
+
+def _shorter_page(page):
+    """The page one step shorter, as handoff.make trims a code's page: without its query and fragment, then its site's
+    root. None when it is a root already. Only ever a prefix of the same address, so it stays on the same site."""
+    page = page or "/"
+    path = page.split("#", 1)[0].split("?", 1)[0]
+    if path != page:
+        return path
+    if page.startswith(("https://", "http://")):
+        p = urlparse(page)
+        root = "%s://%s/" % (p.scheme, p.netloc)
+    else:
+        root = "/"
+    return root if root != page else None
+
+
+def fit_pending(pepper, pending, name):
+    """The packed pending sign-ins, at most MAX_PENDING of them, so that the cookie called name stays within
+    PENDING_COOKIE_LIMIT: a browser keeps it and a proxy passes the answer. While it would not fit, the longest
+    page held is trimmed a step (to its path, then to its site's root), and only when every page is a root already is the
+    oldest sign-in let go. The sign-in itself never depends on the page: a trimmed one still completes, and lands on the
+    shorter page."""
+    items = [dict(p) for p in pending[-MAX_PENDING:]]
+    while True:
+        value = pack_pending(pepper, items)
+        if len(name) + 1 + len(value) <= PENDING_COOKIE_LIMIT or not items:
+            return value
+        longer = [(len(p.get("next") or ""), i) for i, p in enumerate(items) if _shorter_page(p.get("next")) is not None]
+        if longer:
+            i = max(longer)[1]
+            items[i]["next"] = _shorter_page(items[i].get("next"))
+        else:
+            items.pop(0)
 
 
 def unpack_pending(pepper, value):
@@ -270,11 +336,17 @@ def unpack_pending(pepper, value):
 
 # ----------------------------------------------------------------------- outgoing messages
 def authn_request(sp, idp, rid, passive=False):
+    # With OAP_SAML_AUTHN_CONTEXT set, the request names the authentication the site requires (multi-factor, say), and
+    # read_response refuses an assertion that does not say it was done that way
+    ctx = ""
+    if getattr(sp, "authn_context", ()):
+        ctx = ('<samlp:RequestedAuthnContext Comparison="exact">%s</samlp:RequestedAuthnContext>'
+               % "".join("<saml:AuthnContextClassRef>%s</saml:AuthnContextClassRef>" % _esc(c) for c in sp.authn_context))
     return ('<samlp:AuthnRequest xmlns:samlp="%s" xmlns:saml="%s" ID="%s" Version="2.0" IssueInstant="%s" '
             'Destination="%s" AssertionConsumerServiceURL="%s" ProtocolBinding="%s"%s>'
-            '<saml:Issuer>%s</saml:Issuer></samlp:AuthnRequest>'
+            '<saml:Issuer>%s</saml:Issuer>%s</samlp:AuthnRequest>'
             % (SAMLP, SAML, rid, instant(), _esc(idp.sso[1]), _esc(sp.acs_url), BINDING_POST,
-               ' IsPassive="true"' if passive else "", _esc(sp.entity_id)))
+               ' IsPassive="true"' if passive else "", _esc(sp.entity_id), ctx))
 
 
 def logout_request(sp, idp, name_id, session_index=None, name_id_format=None):
@@ -494,11 +566,19 @@ def read_response(sp, saml_response_b64, load_provider, pending_ids, now=None):
             raise SamlError(403, "The assertion's bearer confirmation is missing, expired, or for another address.")
         expires = min(expires, ok_conf) if expires else ok_conf
         session_index = None
+        done_as = set()
         for st in a.find_all(SAML, "AuthnStatement"):
             sno = parse_instant(st.get("SessionNotOnOrAfter"))
             if sno is not None and now - skew >= sno:
                 raise SamlError(403, "The identity provider's session has ended.")
             session_index = session_index or st.get("SessionIndex")
+            for ac in st.find_all(SAML, "AuthnContext"):
+                for ref in ac.find_all(SAML, "AuthnContextClassRef"):
+                    done_as.add(ref.text().strip())
+        required = tuple(getattr(sp, "authn_context", ()) or ())
+        if required and not done_as & set(required):
+            raise SamlError(403, "The identity provider did not sign you in the way this site requires (%s). Sign in "
+                                 "again with it." % ", ".join(required))
         attrs = {}
         for ast in a.find_all(SAML, "AttributeStatement"):
             for at in ast.find_all(SAML, "Attribute"):
@@ -573,5 +653,45 @@ def read_redirect_message(b64, want_local):
     return root, (issuer.text().strip() if issuer is not None else "")
 
 
+SAML_QUERY = ("SAMLRequest", "SAMLResponse", "RelayState", "SigAlg", "Signature")
+LOGOUT_MAX_AGE = 300                # seconds a LogoutRequest is honored after its IssueInstant (plus SKEW)
+
+
 def query_dict(query_string):
-    return dict(parse_qsl(query_string or "", keep_blank_values=True))
+    """The query as a dict. A SAML parameter that appears twice is refused: the signature is checked over one copy, so
+    acting on another would act on what nobody signed (security code review of the 0.3.0 test copy, F-009)."""
+    pairs = parse_qsl(query_string or "", keep_blank_values=True)
+    names = [k for k, _v in pairs]
+    for k in SAML_QUERY:
+        if names.count(k) > 1:
+            raise SamlError(400, "The message carries %s more than once." % k)
+    return dict(pairs)
+
+
+def check_logout_request(tx, sp, provider, root, now=None):
+    """A LogoutRequest is honored once, at this address, and only while it is fresh: Destination (when present) is this
+    service's single logout address, IssueInstant is no older than LOGOUT_MAX_AGE and not in the future (both with
+    SKEW), and its ID has not ended a session before (oap.saml_replay, as an assertion's is; spend_logout_request) (F-009)."""
+    now = now or _now()
+    skew = dt.timedelta(seconds=SKEW)
+    dest = root.get("Destination")
+    if dest is not None and dest != sp.sls_url:
+        raise SamlError(403, "This logout request was sent to another address.")
+    ii = parse_instant(root.get("IssueInstant"))
+    if ii is None or ii > now + skew or ii < now - dt.timedelta(seconds=LOGOUT_MAX_AGE) - skew:
+        raise SamlError(403, "This logout request is not current.")
+    rid = root.get("ID") or ""
+    if not rid:
+        raise SamlError(400, "This logout request has no ID.")
+    tx.run("DELETE FROM oap.saml_replay WHERE expires_at < now()")
+    if tx.val("SELECT 1 FROM oap.saml_replay WHERE id_hash = :h", h=replay_key(provider.entityid, "logout:" + rid)):
+        raise SamlError(403, "This logout request was presented before.")
+
+
+def spend_logout_request(tx, provider, root):
+    """A LogoutRequest that ended a session is never honored again (F-009). One that ended nothing is not spent, so the
+    same message reaching the person's own browser after another one still signs them out."""
+    ii = parse_instant(root.get("IssueInstant")) or _now()
+    tx.run("INSERT INTO oap.saml_replay (id_hash, expires_at) VALUES (:h, :e) ON CONFLICT DO NOTHING",
+           h=replay_key(provider.entityid, "logout:" + (root.get("ID") or "")),
+           e=ii + dt.timedelta(seconds=LOGOUT_MAX_AGE + 2 * SKEW))

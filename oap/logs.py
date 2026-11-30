@@ -11,7 +11,7 @@ import logging
 import sys
 import time
 
-_ALLOWED = ("request_id", "method", "route", "status", "duration_ms", "user_id", "team", "event", "detail")
+_ALLOWED = ("request_id", "method", "route", "status", "duration_ms", "user_id", "team", "event", "detail", "client")
 
 
 class JsonFormatter(logging.Formatter):
@@ -50,3 +50,12 @@ def setup(level="INFO"):
 
 def request_line(**fields):
     logging.getLogger("oap.request").info("request", extra={"oap": fields})
+
+
+def security_event(request, event, detail):
+    """A refused sign-in or credential, with the reason and the client's address, so forged
+    assertions and key guessing can be investigated. Never the credential itself: `detail` is a reason in words."""
+    client = request.client.host if getattr(request, "client", None) else None
+    logging.getLogger("oap.security").warning("security", extra={"oap": {
+        "event": event, "detail": str(detail)[:300], "client": client,
+        "request_id": getattr(request.state, "request_id", None)}})

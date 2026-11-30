@@ -12,7 +12,7 @@ import httpx
 import pytest
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PARITY = os.path.join(HERE, "parity")
+PARITY = os.path.join(os.path.dirname(os.path.dirname(HERE)), "migration-2x", "parity")     # the 2.x side of the workspace
 
 if not os.path.exists(os.path.join(PARITY, "parity.py")):
     pytest.skip("a published copy: the parity suite is not part of it", allow_module_level=True)
@@ -44,7 +44,7 @@ def target(parity, tags):
             return httpx.Response(204 if tags.pop(i, None) else 404)
         return httpx.Response(404)
 
-    t = parity.Target("elabftw", "https://example.invalid/api/v2", "key")
+    t = parity.Target("2x", "https://example.invalid/api/v2", "key")
     t.c = httpx.Client(base_url="https://example.invalid/api/v2", transport=httpx.MockTransport(answer))
     return t, deleted
 

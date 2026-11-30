@@ -22,8 +22,8 @@ def test_fresh_build_has_schema_v1(base_params):
             rows = con.run("SELECT version, name, sha256 FROM oap.schema_migrations ORDER BY version")
         finally:
             con.close()
-        assert tables == 67                                   # schema v1 has 55 tables; 0003 adds sync_stops; 0005 saml_replay; 0006 three team-archive tables; 0008 six for packages and the record; 0015 application_sessions
-        assert cols == 603                                    # v1's 526; 0003 adds 7 in sync_stops and 2 more; 0004 adds 1; 0005 adds 2; 0006 adds 12; 0008 adds 42; 0010 adds 1; 0011 adds 1; 0015 adds 9
+        assert tables == 75                                   # schema v1 has 55 tables; 0019 store_requests; 0020 changes five defaults only; 0003 adds sync_stops; 0005 saml_replay; 0006 three team-archive tables; 0008 six for packages and the record; 0015 application_sessions; 0016 outside_addresses; 0017 unit_ceilings, units, unit_sharing; 0018 identifier_rules, sequences, record_identifiers
+        assert cols == 668                                    # v1's 526; 0025 adds 1 (api_keys.expires_at); 0024 adds 1 (idp_sources.signing_cert); 0019 adds 13; 0003 adds 7 in sync_stops and 2 more; 0004 adds 1; 0005 adds 2; 0006 adds 12; 0008 adds 42; 0010 adds 1; 0011 adds 1; 0015 adds 9; 0016 adds 8; 0017 adds 27; 0018 adds 15
         # 0002 adds functions and a trigger, no table or column
         assert fks > 60
         files = migrate.files()
@@ -37,7 +37,7 @@ def test_fresh_build_equals_a_migrated_database(base_params):
     with scratch.scratch(base_params, suffix="m2_%d" % os.getpid()) as target:
         same, rep = scratch.compare_fresh(base_params, target, suffix="f1_%d" % os.getpid())
         assert same, rep["diff"][:40]
-        assert rep["tables_fresh"] == rep["tables_target"] == 67
+        assert rep["tables_fresh"] == rep["tables_target"] == 75
         con = db.connect(scratch.params_for(base_params, target))
         try:
             con.run("ALTER TABLE oap.tags ADD COLUMN hand_typed integer")   # scratch only: proves the check bites
@@ -115,3 +115,23 @@ def test_no_scratch_database_left_behind(base_params):
     pid = str(os.getpid())
     left = [n for n in scratch.leftovers(base_params) if pid in n and n != "oap_scratch_t" + pid]
     assert left == []
+
+
+def test_a_killed_runs_scratch_database_is_swept_and_a_live_one_is_kept(base_params):
+    """A run killed before its own drop leaves its scratch database; the next session sweeps it (conftest.sweep_abandoned).
+    9999999 is above the largest process id Linux hands out (2^22), so no process by that number is running; this
+    run's own process id is. Only the dead one is dropped."""
+    import random
+    import string
+    from conftest import sweep_abandoned
+    tail = "".join(random.choice(string.ascii_lowercase) for _ in range(10))     # unique, and no digits: no other process id
+    dead = scratch.create(base_params, "sweep9999999_%s" % tail)
+    live = scratch.create(base_params, "sweepl_%d" % os.getpid())
+    try:
+        gone = sweep_abandoned(base_params)
+        left = scratch.leftovers(base_params)
+        assert dead in gone and dead not in left
+        assert live not in gone and live in left
+    finally:
+        for name in (dead, live):
+            scratch.drop(base_params, name)

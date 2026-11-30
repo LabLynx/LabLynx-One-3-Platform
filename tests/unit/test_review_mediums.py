@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields are eLabFTW's names; a line naming one of the platform's own routes is not covered
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the 2.x notebook's names; a line naming one of the platform's own routes is not covered
 """What a security review of acting, the audit chain, rate limits, uploads and service accounts found.
 
 Written before the code. A test marked NOT_BUILT fails today for the reason its name gives, and the mark is strict: the
@@ -534,7 +534,7 @@ def _record(client, world, owner="alice", read=30, write=30, pool=None):
 def _who_may_not(world, cast, pool, cfg):
     return {"a-read-only-key": (world.h("alice_ro"), 30, 30, True, 403),
             "a-reader-who-cannot-write": (world.h("bob"), 30, 10, True, 403),
-            "a-person-out-of-reach": (world.h("bea"), 10, 10, True, 404),
+            "a-person-out-of-reach": (world.h("bea"), 10, 10, True, 403),     # exists, not readable: 403 as 2.x does (task 858)
             "a-team-scope-key-on-another-teams-record": (cast.acting(_key(pool, cfg, cast.b, "team"), "bea", cast.b), 40, 40, True, 404),
             "no-such-record": (world.h("alice"), 30, 30, False, 404)}
 

@@ -29,14 +29,18 @@ def run_export(ctx, job):
             if p is None:
                 raise errors.forbidden("The person who asked for this export can no longer sign in.")
             recs = []
+            base_url = ctx.settings.base_url + ctx.settings.root_path
             params = row["params"] or {}
             for code, ids in (params.get("ids") or {}).items():
                 kind = K.get(code)
-                recs.extend(render.records(tx, p, kind, ids, ctx.settings.base_url + ctx.settings.root_path,
-                                           changelog=params.get("changelog", True)))
-            data, name = render.render(tx, ctx.settings, p, None, [], row["format"], "", single=len(recs) == 1,
-                                       recs=recs)
-        sha, size = ctx.store.put_bytes(data)
+                csv = row["format"] == "csv"            # a CSV reads only what it prints
+                recs.extend(render.records(tx, p, kind, ids, base_url,
+                                           changelog=params.get("changelog", True) and not csv,
+                                           only=set(render.CSV_COLUMNS) | {"metadata"} if csv else None))
+            fh, name = render.render(tx, ctx.settings, p, None, [], row["format"], base_url, single=len(recs) == 1,
+                                     changelog=params.get("changelog", True), recs=recs, to_file=True)
+        # the archive is a temporary file, handed to the store in pieces (F-003); chunks() closes it
+        sha, size = ctx.store.put(render.chunks(fh))
         with ctx.pool.tx() as tx:
             fstore.register(tx, ctx.store, sha, size)
             tx.run("UPDATE oap.exports SET state = 3, sha256 = :s, filesize = :n, real_name = :rn, error = NULL, "

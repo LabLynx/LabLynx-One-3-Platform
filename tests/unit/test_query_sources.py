@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - compares the structured query with the Compatibility API's routes (/users, /teams, /events; Charter Article 8), which are named in eLabFTW's words
+# oap-vocabulary: compatibility-api - compares the structured query with the Compatibility API's routes (/users, /teams, /events; Charter Article 8), which are named in the 2.x notebook's words
 """The structured query's three sources that are not records: memberships, teams and events.
 
 What is proved here, against the routes that already answer the same records:
@@ -119,8 +119,14 @@ def test_memberships_answers_every_field(client, world, scene):
     assert len(rows) == 1
     row = rows[0]
     assert row["team"] == scene.A and row["team.name"] == "Team A" and row["is_admin"] == 1 and row["is_owner"] == 0
-    assert row["is_archived"] == 0 and row["user.fullname"] == "Admin Test" and row["user.email"] == "admin@example.com"
-    route = client.get("/api/v2/users/%d" % world.users["admin"], headers=world.h("sys_site")).json()
+    assert row["is_archived"] == 0 and row["user.fullname"] == "Admin Test"
+    # F-010 (decided 2026-11-26): a member reads a co-member's name, not their address or account fields
+    assert [row[k] for k in fields[9:]] == [None] * 5, row
+    # the team's admin reads a member's whole row, as GET /users gives it
+    row = _rows(client, world, "admin", "memberships", fields,
+                where=[{"field": "user", "op": "=", "value": world.users["alice"]}])[0]
+    assert row["user.email"] == "alice@example.com"
+    route = client.get("/api/v2/users/%d" % world.users["alice"], headers=world.h("sys_site")).json()
     assert row["user.created_at"] == route["created_at"] and row["user.last_login"] == route["last_login"]
     assert row["user.validated"] == route["validated"] and row["user.is_sysadmin"] == route["is_sysadmin"]
     gone = _rows(client, world, "alice", "memberships", ["is_archived"],
@@ -254,7 +260,7 @@ def test_a_person_never_gets_another_teams_events(client, world, scene):
     """Team B's event sits on a resource every signed-in person may read, so the route answers it. This source
     does not: it never answers another team's events to a person, and that is proved against the route."""
     route = {e["id"] for e in _events_route(client, world, "alice")}
-    assert scene.ev_b in route
+    assert scene.ev_b not in route         # the route answers the current team's bookings, as 2.x does
     rows = _rows(client, world, "alice", "events", ["id", "team"])
     assert {r["team"] for r in rows} == {scene.A}
     assert {r["id"] for r in rows} == {e["id"] for e in _events_route(client, world, "alice")
@@ -270,8 +276,15 @@ def test_a_person_never_gets_another_teams_events(client, world, scene):
 
 @pytest.mark.parametrize("who", ["sys", "sys_site"])
 def test_a_site_administrators_events_match_the_route(client, world, scene, who):
-    assert sorted(r["id"] for r in _rows(client, world, who, "events", ["id"])) == \
-        sorted(e["id"] for e in _events_route(client, world, who))
+    got = sorted(r["id"] for r in _rows(client, world, who, "events", ["id"]))
+    route = _events_route(client, world, who)
+    if who == "sys":
+        # A site administrator's session lists its current team's bookings, as 2.x does; the
+        # query source still reaches what the administrator may read, so the route is the current team's part of it
+        assert all(e["team"] == world.teams["C"] for e in route)
+        assert set(e["id"] for e in route) <= set(got)
+        return
+    assert got == sorted(e["id"] for e in route)
     if who == "sys_site":
         assert {scene.ev_a, scene.ev_priv, scene.ev_b} <= {r["id"] for r in _rows(client, world, who, "events", ["id"])}
 

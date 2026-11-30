@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 <!-- Copyright (c) 2026 LabLynx, Inc. -->
 # LabLynx Open Application Platform: Admin guide
 
@@ -79,6 +79,18 @@ administrator out. Once it is on:
 
 `off` goes back to matching on the address. Bindings are kept.
 
+**More than one identity provider.** An account seen at one enabled provider never signs in through another.
+An account that has not signed in at any enabled provider yet (one you made ahead of its first sign-in, or one
+carried over from a 2.x installation, whose providers arrive enabled) has no provider of its own. On a site with
+two or more enabled providers, its first sign-in goes through the provider you name with
+`first-provider --idp N`, whether binding is on or off. Every other provider is refused for it, and so is every
+provider while none is named; each refusal goes in the audit log. Without this, whichever provider asserted the
+address first would take the account. `first-provider` with no `--idp` clears the choice. `status` shows it. The
+**Sign-in providers** screen shows and sets the same choice (see *The screens*), and so does the API: `first_sign_in`
+on a provider (`GET /api/v2/idps`), set to 1 or 0 with `PATCH /api/v2/idps/{id}`. All three are one act with one audit
+entry. Removing the named provider clears the choice. A site with one enabled provider is unaffected, and so is a new
+account made at sign-in.
+
 **Clearing and rejecting.** `clear --user EMAIL` removes an account's binding and ends its sessions, so the
 same identifier, or a new one, can bind. Use it when the real person has a new account at the provider.
 `reject --user EMAIL` (or `--identifier ID`) says this identifier is not this person. It ends the sessions and
@@ -104,29 +116,61 @@ test email** reports success, or the mail server's own error, so save your chang
 and the email domain are left out because the platform does not act on them. Onboarding text a team sets
 for itself is the team's.
 
-**API keys.** Every live key on the installation, whoever owns it, with its owner, team, creation date and
+**API keys.** Every live key on the installation, whoever owns it, with its owner, team, creation date, end date and
 last use. **Revoke** stops a key at once. **Add key** makes a key of your own. A new key is shown once and
-never again, so copy it before you close the panel.
+never again, so copy it before you close the panel. A key's text is left out of the list, because the platform keeps only
+a hash of it.
+
+Every key a person makes through the API has an end date, shown as `valid_until`. By default a key stops working 365
+days after it is made. The person may choose an earlier day (`valid_until`, YYYY-MM-DD; the key works to the end of that
+day). The site setting `api_key_max_days` sets the longest a key may last, in whole days; 0 lets keys run with no end, as
+before 0.3.x. A key past its end is refused like a revoked one: make a new key before it runs out. Keys that existed
+before 0.3.x, keys carried from 2.x, the Host's key, application and unit keys, and keys made with the `oap` command
+line have no end date.
 
 **People.** List and find people, add them, and change them. **Archive** stops a person signing in and
 deletes nothing, and **Restore** brings them back. **Teams** opens a person's memberships: add one, make the
 person an administrator of that team or a plain member, archive or restore the membership, or remove it.
 People change their own first and last name only when the site setting `allow_users_change_identity` is 1.
 It is 0 unless set, and it is set on **Security**. A site administrator can always change a name, and an
-email address is only ever a site administrator's to change. Signing in never changes either.
+email address is only ever a site administrator's to change. Signing in never changes either. Two settings are left
+out, because the platform never reads them: letting admins import people (`admins_import_users`) and marking account
+end dates as managed elsewhere (`users_validity_is_externally_managed`).
 
 **Teams.** List and find teams, add and rename them, and choose whether they are visible. **Archive**
 archives a team's entries, items and memberships and hides it, and **Restore** puts back exactly what the
 archive changed. Both ask you to type the team's name. **Delete** removes a team for good, and the platform
-refuses while the team has people, entries or items.
+refuses while the team has people, entries or items. Purging a team for good, with everything in it, is left out,
+because it cannot be undone and is not an everyday task. It stays reachable through the API.
 
 **Sign-in providers.** Add, change and remove identity providers. The platform refuses to disable or remove
 the only enabled one, and to remove one that people already sign in through. Disable that one instead. A
-sign-in address and certificate cannot be read back, so leave them empty when editing to keep them. Under
+sign-in address and certificate cannot be read back, so leave them empty when editing to keep them. The
+**First sign-ins** column marks the provider an account that has not signed in yet must use for its first sign-in
+while two or more providers are enabled (see *More than one identity provider*). **Use for first sign-ins** on an
+enabled provider names it, and **Stop using for first sign-ins** clears it; each asks first and is recorded in the
+audit log, as the `first-provider` command is. With two or more providers enabled and none named, the screen says
+that such an account is refused. Under
 **New people**, the screen holds the two settings that decide what happens when someone with no account signs
 in, and says that such an account is minimal: one team, no admin, no site rights (see *A person with no account
 who signs in*). Other sign-in settings are left out, because the platform signs in from these provider records
 and the server's own key files.
+
+**Metadata sources**, on the same screen, are the SAML metadata addresses the platform reads providers from.
+**Add source** takes the https address and, optionally, the **metadata signing certificate**: the certificate
+the metadata document itself is signed with, in PEM or base64 (a federation publishes it beside its metadata).
+**Refresh** reads a source now; **Read it daily** reads it every day. A provider a source adds starts disabled.
+
+* **With a signing certificate**, a refresh verifies the document's own XML signature with that certificate
+  alone. A document that is unsigned or does not verify is refused, nothing is changed, and the refusal says why.
+  A verified document may change the certificates and sign-in addresses of the providers that source added.
+* **Without one**, the document cannot be verified, so a refresh never replaces the certificates or the sign-in
+  and logout addresses of a provider that already has them. A changed certificate or address is logged and
+  counted, not adopted. A provider that has none yet takes the document's. Give the source its certificate, or
+  change the provider by hand, to take a rotated certificate or a moved address.
+
+The Signature column says which applies, and names the certificate by the start of its SHA-256 fingerprint.
+**Edit** sets, replaces or (with **Stop verifying the signature**) clears it.
 
 **Security.** Two settings under the heading Compatibility API, because they govern that API's inventory
 routes. When one is on, only a person with the matching right may change those records. Under
@@ -151,17 +195,38 @@ Empty or 0 means 100 MB. Where files are kept is set on the server, so this scre
 
 **Background jobs.** Read-only. The installation's facts and the export queue: every export, newest first, up
 to the newest 50 with the total. A failed export shows its error. Scheduled work runs on the server's own
-schedule and is not shown.
+schedule and is not shown. One person may have three exports waiting at once. A ZIP or .eln export whose
+attachments pass 1024 MB is refused before it is built; the server's `OAP_EXPORT_MAX_MB` sets another limit.
+A PDF export reads attached PDFs up to the same limit in all, and names any past it as not added. One .eln
+import creates at most 10,000 records and refuses a larger file before it creates any; the server's
+`OAP_IMPORT_MAX_RECORDS` sets another limit (0 for none).
+A ZIP or .eln is written to a temporary file in the file store's spool folder and sent on from there, so a
+large export takes disk space while it is made, not the server's memory.
 
 **Other server settings.** Timestamping: the authority's name, address, sign-in, password and certificate, and
 the limit and balance. Above 0, the limit makes each timestamp count against the balance, and timestamping
 stops when the balance reaches 0. The password can be set and cleared, and the screen shows only whether one
-is stored. Revisions, announcements and the support address are on Site settings.
+is stored. With a sign-in, the address must be https; the sign-in goes to that address only, never to an address
+it redirects to, and a redirect to http is refused. Revisions, announcements and the support address are on Site settings.
 
-**Applications.** What runs on this server. The **Address** column shows where each application answers, which is set
+**Applications.** What runs on this server. The **Application** column shows the name people see with the application's permanent ID beside it, such as *Sample App (sample-app)*, and the ID alone when the package gives no name. Renaming an application is an update with a new name in its manifest: it keeps the address, the data and every approval. The **Address** column shows where each application answers, which is set
 on the server and never here. An application at the platform's own address says so, because it can do whatever the
-person opening it can. Choose a sealed package and press **Upload**. LabLynx OAP reads its
-manifest and refuses, in plain words, a package that asks for anything beyond API access. Each package has a row
+person opening it can.
+
+**From LabLynx's package store.** LabLynx's own packages, LabLynx.One and its apps, are picked here. Press **Check the
+store**: LabLynx OAP Host reads LabLynx's private package store with this server's own key and lists each version it
+offers this installation, with its release date and size where the store gives them, what this server runs now (*1.0.0,
+so this is an update*) and whether its seal verifies against this server's publisher file. The line above the table says
+when the Host last read the store, or that it is waiting to. A version whose seal does not verify reads *Refused* with
+the reason and cannot be fetched. Press **Fetch** on the version you want: the Host downloads it, checks the store's
+checksum, the seal, that it is the package and version you picked and its build record, and adds exactly those bytes to
+*Packages on this installation* below, not approved. Nothing is installed yet. Read what it asks for, **Approve** it,
+then **Install** or **Update**, as for an uploaded package; an installation marked validated keeps its rules. If a check
+fails, nothing is kept and the row says why. LabLynx OAP itself never reaches the store, and a person no longer needs to
+run a command on the server to get a version.
+
+**Or upload a package file.** For a package from anywhere else, choose a sealed package and press **Upload**. LabLynx OAP
+reads its manifest and refuses, in plain words, a package that asks for anything beyond API access. Each package has a row
 that shows what it asks for. **Approve** states what you are approving; **Install** or **Update** then asks LabLynx
 OAP Host to do the work, and the row changes by itself as the Host reports back. If the Host refuses a package, a
 step fails, or an update is undone, the reason appears in the row and under *What LabLynx OAP Host last did*.
@@ -170,8 +235,69 @@ OAP** instead. Going back to an older version is not on this screen, because an 
 to do it. The row of an older package shows the two versions and says it is done on the server; the LabLynx OAP Host
 guide (`host-guide.md`) gives the commands. Nothing on this screen runs until the Host is installed on the server.
 
+**Outside addresses**, on the Applications screen, is the one place an address an application may reach outside the
+server is approved or withdrawn. Each application on the record that asks for one has a part of its own. Its table
+lists every approved address: how it was approved (named by the package, or for a purpose it declares), the package's
+reason, the approval on record, and who changed it and when. Approving a package the first time opens the addresses it
+names. An address an update adds is approved here with **Approve address**; for a purpose, choose the purpose, type the
+installation's own address for it, a host and a port, and press **Approve address**. **Withdraw** closes an address at
+once. Leave **Record my approval** ticked on an installation marked validated: there, LabLynx OAP Host opens no address
+without an approval on record. Every change is in the audit log as `application.outside_address`. The package itself
+decides what can be approved: an address it does not name, or a purpose it does not declare, is refused with the
+reason, and no address of the server itself ever opens.
+
+**Units.** A package may declare unit kinds: services the application asks LabLynx OAP Host to start and stop itself,
+such as one runtime per team. **Approve** lists each kind with its runtime, its memory and tasks per unit, whether each
+unit may act for a person in its own team, the most units of that kind there may be (its ceiling) and the memory that
+ceiling takes at most. Approving a package the first time approves the ceiling the package suggests for each kind; a
+kind that already has a ceiling keeps it. The ceilings of every application together stay within the installation's
+total for units (`OAP_UNITS_MEMORY_MB`, 4096 MB unless the install sets another): a ceiling that would pass it is
+refused with the numbers. An update that adds a kind or raises a kind's limits waits for a new approval, as any update
+asking for more does.
+
+**Units**, on the Applications screen, has a part for each application whose package declares unit kinds. The line at
+the top gives the installation's total for units and the memory every approved ceiling takes at most.
+
+* **The kinds table** lists each kind: its runtime and limits per unit, whether it acts for a person, its ceiling beside
+  the one the package suggests and how many units the application has asked for, the memory the ceiling takes at most,
+  the approval on record, and who last changed the ceiling and when.
+* **Change a ceiling.** Choose the kind, type the new ceiling and press **Change ceiling**. A ceiling that would take
+  every application's units past the installation's total is refused with the numbers, and nothing changes. Lowering a
+  ceiling stops no unit already running; it stops the application asking for more. Leave **Record my approval** ticked
+  on an installation marked validated: there, LabLynx OAP Host starts no unit past the last ceiling approved on record.
+* **The units table** lists every unit the application has asked for: its kind, its teams, whether it is wanted running
+  or stopped (or removed, its folder left behind on the server), and what LabLynx OAP Host last reported of it. The
+  application starts and stops its units itself; this screen does not. A unit the Host holds stopped because its folder
+  could not be put back after a failed update reads *Stopped* or *Failed*, with the reason, the backup the Host tried and
+  the command to run on the server, shown as a command (`python -m oap_host release-unit <app> <unit> --preview`). Only a
+  person at the server can release it: the Host's guide, *A unit held stopped after a failed restore*, has the steps.
+  An application can be held the same way, when its own data folder could not be put back after a failed update or a
+  rollback: its package's state and its last report read *Failed*, with the reason, the backup tried and the command
+  (`python -m oap_host release-app <app> --preview`). It stays stopped, and takes no update, until a person at the server
+  releases it; ask for the update again afterwards.
+* **Sharing between teams.** A unit serves one team unless you approve it serving several. Type the unit's name, tick
+  two teams or more and press **Approve sharing**. The application may then ask for that unit with exactly those teams,
+  and its key reaches only those teams. **Withdraw sharing** takes the approval back; the application can then no longer
+  ask for that unit with those teams together. The table shows who approved each sharing and when.
+
+**An outside address for one unit.** Where the package allows an address for some of its unit kinds (an entry's
+`for`), the application's *Outside addresses* part also has **For one unit of** the application. Its table lists every
+address approved for a unit, each with the unit and kind it opens for (*The run unit team-12-run*), how it was approved,
+the reason, the approval on record, and who changed it and when. To approve one, choose the **Unit**: the screen then
+offers only the addresses the package names for that unit's kind and not yet approved for it, and only the purposes it
+declares for that kind. Press **Approve for the unit**, or choose the purpose, type the installation's own address for
+it and press **Approve for the unit**. The address opens for that unit alone: not for the application's own service,
+and not for another unit of the same team or of another. **Withdraw** on a unit's row closes it for that unit at once.
+Removing a unit withdraws its addresses. **Record my approval** applies here as for the application's own addresses.
+The same change can be made through `PUT /api/v2/oap/outside-addresses/<app>` with `"unit": "<name>"`, and an entry
+whose `for` does not name the unit's kind is refused there with the reason.
+
+Every change is in the audit log: `application.unit` (start, stop, teams, removed), `application.unit_ceiling`,
+`application.unit_sharing`, and `application.outside_address`, which names the unit when the address is a unit's.
+
 **Audit log.** Every change, newest first. Filter by category and date. **Verify the log** recomputes the
-log's hash chain and says either that it has not been altered or which entry is the first bad one.
+log's hash chain and says either that it has not been altered or which entry is the first bad one. Nothing is left
+out: every change the platform records is here.
 
 ## When the installation is read-only
 
@@ -183,3 +309,7 @@ not turn read-only off. A site administrator does that through the API, with
 
 Passwords and private keys can be set and never read back. The API answers an empty value and whether one
 is stored, and no screen shows one.
+
+---
+
+Copyright © 2026 LabLynx, Inc. Licensed under the Creative Commons Attribution 4.0 International License (CC BY 4.0). https://creativecommons.org/licenses/by/4.0/

@@ -54,8 +54,8 @@ SELECT json_build_array(array_agg(name), array_agg(team_id), array_agg(kind), ar
           FROM (SELECT r.id, r.team_id, r.metadata->'extra_fields' AS fields,
                        (SELECT jsonb_object_agg(q->>'id', q->>'name') FILTER (WHERE q->>'id' IS NOT NULL)
                           FROM jsonb_array_elements(
-                               CASE WHEN jsonb_typeof(r.metadata#>'{{elabftw,extra_fields_groups}}') = 'array'
-                                    THEN r.metadata#>'{{elabftw,extra_fields_groups}}' END) q) AS groups
+                               CASE WHEN jsonb_typeof(r.metadata#>'{{lablynx,extra_fields_groups}}') = 'array'
+                                    THEN r.metadata#>'{{lablynx,extra_fields_groups}}' END) q) AS groups
                   FROM oap.records r
                  WHERE r.kind_id = :k AND r.state = 1 AND r.metadata IS NOT NULL AND {reach} {team}
                 OFFSET 0) d

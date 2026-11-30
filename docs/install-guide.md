@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 <!-- Copyright (c) 2026 LabLynx, Inc. -->
 # LabLynx Open Application Platform: install guide
 
@@ -18,6 +18,13 @@ be the one people use, with no slash at the end. A read with a session is refuse
 another address, unless the whole tab is moving there. A server calling the platform is not affected. Every answer from
 the platform carries `Cross-Origin-Resource-Policy: same-origin`, so a page elsewhere cannot load it.
 
+The platform fetches two addresses a site administrator sets: an identity provider's metadata source and the
+timestamping authority. It never fetches one inside the server's own network (this machine, the cloud provider's
+instance metadata, private, shared or reserved addresses), checked on the address the name resolves to and on every
+redirect. An installation whose identity provider or timestamping authority is on its own private network names those
+addresses or networks in `OAP_OUTBOUND_ALLOW`, comma-separated, each a single address or a whole network in CIDR form (address/prefix). The
+setting is in the environment file only; no API route changes it.
+
 The session cookie's path is `OAP_SESSION_COOKIE_PATH`, else `OAP_ROOT_PATH`, else `/`. Name `/` when another program on
 the same host reads the session.
 
@@ -26,6 +33,20 @@ the same host reads the session.
 set by any other host, and the platform reads only those names. It will not start with this on and a path other than `/`,
 or with an `OAP_BASE_URL` that is not https, and it will not start with this off beside the named application. Turning it
 on signs everyone out once. An install whose cookie must carry a path keeps the plain names.
+
+### What a new server sets up for itself at start
+
+A server provisioned with only its settings and secrets has an empty database, so nobody can sign in to set it up. Three
+settings let it set itself up when it starts. Each is used only while the platform lacks what it names, so an
+installation set up by hand is never changed, and the environment wins over the settings file for all three.
+
+| Setting | What happens at start |
+|---|---|
+| `OAP_FIRST_ADMIN_EMAIL` | While there is no site administrator, and none was ever made this way, the account with that address is made or found and becomes one, in the oldest team, or in a new team named Home. It happens once: removing that administrator later does not bring it back. That person then signs in through the provider as usual. |
+| `OAP_HOST_KEY` | The Host's own key on this server, 64 lowercase hex characters, the same value the Host holds. The platform keeps only its HMAC, on a key of the Host's role, in the oldest team. A new value revokes the key an earlier value made. |
+| `OAP_IDP_METADATA_URL` | While there is no identity provider, that https metadata address is added as a source and fetched. When it names exactly one identity provider, that provider is enabled, reading the `email`, `firstname` and `lastname` attributes. A federation aggregate that names several is added with every provider disabled, and a sysadmin enables the site's own one on the Sign-in providers screen. A later refresh of a source changes only the providers that source added, never one made by hand or by another source, and it never replaces a provider's certificates unless the source has a metadata signing certificate the document's signature verifies with (Administrator's Guide, *Metadata sources*). A fetch that fails is tried again at the next start; the platform still starts. |
+
+Every change is in the audit log, made by the system and naming the setting.
 
 ## Where applications answer
 
@@ -138,3 +159,7 @@ Then check three things:
 
 Nothing else needs installing. Updating the program means replacing the `admin/` folder. A person with the
 program open gets the new version when the page next loads.
+
+---
+
+Copyright © 2026 LabLynx, Inc. Licensed under the Creative Commons Attribution 4.0 International License (CC BY 4.0). https://creativecommons.org/licenses/by/4.0/

@@ -38,7 +38,7 @@
   },
   {
    "name": "cryptography",
-   "version": "46.0.3",
+   "version": "50.0.0",
    "license": "Apache-2.0 OR BSD-3-Clause"
   },
   {
@@ -63,7 +63,7 @@
   },
   {
    "name": "opentelemetry-api",
-   "version": "1.45.1",
+   "version": "1.45.2",
    "license": "Apache-2.0"
   },
   {
@@ -87,9 +87,9 @@
    "license": "MIT"
   },
   {
-   "name": "pymysql",
-   "version": "1.1.2",
-   "license": "MIT"
+   "name": "pypdf",
+   "version": "6.21.4",
+   "license": "BSD-3-Clause"
   },
   {
    "name": "python-dateutil",
@@ -98,7 +98,7 @@
   },
   {
    "name": "python-multipart",
-   "version": "0.0.30",
+   "version": "0.0.32",
    "license": "Apache-2.0"
   },
   {
@@ -196,16 +196,22 @@
  ],
  "bundled_assets": [
   {
-   "name": "DejaVu Sans, DejaVu Sans Bold (oap/exports/fonts)",
+   "name": "DejaVu Sans, DejaVu Sans Bold (oap/pdf/fonts)",
    "version": "2.37 (Debian fonts-dejavu-core 2.37-8build1)",
    "license": "Bitstream-Vera (DejaVu changes public domain)",
-   "why": "embedded, subset, in PDF/A exports, so a PDF/A file carries its fonts; license text in oap/exports/fonts/LICENSE-DejaVu"
+   "why": "embedded, subset, in PDF/A exports, so a PDF/A file carries its fonts; license text in oap/pdf/fonts/LICENSE-DejaVu"
   },
   {
    "name": "Lucide icons (admin/vendor/icons.svg, seventeen icons, from lucide-static)",
    "version": "0.460.0",
    "license": "ISC",
    "why": "the icons of LabLynx OAP Admin; the license text is in admin/vendor/third-party-notices.txt"
+  },
+  {
+   "name": "MathJax (oap/pdf/mathjax/mathjax-3.2.2: es5/node-main.js, input/tex-full, output/svg and its TeX font)",
+   "version": "3.2.2",
+   "license": "Apache-2.0",
+   "why": "draws a record's TeX as math in its PDF export, run by Node.js (oap/pdf/texmath.py), the release 2.x and New use; unchanged files pinned by sha256 in oap/pdf/mathjax/vendor.json with the npm integrity they were taken under; license text beside them"
   }
  ],
  "tools_run_not_shipped": [
@@ -220,6 +226,28 @@
    "version": "3.5.5 (system)",
    "license": "Apache-2.0",
    "why": "the unit tests verify LabLynx OAP timestamp tokens with the stock tool, so a token is proved readable by others"
+  }
+ ],
+ "pdf_writer_libraries": [
+  {
+   "name": "fonttools",
+   "version": ">=4.50",
+   "license": "MIT",
+   "why": "the PDF writer (oap/pdf) reads and subsets a TrueType face an application embeds; imported only then. The Platform's own exports do not use it, so oap-api does not install it."
+  },
+  {
+   "name": "pillow",
+   "version": ">=13.0.0",
+   "license": "MIT-CMU",
+   "why": "the PDF writer (oap/pdf) decodes an image an application places (PNG, GIF, BMP, TIFF, WEBP; JPEG passes through); imported only then. The Platform's own exports do not use it, so oap-api does not install it."
+  }
+ ],
+ "runtime_programs": [
+  {
+   "name": "Node.js",
+   "version": "22.x (images: node:22.23.5-trixie-slim, the node program only, from Platform 0.3.x; the demonstration server: 22.22.1, /usr/bin/node)",
+   "license": "MIT",
+   "why": "runs oap/pdf/mathjax/tex2svg.js to draw a record's TeX in its PDF export; OAP_NODE names it, else node on PATH; without it math prints as typed text"
   }
  ]
 }

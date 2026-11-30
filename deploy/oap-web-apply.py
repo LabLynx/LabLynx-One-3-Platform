@@ -18,6 +18,12 @@ can do whatever the person opening it can. Where it answers comes from the serve
 never from a route file. So a route file cannot claim a host, a certificate or the one exception. With no valid
 settings, nothing opens. The folder is included at the http level, beside a catch-all that answers 404 for names
 that are no application.
+
+What an application's server needs of its route comes from its sealed manifest, through the route file: streaming,
+an upload size, a read timeout and websockets. Each is held to its type here and written from the checked number or
+switch, never copied. Every application's server is told the host and scheme the browser used, set here, so a value the
+browser sends never reaches it. A package's docs folder is unpacked beside its browser files and is never served: the
+root of an application's address is its browser folder alone.
 """
 import json
 import os
@@ -42,6 +48,8 @@ FILE_PATH = re.compile(r"^/[A-Za-z0-9._/-]+\Z")
 SERVER_PATH = re.compile(r"^/[a-z0-9]+(-[a-z0-9]+)*/\Z")
 PLATFORM_PATHS = ("/api/", "/auth/")
 PORT_LOW, PORT_HIGH = 18200, 64999
+ROUTE_FLAGS = ("streaming", "websockets")
+ROUTE_NUMBERS = {"upload_mb": 10240, "read_timeout_seconds": 86400}     # the most each may say, as the manifest's own
 LABEL_LIMIT = 63
 CLOSED = 3          # the server's own settings do not hold, so every application's file is gone
 OFF = ("", "0", "false", "no", "off")
@@ -62,6 +70,8 @@ TO_APPLICATION = """        proxy_pass http://127.0.0.1:{port}/;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto https;
         proxy_set_header Cookie "";
         proxy_set_header Authorization "";
         proxy_hide_header Set-Cookie;
@@ -254,7 +264,39 @@ def platform_paths(named):
     return out
 
 
-def server_block(app, version, port, folder, host, certificate, key, named, redirect):
+def route_settings(row, name):
+    """What the route file asks of the application's server, each checked: {name: value}, leaving out what it leaves out.
+    Zero is no size here, because to nginx client_max_body_size 0 means no limit at all."""
+    out = {}
+    for key in ROUTE_FLAGS:
+        if key in row:
+            if not isinstance(row[key], bool):
+                raise Bad("%s has a %s that is not true or false" % (name, key))
+            out[key] = row[key]
+    for key, most in ROUTE_NUMBERS.items():
+        if key in row:
+            value = row[key]
+            if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= most:
+                raise Bad("%s has a %s that is not a whole number from 1 to %d" % (name, key, most))
+            out[key] = value
+    return out
+
+
+def to_application(port, settings):
+    """The lines that carry a request to an application's server, with what its route asks."""
+    out = TO_APPLICATION.format(port=port)
+    if settings.get("streaming"):
+        out += "        proxy_buffering off;\n        proxy_request_buffering off;\n        proxy_cache off;\n"
+    if "upload_mb" in settings:
+        out += "        client_max_body_size %dm;\n" % settings["upload_mb"]
+    if "read_timeout_seconds" in settings:
+        out += "        proxy_read_timeout %ds;\n        proxy_send_timeout %ds;\n" % (settings["read_timeout_seconds"], settings["read_timeout_seconds"])
+    if settings.get("websockets"):
+        out += '        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection "upgrade";\n'
+    return out
+
+
+def server_block(app, version, port, folder, host, certificate, key, named, redirect, settings=None):
     out = ""
     if redirect:
         out += "server {\n    listen 80;\n    server_name %s;\n    return 301 https://%s$request_uri;\n}\n\n" % (host, host)
@@ -268,7 +310,7 @@ def server_block(app, version, port, folder, host, certificate, key, named, redi
         out += "    location / { return 404; }\n"
     if port is not None:
         hide = "        proxy_hide_header Cross-Origin-Resource-Policy;\n" if named else ""
-        out += "    location %s {\n%s%s    }\n" % (named["server_path"] if named else "/api/", TO_APPLICATION.format(port=port), hide)
+        out += "    location %s {\n%s%s    }\n" % (named["server_path"] if named else "/api/", to_application(port, settings or {}), hide)
     if named:
         out += platform_paths(named)
     return out + "}\n"
@@ -289,6 +331,7 @@ def conf_for(row, name, site=None):
         raise Bad("%s has no valid port" % name)
     if folder is None and port is None:
         raise Bad("%s serves nothing" % name)
+    settings = route_settings(row, name)
     site = checked_site(read_site() if site is None else site)
     host = host_of(app, site)
     if re.search(r"\s", host):      # nginx would take the second word as a host of its own
@@ -297,7 +340,7 @@ def conf_for(row, name, site=None):
     named = named if named and named["app"] == app else None
     entry = None if named else (site.get("sites") or {}).get(app)
     certificate, key = certificate_files(entry or site, "%s's host" % app)
-    return server_block(app, version, port, folder, host, certificate, key, named, redirect=bool(entry))
+    return server_block(app, version, port, folder, host, certificate, key, named, redirect=bool(entry), settings=settings)
 
 
 def read_route(path, name):

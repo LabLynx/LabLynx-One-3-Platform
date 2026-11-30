@@ -1,2 +1,2 @@
-{"format": 1, "kind": "application", "name": "sample-app", "version": "1.1.0", "publisher": "LabLynx OAP sample publisher",
- "requires": {"oap": ">=0.0.1"}, "depends": [], "permissions": ["api:teams.read"], "health": "/healthz"}
+{"format": 1, "kind": "application", "name": "sample-app", "version": "1.2.0", "publisher": "LabLynx",
+ "requires": {"oap": ">=0.0.1"}, "depends": [], "permissions": ["api:teams.read", "api:identity.read"], "health": "/healthz"}

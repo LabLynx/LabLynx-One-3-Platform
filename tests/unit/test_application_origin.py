@@ -231,7 +231,7 @@ def test_the_host_does_not_ask_for_the_old_prefix(tmp_path):
     written = {}
     stand_in = types.SimpleNamespace(
         route_file=lambda app: str(tmp_path / (app + ".json")), save=lambda: None, state={"ports": {"sample-app--1.0.0": PORT}},
-        unit=Host.unit.__get__(types.SimpleNamespace(instance=Host.instance)), instance=Host.instance, has_server=lambda m: True,
+        unit=Host.unit.__get__(types.SimpleNamespace(instance=Host.instance, state={"runtimes": {}})), instance=Host.instance, has_server=lambda m: True,
         put_route=lambda path, text: written.update(json.loads(text)), run=lambda name: types.SimpleNamespace(returncode=0))
     Host.open_route(stand_in, {}, "sample-app", "1.0.0", {"files": {"browser/index.html": "x", "server/app.py": "x"}})
     assert written["path"] == "/", written

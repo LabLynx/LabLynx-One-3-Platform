@@ -141,7 +141,7 @@ TEAM_COUNTS = {
                       "AND %%s)" % K.BY_OWN_NAME["entries"].id),
     "items.count": ("(SELECT count(*) FROM oap.records o WHERE o.team_id = t.id AND o.kind_id = %d AND o.state = 1 "
                     "AND %%s)" % K.BY_OWN_NAME["items"].id),
-    # oap-vocabulary: begin compatibility-api - this column keeps its eLabFTW name until the terminology pass (Charter 7.6)
+    # oap-vocabulary: begin compatibility-api - this column keeps its 2.x name until the terminology pass (Charter 7.6)
     "events.count": ("(SELECT count(*) FROM oap.events ec JOIN oap.records o ON o.rid = ec.resource_rid "
                      "WHERE ec.team_id = t.id AND %s)"),
     # oap-vocabulary: end
@@ -158,7 +158,7 @@ SOURCE_FIELDS = {"memberships": MEMBERSHIP_FIELDS, "teams": dict.fromkeys(list(T
 SOURCE_FROM = {
     "memberships": ("oap.memberships m JOIN oap.users u ON u.id = m.user_id JOIN oap.teams tm ON tm.id = m.team_id"),
     "teams": "oap.teams t",
-    # oap-vocabulary: begin compatibility-api - this column keeps its eLabFTW name until the terminology pass (Charter 7.6)
+    # oap-vocabulary: begin compatibility-api - this column keeps its 2.x name until the terminology pass (Charter 7.6)
     "events": ("oap.events e JOIN oap.records r ON r.rid = e.resource_rid JOIN oap.users u ON u.id = e.user_id "
                "JOIN oap.teams tm ON tm.id = e.team_id LEFT JOIN oap.records x ON x.rid = e.experiment_rid"),
     # oap-vocabulary: end
@@ -167,6 +167,14 @@ SOURCE_TEAM = {"memberships": "m.team_id", "teams": "t.id", "events": "e.team_id
 SOURCE_ORDER = {"memberships": "m.team_id, m.user_id", "teams": "t.id", "events": "e.start_at, e.id"}
 SOURCE_SELECT = {"memberships": ["team", "user", "user.fullname"], "teams": ["id", "name"],
                  "events": ["id", "title", "start", "end"]}
+# A person's account fields past their name: what GET /users gives only to the person, to an admin of a team they are in,
+# to a sysadmin and to a site key (F-010; decided 2026-11-26). For anyone else the value is empty, so it
+# cannot be read, filtered on, grouped by or added up.
+ACCOUNT_FIELDS = {None: frozenset(("owner.email",)),
+                  "memberships": frozenset(("user.email", "user.created_at", "user.last_login", "user.validated",
+                                            "user.is_sysadmin"))}
+_READS_ACCOUNT = ("(u.id = :p_uid OR EXISTS (SELECT 1 FROM oap.memberships ma WHERE ma.user_id = u.id "
+                  "AND ma.team_id = ANY(CAST(:p_admins AS int[]))))")
 # What a person (neither a sysadmin nor a site-scope key) is held to.
 _THEIR_TEAMS = "%s = ANY(CAST(:p_members AS int[]))"
 SOURCE_NARROW = {"memberships": _THEIR_TEAMS % "m.team_id",
@@ -212,9 +220,9 @@ class Compiler:
         if self.source is not None:
             if name not in SOURCE_FIELDS[self.source]:
                 raise _bad("Unknown field: %s" % name[:80])
-            return SOURCE_FIELDS[self.source][name][0], False, SOURCE_FIELDS[self.source][name][1]
+            return self.account(name), False, SOURCE_FIELDS[self.source][name][1]
         if name in SCALAR:
-            return SCALAR[name], False, TYPES.get(name, "s")
+            return self.account(name), False, TYPES.get(name, "s")
         if name in LISTS:
             return LISTS[name], TYPES.get(name) is None, TYPES.get(name, "s")
         m = _META.match(name)
@@ -229,6 +237,17 @@ class Compiler:
                     "ON o.rid = lk.to_rid WHERE lk.from_rid = r.rid AND o.kind_id = %s AND o.state <> 3 AND %s)"
                     % (LINK_FIELDS[m.group(2)], self.param(K.own(m.group(1)).id), cond)), True, "s"
         raise _bad("Unknown field: %s" % name[:80])
+
+    @sql_fragment
+    def account(self, name):
+        """A scalar of records or of a source. An account field (ACCOUNT_FIELDS) is empty unless the caller may read that
+        person's account (F-010)."""
+        expr = SCALAR[name] if self.source is None else SOURCE_FIELDS[self.source][name][0]
+        if name not in ACCOUNT_FIELDS.get(self.source, ()) or sees_every_team(self.p) \
+                or self.p.stands_in_for("api:users.read"):
+            return expr
+        self.params.update(engine.params(self.p))
+        return "CASE WHEN %s THEN %s END" % (_READS_ACCOUNT, expr)
 
     @sql_fragment
     def team_field(self, name):
@@ -365,7 +384,7 @@ def compile_query(p, body):
             if p.job:
                 raise errors.forbidden(JOB_REFUSED)
             raise _bad("Incorrect value for from: one of %s" % ", ".join(list(K.BY_OWN_NAME) + list(SOURCE_FIELDS)))
-    if p.acting or p.job:
+    if p.acting or p.job or p.limit:            # an application's key alone is held to its permissions as when it acts
         _held_to(p, source, kind, body)
     c = Compiler(p, source)
     select = body.get("select") or (SOURCE_SELECT[source] if source else ["id", "title"])
@@ -383,10 +402,19 @@ def compile_query(p, body):
         raise _bad("Incorrect value for limit")
     if limit < 1 or limit > MAX_LIMIT:
         raise _bad("limit is 1 to %d" % MAX_LIMIT)
-    try:
-        offset = int(body.get("cursor") or 0)
-    except (TypeError, ValueError):
-        raise _bad("Incorrect value for cursor")
+    # The cursor: "k<id>" continues a walk by id after that record (keyset); a plain number is a count of rows
+    # to skip, as before, for every other order.
+    cursor, after = body.get("cursor"), None
+    if isinstance(cursor, str) and cursor.startswith("k"):
+        try:
+            after, offset = int(cursor[1:]), 0
+        except ValueError:
+            raise _bad("Incorrect value for cursor")
+    else:
+        try:
+            offset = int(cursor or 0)
+        except (TypeError, ValueError):
+            raise _bad("Incorrect value for cursor")
     if offset < 0:
         raise _bad("Incorrect value for cursor")
 
@@ -441,7 +469,7 @@ def compile_query(p, body):
     for w in where:
         conds.append(c.condition(w))
 
-    order = []
+    order, named = [], []
     for o in body.get("order_by") or []:
         if isinstance(o, str):
             name, desc = (o[1:], True) if o.startswith("-") else (o, False)
@@ -452,6 +480,17 @@ def compile_query(p, body):
         if name not in cols:
             raise _bad("order_by names a column the query returns: %s" % str(name)[:80])
         order.append(ORDINALS[cols.index(name) + 1] + (" DESC" if desc else " ASC"))
+        named.append((name, desc))
+    # KEYSET. A walk of a record kind by id alone (every whole-team read the
+    # Notebook makes) continues from the last id instead of skipping rows: with OFFSET, page k read and threw away
+    # k x limit rows, so 100,000 rows in pages of 10,000 touched about 550,000. Same rows, same order, same pages.
+    keyset = None
+    if source is None and not grouped and len(named) == 1 and named[0][0] == "id":
+        keyset = {"col": cols.index("id"), "desc": named[0][1]}
+        if after is not None:
+            conds.append("r.id %s %s" % ("<" if keyset["desc"] else ">", c.param(after)))
+    elif after is not None:
+        raise _bad("Incorrect value for cursor")
     if source and not grouped:
         order.append(SOURCE_ORDER[source])                               # a stable walk for the cursor
     elif not order:
@@ -461,7 +500,7 @@ def compile_query(p, body):
     if group_by:
         sql += " GROUP BY " + ", ".join(ORDINALS[i + 1] for i in range(len(group_by)))
     sql += " ORDER BY " + ", ".join(order) + " LIMIT %s OFFSET %s" % (c.param(limit + 1), c.param(offset))
-    return sql, c.params, cols, limit, offset
+    return sql, c.params, cols, limit, (offset, keyset)
 
 
 def _out(v):
@@ -486,6 +525,7 @@ def _timed_out(ex):
 
 def run(pool, cfg, p, body):
     sql, params, cols, limit, offset = compile_query(p, body)
+    offset, keyset = offset if isinstance(offset, tuple) else (offset, None)
     cost_limit, timeout_ms = limits(cfg)
     with pool.tx(readonly=True) as tx:
         try:
@@ -508,5 +548,10 @@ def run(pool, cfg, p, body):
                                       "limit." % timeout_ms)
             raise
     rows = [[_out(v) for v in r] for r in (rows or [])]
-    nxt = str(offset + limit) if len(rows) > limit else None
+    if len(rows) <= limit:
+        nxt = None
+    elif keyset is not None:
+        nxt = "k%d" % int(rows[limit - 1][keyset["col"]])       # after the page's last id
+    else:
+        nxt = str(offset + limit)
     return {"columns": cols, "rows": rows[:limit], "next": nxt}

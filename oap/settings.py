@@ -10,6 +10,7 @@ no password to leak.
 import datetime as dt
 import json
 import os
+import re
 from dataclasses import dataclass, field
 from urllib.parse import urlparse, parse_qs
 
@@ -56,11 +57,17 @@ class Settings:
     saml_sp_key: str = "/etc/oap/saml/sp.key"
     saml_sp_crt: str = "/etc/oap/saml/sp.crt"
     saml_sp_entity_id: str = ""     # empty: the metadata URL, <base_url><root_path>/auth/saml/metadata
+    saml_authn_context: str = ""    # space-separated AuthnContextClassRef values a sign-in must carry
     pool_size: int = 10
+    db_wait_seconds: int = 120      # how long a start waits for the database before it fails
     log_level: str = "INFO"
     rate_burst: int = 60            # requests in any one second, per key or session
     rate_sustained: int = 20        # refill per second; 0 in either turns the limits off (tests only)
     rate_downloads: int = 200       # file downloads per second
+    rate_site_burst: int = 600      # a site-scope key's own class (LabLynx.One's backend reads for everyone with one)
+    rate_site_sustained: int = 200
+    export_max_mb: int = 1024       # the attachments one ZIP or .eln export may carry, in MB (written to a spool file)
+    import_max_records: int = 10000  # the records one .eln import may create (as a CSV import's rows); 0 for no limit
     old_names_until: dt.date = OLD_NAMES_UNTIL     # see OLD_NAMES_UNTIL above
     # An install that must never send real mail names its local catcher here, host:port on this machine.
     # Every message then goes to it, whatever the mail settings stored in the database say.
@@ -74,6 +81,11 @@ class Settings:
     apps_domain: str = ""
     apps_host_prefix: str = ""
     web_settings_file: str = ""     # root-owned; never reachable from an API route or the database
+    # A lablynxone stack's own site: the stack's front serves this one application on the stack's site,
+    # with the platform on that same site at /oap, so a ticket for it goes back to that site. Set by the stack file, as the
+    # Host's LABLYNXONE_SITE_APP and LABLYNXONE_SITE_ADDRESS are, never by an API caller. Both or neither.
+    site_app: str = ""
+    site_address: str = ""
     # The __Host- names for the session and sign-in cookies, wherever the cookie's path is /: a host to itself, or a
     # host shared only with the one named application. A browser then refuses one set by any other host. An install
     # whose cookie must carry a path keeps the plain names, and so does one whose neighbor on the host reads the plain name.
@@ -84,16 +96,28 @@ class Settings:
     # settings file alone, a write by an application with no package on the record needs only the person's live session.
     # It is for an install whose application cannot redeem a ticket yet, and it never covers a read.
     act_writes_on_live_session: bool = False
-    # Where a replication reads 2.x (oap/sync). Read here like every other path, so a run started by hand
-    # with only the settings file finds the same sources as a service whose environment was filled from it.
-    source_db_env: str = ""         # the read-only 2.x account's env file
-    source_uploads_dir: str = ""    # eLabFTW's upload folder, mounted read-only
-    source_api_base: str = ""       # eLabFTW's API, the second source for file bytes
-    source_api_key_env: str = ""    # the name of the environment variable holding that API's key
+    # The installation's total memory for units: a ceiling whose memory would pass it cannot be approved. The
+    # Host holds its own setting of the same name again on every start; an install writes the same number in both.
+    units_memory_mb: int = 4096
+    # Under the lablynxone stack the database is a service of its own, reached over its private network with a password:
+    # a file holding that password, never the password itself (a Swarm secret, /run/secrets/...). Empty on a server whose
+    # PostgreSQL is local, which stays peer-only through the socket.
+    database_password_file: str = ""
+    # What a new client server sets up for itself at start (oap/start.py). Each is used only while the
+    # platform lacks what it names, so an installation already set up by hand never changes. The Host's key is a
+    # secret: it is never printed, so it is left out of the settings' repr.
+    host_key: str = field(default="", repr=False)
+    idp_metadata_url: str = ""
+    first_admin_email: str = ""
+    # Private networks an administrator-set address may still reach (an installation's own identity provider or
+    # timestamping authority): addresses or networks, comma-separated. Empty refuses every one (oap/outbound.py).
+    outbound_allow: str = ""
     extra: dict = field(default_factory=dict)
 
     # -- database connection parameters, from a postgresql:// URL with no password --------------
     def db_params(self):
+        """The socket and peer authentication; or, only with OAP_DATABASE_PASSWORD_FILE, a TCP host and the password read
+        from that file. A password written in the URL is refused either way."""
         u = urlparse(self.database_url)
         if u.scheme not in ("postgresql", "postgres"):
             raise ValueError("OAP_DATABASE_URL must be a postgresql:// URL")
@@ -105,8 +129,19 @@ class Settings:
         params = {"database": (u.path or "/").lstrip("/") or "lablynx_one",
                   "user": u.username or _os_user()}
         if host and not host.startswith("/"):
-            # TCP would ask for a password (the server's PostgreSQL setup); LabLynx OAP uses the socket.
-            raise ValueError("OAP_DATABASE_URL must use the local socket, not a TCP host")
+            if not self.database_password_file:
+                # TCP would ask for a password (the server's PostgreSQL setup); without a password file, the socket.
+                raise ValueError("OAP_DATABASE_URL must use the local socket, not a TCP host, unless OAP_DATABASE_PASSWORD_FILE names a password file")
+            try:
+                with open(self.database_password_file, encoding="utf-8") as fh:
+                    password = fh.read().strip()
+            except OSError as e:
+                raise ValueError("OAP_DATABASE_PASSWORD_FILE cannot be read: %s" % e.strerror)
+            if not password:
+                raise ValueError("OAP_DATABASE_PASSWORD_FILE is empty")
+            params.update(host=host, port=int(u.port or 5432), password=password)
+            params.update(_tls(q))
+            return params
         sock_dir = host or "/var/run/postgresql"
         params["unix_sock"] = os.path.join(sock_dir, ".s.PGSQL.%s" % (u.port or 5432))
         return params
@@ -114,6 +149,34 @@ class Settings:
     @property
     def database_name(self):
         return self.db_params()["database"]
+
+
+SSL_MODES = ("disable", "require", "verify-ca", "verify-full")
+
+
+def _tls(q):
+    """TLS on the database link over TCP, as libpq names it in the URL: ?sslmode=verify-full and
+    sslrootcert=<CA file>. verify-full checks the certificate and the host name, verify-ca the certificate only, require
+    encrypts without checking either. Without sslmode the link is as before, in clear, which is only right on a private
+    network nobody else can observe (the Security Guide says so). Answers what the connection is given: an SSL context
+    (for pg8000) and the two words (for pg_dump, pg_restore and psql, as PGSSLMODE and PGSSLROOTCERT)."""
+    mode = ((q.get("sslmode") or [""])[0] or "").strip().lower()
+    root = ((q.get("sslrootcert") or [""])[0] or "").strip()
+    if not mode or mode == "disable":
+        return {}
+    if mode not in SSL_MODES:
+        raise ValueError("OAP_DATABASE_URL's sslmode must be one of %s" % ", ".join(SSL_MODES))
+    import ssl
+    if mode == "require":
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+    else:
+        if root and not os.path.isfile(root):
+            raise ValueError("OAP_DATABASE_URL's sslrootcert cannot be read: %s" % root)
+        ctx = ssl.create_default_context(cafile=root or None)
+        ctx.check_hostname = mode == "verify-full"
+    return {"ssl_context": ctx, "_sslmode": mode, "_sslrootcert": root}
 
 
 def _os_user():
@@ -132,25 +195,35 @@ _MAP = {
     "OAP_SAML_SP_KEY": "saml_sp_key",
     "OAP_SAML_SP_CRT": "saml_sp_crt",
     "OAP_SAML_SP_ENTITY_ID": "saml_sp_entity_id",
+    "OAP_SAML_AUTHN_CONTEXT": "saml_authn_context",
     "OAP_POOL_SIZE": "pool_size",
+    "OAP_DB_WAIT_SECONDS": "db_wait_seconds",
     "OAP_LOG_LEVEL": "log_level",
     "OAP_RATE_BURST": "rate_burst",
     "OAP_RATE_SUSTAINED": "rate_sustained",
     "OAP_RATE_DOWNLOADS": "rate_downloads",
+    "OAP_RATE_SITE_BURST": "rate_site_burst",
+    "OAP_RATE_SITE_SUSTAINED": "rate_site_sustained",
+    "OAP_EXPORT_MAX_MB": "export_max_mb",
+    "OAP_IMPORT_MAX_RECORDS": "import_max_records",
     "OAP_MAIL_CATCHER": "mail_catcher",
     "OAP_SESSION_COOKIE_PATH": "session_cookie_path",
     "OAP_SESSION_COOKIE_HOST_PREFIX": "session_cookie_host_prefix",
     "OAP_APPS_DOMAIN": "apps_domain",
     "OAP_APPS_HOST_PREFIX": "apps_host_prefix",
     "OAP_WEB_SETTINGS_FILE": "web_settings_file",
+    "OAP_SITE_APP": "site_app",
+    "OAP_SITE_ADDRESS": "site_address",
     "OAP_ACT_WRITES_ON_LIVE_SESSION": "act_writes_on_live_session",
-    "OAP_SOURCE_DB_ENV": "source_db_env",
-    "OAP_SOURCE_UPLOADS_DIR": "source_uploads_dir",
-    "OAP_SOURCE_API_BASE": "source_api_base",
-    "OAP_SOURCE_API_KEY_ENV": "source_api_key_env",
+    "OAP_UNITS_MEMORY_MB": "units_memory_mb",
+    "OAP_DATABASE_PASSWORD_FILE": "database_password_file",
+    "OAP_HOST_KEY": "host_key",
+    "OAP_IDP_METADATA_URL": "idp_metadata_url",
+    "OAP_FIRST_ADMIN_EMAIL": "first_admin_email",
+    "OAP_OUTBOUND_ALLOW": "outbound_allow",
 }
 LOOPBACK = ("127.0.0.1", "localhost")
-_INTS = {"pool_size", "rate_burst", "rate_sustained", "rate_downloads"}
+_INTS = {"pool_size", "db_wait_seconds", "rate_burst", "rate_sustained", "rate_downloads", "rate_site_burst", "rate_site_sustained", "units_memory_mb", "export_max_mb", "import_max_records"}
 _OPT_IN = {"session_cookie_host_prefix", "act_writes_on_live_session"}      # off when empty as well: the change of names is asked for, never assumed
 _OFF = ("0", "false", "no", "off")
 
@@ -173,6 +246,34 @@ def read_web_settings(path):
     if not isinstance(web, dict):
         raise ValueError("%s is not a settings file" % path)
     return web
+
+
+SITE_APP_NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*\Z")      # an application name, as packages/manifest.py NAME
+
+
+def stack_site(s):
+    """(application, host) where the stack names the one application its front serves on its own site, else None. One
+    set without the other, or either malformed, is a ValueError: the platform does not start on half a setting, as the
+    Host does not."""
+    app, address = (s.site_app or "").strip(), (s.site_address or "").strip()
+    if not app and not address:
+        return None
+    got = urlparse(address)
+    if (not SITE_APP_NAME.match(app) or got.scheme != "https" or not got.hostname or got.path not in ("", "/")
+            or got.params or got.query or got.fragment or got.username or got.password or got.port):
+        raise ValueError("OAP_SITE_APP=%r and OAP_SITE_ADDRESS=%r: both are needed, an application's name and https://<host> "
+                         "with no path" % (app, address))
+    return app, got.hostname.lower()
+
+
+def _site_rules(s):
+    """Refuse to start when the stack puts LabLynx.One on a site other than this platform's own host without the __Host-
+    cookie names. The sign-in hand-over to that site needs them, so without them nobody could sign in
+    there; that is a half-configured stack, ruled out, and it is said at start rather than found at sign-in."""
+    named = stack_site(s)
+    if named and named[1] != (urlparse(s.base_url).hostname or "").lower() and not s.session_cookie_host_prefix:
+        raise ValueError("OAP_SITE_ADDRESS puts %s on %s, another host than this platform's own, and signing in there "
+                         "needs OAP_SESSION_COOKIE_HOST_PREFIX=1" % (named[0], named[1]))
 
 
 def _cookie_rules(s):
@@ -223,4 +324,5 @@ def load(env_file=None, overrides=None):
     if s.mail_catcher:
         catcher_address(s.mail_catcher)
     _cookie_rules(s)
+    _site_rules(s)
     return s

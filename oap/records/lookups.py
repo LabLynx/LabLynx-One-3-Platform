@@ -137,7 +137,10 @@ def create_lookup(tx, p, actor, team, lookup, body):
         raise errors.bad("Incorrect value for name: it is empty")
     color = _color(body["color"]) if body.get("color") not in (None, "") else "29AEB9"
     is_default = _bool(body.get("is_default", False))
-    is_private = _bool(body.get("is_private", False))
+    # Private unless the body says otherwise, as 2.x makes one (its column defaults to 1, and a status or category
+    # made through its API or with a new team is private). Shared by default, every list made without the field reached
+    # every other team's lists: a newcomer alone in a new team was offered another team's statuses.
+    is_private = _bool(body.get("is_private", True))
     if is_default:
         tx.run("UPDATE oap.%s SET is_default = false WHERE team_id = :t AND lookup_group = :g" % table, t=team_id, g=group)
     new_id = tx.val("INSERT INTO oap.%s (lookup_group, team_id, title, color, is_default, is_private) "
@@ -222,7 +225,11 @@ def delete_lookup(tx, p, actor, team, lookup, lookup_id):
 
 
 def reorder(tx, p, actor, team, lookup, body):
-    """Reorder: {ids: [...]} names every live entry of the team's list exactly once, in the new order."""
+    """Reorder: {ids: [...]} in the new order. It names each of the team's own live entries exactly once, so the list
+    exactly as a read gives it is accepted (a proof run found it refused). Ids a read may also show or a migrated team
+    still carries are accepted too: another team's shared entries are left as they are, as 2.x writes an ordering
+    only to its own team's rows, and the team's own archived or deleted entries take the place they were sent in.
+    Any other id is refused."""
     table, group, setting = _which(lookup)
     team_id = resolve_team(p, team)
     _member(p, team_id)
@@ -234,12 +241,19 @@ def reorder(tx, p, actor, team, lookup, body):
         ids = [int(x) for x in ids]
     except (TypeError, ValueError):
         raise errors.bad("Incorrect value for ids")
-    live = [r["id"] for r in _rows(tx, table, group, "l.team_id = :t AND l.state <> 3", t=team_id)]
-    if sorted(ids) != sorted(live) or len(set(ids)) != len(ids):
+    if len(set(ids)) != len(ids):
         raise errors.bad("ids must name every entry of the list exactly once")
+    own = [r["id"] for r in _rows(tx, table, group, "l.team_id = :t AND l.state = 1", t=team_id)]
+    shown = {r["id"] for r in _rows(tx, table, group, "l.team_id <> :t AND l.state = 1 AND NOT l.is_private",
+                                    t=team_id)} if p.only_team is None else set()
+    retired = {r["id"] for r in _rows(tx, table, group, "l.team_id = :t AND l.state <> 1", t=team_id)}
+    mine = set(own)
+    if not mine <= set(ids) or not set(ids) <= mine | shown | retired:
+        raise errors.bad("ids must name every entry of the list exactly once")
+    ids = [x for x in ids if x in mine or x in retired]         # the team's own rows take the positions sent
     for pos, lid in enumerate(ids, 1):
         tx.run("UPDATE oap.%s SET ordering = :o, modified_at = now() WHERE lookup_group = :g AND id = :id "
                "AND ordering IS DISTINCT FROM :o" % table, o=pos, g=group, id=lid)
     audit.write(tx, actor, "team.%s.reorder" % lookup, team_id=team_id, target=lookup, new=",".join(map(str, ids)))
-    rows = _rows(tx, table, group, "l.team_id = :t AND l.state = 1 ORDER BY l.ordering NULLS LAST, l.id", t=team_id)
-    return [_shape(r, team_id) for r in rows]
+    # The answer is the list as a read gives it, in the same order (ordering, empty first, then id)
+    return list_lookup(tx, p, team, lookup)

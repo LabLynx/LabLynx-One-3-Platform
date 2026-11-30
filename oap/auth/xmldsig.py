@@ -140,11 +140,12 @@ class Element:
             yield from c.iter()
 
 
-def parse(data):
-    """The document element of an XML document, read safely (see the module notes)."""
+def parse(data, max_bytes=MAX_BYTES):
+    """The document element of an XML document, read safely (see the module notes). max_bytes is MAX_BYTES for a SAML
+    message; a metadata document, read only to verify its signature, allows its own cap (people/idp_refresh.py)."""
     if isinstance(data, str):
         data = data.encode("utf-8")
-    if len(data) > MAX_BYTES:
+    if len(data) > max_bytes:
         raise XMLError("the document is too large")
     p = xml.parsers.expat.ParserCreate()            # no namespace processing: prefixes are kept as written
     p.buffer_text = True

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields are eLabFTW's names; a line naming one of the platform's own routes is not covered
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the 2.x notebook's names; a line naming one of the platform's own routes is not covered
 """The background worker, mail (sending through the site's mail server, and the test e-mail) and the
 sync settings (reading the sync status and setting its direction).
 
@@ -449,13 +449,13 @@ def test_notify_email_hands_notifications_to_the_outbox(wctx, pool, world):
     assert mails[0]["body_text"].count("Notification (category") >= 2
 
 
-def test_a_notification_carried_from_elabftw_is_never_mailed(wctx, pool, world):
+def test_a_notification_carried_from_2x_is_never_mailed(wctx, pool, world):
     uid = world.users["alice"]
     with pool.tx() as tx:
         carried = tx.val("INSERT INTO oap.notifications (user_id, category, body, send_email) VALUES "
                          "(:u, 10, CAST('{\"entity_id\": 77}' AS jsonb), true) RETURNING id", u=uid)
         tx.run("INSERT INTO oap.id_map (system, source_table, source_id, oap_table, oap_id, source_hash) "
-               "VALUES ('elabftw', 'notifications', 'n-77', 'notifications', :o, '\\x00')", o=str(carried))
+               "VALUES ('2x', 'notifications', 'n-77', 'notifications', :o, '\\x00')", o=str(carried))
         own = tx.val("INSERT INTO oap.notifications (user_id, category, body, send_email) VALUES "
                      "(:u, 10, CAST('{\"entity_id\": 78}' AS jsonb), true) RETURNING id", u=uid)
     handlers.notify_email(wctx, {})
@@ -464,7 +464,7 @@ def test_a_notification_carried_from_elabftw_is_never_mailed(wctx, pool, world):
             "SELECT id, email_sent_at FROM oap.notifications WHERE id = ANY(CAST(:i AS bigint[]))", i=[carried, own])}
         mails = tx.all("SELECT body_text FROM oap.email_outbox WHERE to_address = 'alice@example.com'")
         tx.run("UPDATE oap.email_outbox SET attempts = 5 WHERE to_address = 'alice@example.com' AND sent_at IS NULL")
-    assert sent[carried] is None                                    # untouched: still exactly as eLabFTW holds it
+    assert sent[carried] is None                                    # untouched: still exactly as 2.x holds it
     assert sent[own] is not None                                    # LabLynx OAP's own notification is mailed
     text = " ".join(m["body_text"] for m in mails)
     assert "entity_id: 78" in text and "entity_id: 77" not in text
@@ -558,29 +558,26 @@ def test_the_smtp_password_is_used_only_sealed(pool, cfg, smtp, tmp_path):
         _set(pool, smtp_username=None, smtp_password=None)
 
 
-# -------------------------------------------------------------------------------------- sync
-def test_x17_x19_sync_direction_is_one_way_only(client, world, pool):
-    assert client.get("/api/v2/oap/sync", headers=world.h("alice")).status_code == 403
-    s = client.get("/api/v2/oap/sync", headers=world.h("sys")).json()
-    assert s["direction"] == "off" and s["enabled"] == 0 and s["engine"] == "phase A" and s["last_run"] is None
-    assert client.patch("/api/v2/oap/sync", json={"direction": "A"}, headers=world.h("admin")).status_code == 403
-    assert client.patch("/api/v2/oap/sync", json={"direction": "A"}, headers=world.h("sys_site")).status_code == 403
-    for bad in ({"direction": "both"}, {"direction": "AB"}, {"direction": "A,B"}, {"direction": "a"},
-                {"enabled": 1}, {}, {"direction": "A", "enabled": "maybe"}):
-        r = client.patch("/api/v2/oap/sync", json=bad, headers=world.h("sys"))
-        assert r.status_code == 400, bad
-    r = client.patch("/api/v2/oap/sync", json={"direction": "A", "enabled": 1}, headers=world.h("sys"))
-    assert r.status_code == 200 and r.json()["direction"] == "A" and r.json()["enabled"] == 1
-    r = client.patch("/api/v2/oap/sync", json={"direction": "B"}, headers=world.h("sys"))
-    assert r.json()["direction"] == "B" and r.json()["enabled"] == 1
-    r = client.patch("/api/v2/oap/sync", json={"direction": "off"}, headers=world.h("sys"))
-    assert r.json() == {**r.json(), "direction": "off", "enabled": 0}
+# ------------------------------------------------------------------------- what was taken out
+def test_there_is_no_sync_to_ask_for(client, world):
+    h = world.h("sys")
+    for r in (client.get("/api/v2/oap/sync", headers=h),
+              client.patch("/api/v2/oap/sync", json={"direction": "A"}, headers=h),
+              client.post("/api/v2/oap/sync/run", json={"mode": "sync"}, headers=h)):
+        # an address there is nothing at answers 400 and says so (main.py, http_error)
+        assert r.status_code == 400 and r.json()["message"].startswith("Invalid endpoint"), r.text
+
+
+def test_the_worker_never_takes_a_job_left_by_a_sync(pool):
     with pool.tx() as tx:
-        rows = tx.all("SELECT target, old_value, new_value FROM oap.audit_events WHERE category = 'config.update' "
-                      "AND target LIKE 'sync.%' ORDER BY id")
-    assert [(r["target"], r["old_value"], r["new_value"]) for r in rows] == [
-        ("sync.direction", "off", "A"), ("sync.enabled", "0", "1"), ("sync.direction", "A", "B"),
-        ("sync.direction", "B", "off"), ("sync.enabled", "1", "0")]
+        ids = [tx.val("INSERT INTO oap.jobs (kind, run_at) VALUES (:k, now() - interval '1 year') RETURNING id", k=k)
+               for k in ("sync", "reconcile")]
+        taken = jobs.claim(tx, "general-worker")
+        assert taken is None or taken["id"] not in ids
+        assert [tx.val("SELECT state FROM oap.jobs WHERE id = :i", i=i) for i in ids] == ["queued", "queued"]
+        tx.run("DELETE FROM oap.jobs WHERE id = ANY(:i)", i=ids)
+        if taken is not None:
+            tx.run("UPDATE oap.jobs SET state = 'queued', locked_by = NULL, locked_at = NULL WHERE id = :i", i=taken["id"])
 
 
 def test_metrics_count_jobs_by_state(client):

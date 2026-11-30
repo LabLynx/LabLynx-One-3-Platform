@@ -1,11 +1,11 @@
 -- SPDX-License-Identifier: AGPL-3.0-only
 -- Copyright (c) 2026 LabLynx, Inc.
 --
--- 0004: keys carried from eLabFTW keep working, and move to the OCC's own form on first use.
+-- 0004: keys carried from 2.x keep working, and move to the OCC's own form on first use.
 --
--- A key carried from eLabFTW arrives as hash_scheme 'legacy-bcrypt': eLabFTW's bcrypt of the key's
+-- A key carried from 2.x arrives as hash_scheme 'legacy-bcrypt': 2.x's bcrypt of the key's
 -- secret. The first time the key is presented, the OCC checks it with bcrypt, then stores it as its own
 -- HMAC-SHA256 (hash_scheme 'hmac-sha256'), so bcrypt runs once per key. migrated_hash keeps the bcrypt
 -- hash the key was converted from, so the sync and the reconciliation still see the key as the row
--- eLabFTW holds; when the row changes on eLabFTW, the sync writes eLabFTW's version and clears it.
+-- 2.x holds; when the row changes on 2.x, the sync writes 2.x's version and clears it.
 ALTER TABLE occ.api_keys ADD COLUMN migrated_hash text;

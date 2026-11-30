@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields are eLabFTW's names; a line naming one of the platform's own routes is not covered
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the 2.x notebook's names; a line naming one of the platform's own routes is not covered
 """Read-only mode refuses writes, not reads sent as a POST: the structured query and the batch read
 answer every caller who may read while the site is read-only, the permission engine still decides
 what each caller sees, and every real write, and a POST to any other route, is still refused."""
@@ -80,9 +80,17 @@ def _routes(routes):
             yield r
 
 
-def test_only_the_two_read_routes_carry_the_mark(client):
+def test_only_the_four_read_routes_carry_the_mark(client):
     every = list(_routes(client.app.routes))
     assert len(every) > 50
     marked = sorted((tuple(sorted(r.methods)), r.path) for r in every
                     if getattr(getattr(r, "endpoint", None), "oap_reads_only", False))
-    assert marked == [(("POST",), "/api/v2/oap/query"), (("POST",), "/api/v2/oap/{kind:ownkind}/batch-read")]
+    # lxnum-123: begin (Entry Numbering, held from a Platform release)
+    # the fourth: an identifier rule's preview (records/identifiers.py), which answers what a rule would give and takes nothing
+    assert marked == [(("POST",), "/api/v2/oap/query"), (("POST",), "/api/v2/oap/teams/{team}/identifier-rule/preview"),
+                      (("POST",), "/api/v2/oap/{kind:ownkind}/batch-read"),
+                      (("POST",), "/api/v2/oap/{kind:ownkind}/where-found")]
+    # lxnum-123: instead
+    #> assert marked == [(("POST",), "/api/v2/oap/query"), (("POST",), "/api/v2/oap/{kind:ownkind}/batch-read"),
+    #>                   (("POST",), "/api/v2/oap/{kind:ownkind}/where-found")]
+    # lxnum-123: end

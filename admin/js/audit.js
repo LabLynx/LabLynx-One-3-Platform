@@ -50,6 +50,7 @@ export async function audit(el) {
   await load();
   el.append(h('h1', { tabindex: '-1' }, 'Audit log'),
     h('p', { class: 'lead' }, 'Every change, newest first. A category is a whole name, or its first part, such as team.'),
+    h('p', { class: 'lead' }, 'Nothing is left out, because every change the platform records is here.'),
     h('form', { role: 'search', class: 'bar', onsubmit: (e) => { e.preventDefault(); attempt(() => load()); } },
       h('div', { class: 'grow' }, field('Category', category)),
       field('From', since), field('To', until),

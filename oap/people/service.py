@@ -9,7 +9,7 @@ from ..audit import writer as audit
 from ..perms import engine
 from . import config as C
 
-# oap-vocabulary: begin compatibility-api - eLabFTW's team fields, answered by the Compatibility API (Charter Article 8)
+# oap-vocabulary: begin compatibility-api - the Compatibility API's team fields, answered by the Compatibility API (Charter Article 8)
 _TEAM_FIELDS = ("id", "name", "orgid", "visible", "user_create_tag", "force_exp_tpl", "force_res_tpl",
                 "users_canwrite_experiments", "users_canwrite_experiments_categories",
                 "users_canwrite_experiments_status", "users_canwrite_experiments_templates",
@@ -60,8 +60,23 @@ def get_team(tx, p, team):
     return _team_shape(r)
 
 
+def team_member_names(tx, p, team):
+    """Each active member of one team, by user number, first name and last name, and nothing else.
+    Only a team the caller is an active member of answers; any other answers as a team that does not exist, whoever is
+    asking, a site administrator included. A request confined to one team (a team-scope key acting) reads that team alone.
+    A member archived from the team or from the site is left out."""
+    team_id = _int(team, "team")
+    if team_id not in p.member_teams or (p.only_team is not None and team_id != p.only_team) \
+            or tx.val("SELECT 1 FROM oap.teams WHERE id = :t", t=team_id) is None:
+        raise errors.not_found()
+    rows = tx.all("SELECT u.id, u.firstname, u.lastname FROM oap.users u JOIN oap.memberships m ON m.user_id = u.id "
+                  "WHERE m.team_id = :t AND NOT m.is_archived AND u.archived_at IS NULL AND u.deleted_at IS NULL "
+                  "ORDER BY u.id", t=team_id)
+    return team_id, [{"userid": r["id"], "firstname": r["firstname"], "lastname": r["lastname"]} for r in rows]
+
+
 def create_team(tx, p, actor, body):
-    if not p.is_sysadmin:
+    if not p.is_sysadmin and not p.stands_in_for("api:teams.write"):
         raise errors.forbidden("Only a sysadmin can create a team.")
     if not p.can_write:
         raise errors.forbidden("This API key is read-only.")
@@ -87,11 +102,14 @@ MOST_ROWS = 10000      # the most one list answers, as on a record list
 
 
 def list_limit(v):
-    """A list's limit: a number from 0 to 10000, or 400. A limit out of range never reads as another list. Where a
-    list reads it, 0 asks for no limit, as on a record list."""
+    """A list's limit: -1 or a number from 0 to 10000, or 400. A limit out of range never reads as another list. Where a
+    list reads it, 0 asks for no limit, as on a record list, and -1 asks for everything up to MOST_ROWS, the most one
+    list answers: a larger list comes back cut there."""
     n = _int(v, "limit")
+    if n == -1:
+        return MOST_ROWS
     if n < 0 or n > MOST_ROWS:
-        raise errors.bad("limit must be between 0 and %d" % MOST_ROWS)
+        raise errors.bad("limit must be -1 or between 0 and %d" % MOST_ROWS)
     return n
 
 
@@ -102,7 +120,7 @@ def list_offset(v):
     return n
 
 
-# oap-vocabulary: begin compatibility-api - the preference names of the Compatibility API's GET /users/me, eLabFTW's names (Charter Article 8)
+# oap-vocabulary: begin compatibility-api - the preference names of the Compatibility API's GET /users/me, as 2.x names them (Charter Article 8)
 _NOTICES = ("comment_created", "event_deleted", "step_deadline", "user_created", "user_need_validation")
 PREFERENCES = ("allow_untrusted", "always_show_owned", "append_pdfs", "cjk_fonts", "disable_shortcuts", "display_mode", "entrypoint",
                "inc_files_pdf", "lang", "last_seen_version", "limit_nb", "orderby", "pdf_format", "pdf_sig", "sc_create", "sc_edit",
@@ -147,7 +165,7 @@ def get_user(tx, p, user):
     r = tx.one("SELECT * FROM oap.users WHERE id = :u AND deleted_at IS NULL", u=uid)
     if r is None:
         raise errors.not_found()
-    if uid != p.user_id and not p.is_sysadmin and not p.site_scope:
+    if uid != p.user_id and not p.is_sysadmin and not p.site_scope and not p.stands_in_for("api:users.read"):
         shared = tx.val("SELECT 1 FROM oap.memberships WHERE user_id = :u AND team_id = ANY(CAST(:t AS int[]))",
                         u=uid, t=sorted(p.admin_teams))
         if not shared:
@@ -165,7 +183,7 @@ def list_users(tx, p, q=None, limit=None, offset=None, team=None):
     """Members of the caller's teams; everybody for a sysadmin. limit/offset honored (2.x ignores them)."""
     where = ["u.deleted_at IS NULL"]
     params = {}
-    if not (p.is_sysadmin or p.site_scope):
+    if not (p.is_sysadmin or p.site_scope or p.stands_in_for("api:users.read")):
         where.append("EXISTS (SELECT 1 FROM oap.memberships m WHERE m.user_id = u.id AND "
                      "m.team_id = ANY(CAST(:mt AS int[])))")
         params["mt"] = sorted(p.member_teams)
@@ -173,7 +191,13 @@ def list_users(tx, p, q=None, limit=None, offset=None, team=None):
         where.append("EXISTS (SELECT 1 FROM oap.memberships m2 WHERE m2.user_id = u.id AND m2.team_id = :tt)")
         params["tt"] = _int(team, "team")
     if q:
-        where.append("(u.firstname || ' ' || u.lastname || ' ' || u.email) ILIKE :q")
+        if p.is_sysadmin or p.site_scope or p.stands_in_for("api:users.read"):
+            where.append("(u.firstname || ' ' || u.lastname || ' ' || u.email) ILIKE :q")
+        else:   # F-010: an address matches only where the caller may read it (their own, a team they administer)
+            where.append("((u.firstname || ' ' || u.lastname) ILIKE :q OR (u.email ILIKE :q AND (u.id = :me OR EXISTS "
+                         "(SELECT 1 FROM oap.memberships ma WHERE ma.user_id = u.id AND "
+                         "ma.team_id = ANY(CAST(:at AS int[]))))))")
+            params["me"], params["at"] = p.user_id, sorted(p.admin_teams)
         params["q"] = "%" + str(q).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
     sql = "SELECT u.* FROM oap.users u WHERE " + " AND ".join(where) + " ORDER BY u.lastname, u.firstname, u.id"
     if limit not in (None, "") and list_limit(limit):       # 0 asks for no limit, as on a record list
@@ -182,12 +206,52 @@ def list_users(tx, p, q=None, limit=None, offset=None, team=None):
     if offset not in (None, ""):
         sql += " OFFSET :off"
         params["off"] = list_offset(offset)
-    return [_user_shape(tx, r) for r in tx.all(sql, **params)]
+    rows = tx.all(sql, **params)
+    whole = addresses_readable(tx, p, [r["id"] for r in rows])
+    out = []
+    for r in rows:
+        u = _user_shape(tx, r)
+        if r["id"] not in whole:
+            u = _co_member(u, p)
+        if p.only_team is not None:
+            u["teams"] = [t for t in u["teams"] if t["id"] == p.only_team]
+        out.append(u)
+    return out
+
+
+def addresses_readable(tx, p, uids):
+    """The ids among uids whose email address (and whole account row) p may read: the person's own, anyone in a team p
+    administers, everyone for a sysadmin, a site key or an application holding api:users.read. Everyone else is a name
+    only (F-010; decided 2026-11-26)."""
+    uids = {int(u) for u in uids if u is not None}
+    if p.is_sysadmin or p.site_scope or p.stands_in_for("api:users.read"):
+        return uids
+    out = {u for u in uids if p.user_id is not None and u == int(p.user_id)}
+    rest = uids - out
+    if rest and p.admin_teams:
+        out |= {r["user_id"] for r in tx.all(
+            "SELECT DISTINCT user_id FROM oap.memberships WHERE user_id = ANY(CAST(:u AS int[])) "
+            "AND team_id = ANY(CAST(:t AS int[]))", u=sorted(rest), t=sorted(p.admin_teams))}
+    return out
+
+
+# What a member reads of a co-member they do not administer: who they are and the teams they share, as get_user's
+# rule would let them read no more (security code review of the 0.3.0 test copy, F-010). No email address: only the
+# person, an admin of a team they are in, a sysadmin and a site key read it (decided 2026-11-26). Nor
+# sign-in history, account flags or other teams.
+_CO_MEMBER = ("userid", "firstname", "lastname", "fullname", "initials", "orcid", "archived", "teams")
+
+
+def _co_member(u, p):
+    out = {k: u[k] for k in _CO_MEMBER}
+    out["teams"] = [t for t in u["teams"] if t["id"] in p.member_teams]
+    return out
 
 
 def create_user(tx, p, actor, body):
-    """Make a user (sysadmin): email, firstname, lastname, usergroup (2 admin, 4 user), team."""
-    if not p.is_sysadmin:
+    """Make a user (sysadmin, or a site-wide application key holding api:users.write): email, firstname, lastname,
+    usergroup (2 admin, 4 user), team."""
+    if not p.is_sysadmin and not p.stands_in_for("api:users.write"):
         raise errors.forbidden("Only a sysadmin can create a user.")
     if not p.can_write:
         raise errors.forbidden("This API key is read-only.")
@@ -221,8 +285,10 @@ def team_tags(tx, p, team, q=None):
     if q:
         where += " AND tg.tag ILIKE :q"
         params["q"] = "%" + str(q).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-    rows = tx.all("SELECT tg.id, tg.tag, tg.team_id, (SELECT count(*) FROM oap.record_tags rt JOIN oap.records r "
-                  "ON r.rid = rt.rid WHERE rt.tag_id = tg.id AND r.state <> 3) AS item_count, "
+    # item_count is every use of the tag, a deleted record's too, as 2.x counts it (COUNT over
+    # tags2entity, which a soft delete leaves in place); a team's tag list read 30 where 2.x read 90
+    rows = tx.all("SELECT tg.id, tg.tag, tg.team_id, (SELECT count(*) FROM oap.record_tags rt "
+                  "WHERE rt.tag_id = tg.id) AS item_count, "
                   "EXISTS (SELECT 1 FROM oap.favorite_tags f WHERE f.tag_id = tg.id AND f.user_id = :u) AS fav "
                   "FROM oap.tags tg WHERE " + where + " ORDER BY tg.tag", **params)
     return [{"id": r["id"], "tag": r["tag"], "item_count": r["item_count"], "is_favorite": 1 if r["fav"] else 0,
@@ -247,7 +313,7 @@ def extra_fields_keys(tx, p, q=None, limit=None):
 
 
 def info(tx, p, read_only, caller_can_write):
-    # oap-vocabulary: begin compatibility-api - the Compatibility API's /info counts, in eLabFTW's names (Charter Article 8)
+    # oap-vocabulary: begin compatibility-api - the Compatibility API's /info counts, in its own names (Charter Article 8)
     c = tx.one("""SELECT
         (SELECT count(*) FROM oap.users WHERE deleted_at IS NULL) AS all_users,
         (SELECT count(*) FROM oap.users WHERE deleted_at IS NULL AND archived_at IS NULL AND validated) AS active_users,
@@ -259,7 +325,7 @@ def info(tx, p, read_only, caller_can_write):
         (SELECT count(*) FROM oap.records WHERE timestamped AND timestamped_at > now() - interval '30 days') AS ts30,
         (SELECT coalesce(sum(size), 0) FROM oap.uploads WHERE state <> 3) AS upbytes""")
     return {
-        "elabftw_version": MIRRORED_API_VERSION, "elabftw_version_int": MIRRORED_API_VERSION_INT,
+        "compatibility_api_version": MIRRORED_API_VERSION, "compatibility_api_version_int": MIRRORED_API_VERSION_INT,
         "ts_balance": int(C.value(tx, "ts_balance", "0") or 0), "ts_limit": int(C.value(tx, "ts_limit", "0") or 0),
         "uploads_filesize_sum": int(c["upbytes"]), "uploads_filesize_sum_formatted": _human(int(c["upbytes"])),
         "all_users_count": c["all_users"], "active_users_count": c["active_users"], "items_count": c["items"],

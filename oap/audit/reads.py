@@ -40,6 +40,9 @@ def _leave(pool, request, category, principal, rec_id, count):
     detail, row = {"route": "%s %s" % (request.method, _CONVERTOR.sub("}", route.path))}, {}
     if count is not None:
         detail["count"] = count
+    team = getattr(request.state, "read_team", None)
+    if team is not None:
+        detail["team"] = team                # a read of one team's people names that team
     shown = request.query_params.get("format")
     if shown and shown != "binary":
         detail["format"] = shown

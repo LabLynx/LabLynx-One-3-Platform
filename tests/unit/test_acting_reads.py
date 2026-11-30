@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields are eLabFTW's names; a line naming one of the platform's own routes is not covered
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the 2.x notebook's names; a line naming one of the platform's own routes is not covered
 """What an application's key may read for a person, and what stands between a stolen key and that read.
 
 Redeeming a ticket opens an application session. Its token goes to the application's server, once, and comes back in
@@ -76,9 +76,12 @@ EVERYTHING = (IDENTITY,) + READ_PERMISSIONS + WRITE_PERMISSIONS
 NEEDS = {"records": "api:entries.read", "record": "api:entries.read", "comments": "api:entries.read", "uploads": "api:entries.read",
          "upload": "api:entries.read", "statuses": "api:teams.read", "tags": "api:teams.read", "groups": "api:teams.read",
          "team": "api:teams.read", "me": "api:users.read", "info": "api:site.read", "bookings": "api:items.read",
-         "query": "api:entries.read", "batch read": "api:entries.read", "extra fields": "api:entries.read", "history": "api:entries.read"}
+         "query": "api:entries.read", "batch read": "api:entries.read", "extra fields": "api:entries.read", "history": "api:entries.read",
+         "where found": "api:entries.read"}
 LISTED = tuple(sorted(NEEDS))
-OFF_THE_LIST = ("teams", "users", "config", "signature keys", "session", "requests", "keys", "one status")
+# "requests" left this list: open for the person's own requests only, proved in
+# test_request_actions_acting.py; asked with no person named it still gets the one refusal (the test below)
+OFF_THE_LIST = ("teams", "users", "config", "signature keys", "session", "keys", "one status")
 # Where the catalog has each, by method and path
 ON_THE_CATALOG = {"records": ("GET", "/api/v2/{kind}"), "record": ("GET", "/api/v2/{kind}/{id}"), "comments": ("GET", "/api/v2/{kind}/{id}/comments"),
                   "uploads": ("GET", "/api/v2/{kind}/{id}/uploads"), "upload": ("GET", "/api/v2/{kind}/{id}/uploads/{upload_id}"),
@@ -87,6 +90,7 @@ ON_THE_CATALOG = {"records": ("GET", "/api/v2/{kind}"), "record": ("GET", "/api/
                   "info": ("GET", "/api/v2/info"), "bookings": ("GET", "/api/v2/events"),
                   "query": ("POST", "/api/v2/oap/query"),
                   "batch read": ("POST", "/api/v2/oap/{kind}/batch-read"), "extra fields": ("GET", "/api/v2/oap/{kind}/extra-fields"),
+                  "where found": ("POST", "/api/v2/oap/{kind}/where-found"),
                   "history": ("GET", "/api/v2/oap/{kind}/{id}/changelog"), "teams": ("GET", "/api/v2/teams"), "users": ("GET", "/api/v2/users"),
                   "config": ("GET", "/api/v2/config"), "signature keys": ("GET", "/api/v2/users/me/sig_keys"), "session": ("GET", "/api/v2/oap/session"),
                   "requests": ("GET", "/api/v2/oap/request_actions"), "keys": ("GET", "/api/v2/apikeys"),
@@ -99,6 +103,7 @@ AS_RECORDED = {"records": "GET /api/v2/{kind}", "record": "GET /api/v2/{kind}/{r
                "statuses": "GET /api/v2/teams/{team}/{lookup}", "tags": "GET /api/v2/teams/{team}/tags", "groups": "GET /api/v2/teams/{team}/teamgroups",
                "team": "GET /api/v2/teams/{team}", "me": "GET /api/v2/users/{user}", "info": "GET /api/v2/info", "bookings": "GET /api/v2/events",
                "query": "POST /api/v2/oap/query", "batch read": "POST /api/v2/oap/{kind}/batch-read", "extra fields": "GET /api/v2/oap/{kind}/extra-fields",
+               "where found": "POST /api/v2/oap/{kind}/where-found",
                "history": "GET /api/v2/oap/{kind}/{rec_id}/changelog"}
 WHOLE_DAY = {"start": "2000-01-01T00:00:00", "end": "2200-01-01T00:00:00"}
 
@@ -149,7 +154,7 @@ class Sealed:
         """An application as the Host installs it: its package approved and wanted, and its first key."""
         app = _next("sealed")
         client, world = self.client, self.world
-        pkg = uploaded(client, world, app, "1.0.0", tuple(permissions))
+        pkg = uploaded(client, world, app, "1.0.0", tuple(permissions), extra={"key": {"act_for": scope}} if scope else None)
         assert approve(client, world, pkg).status_code == 200
         r = client.put("%s/%s" % (WANTED, app), json=dict({"package_id": pkg["id"]}, **({"scope": scope} if scope else {})), headers=world.h("sys"))
         assert r.status_code == 200, r.text
@@ -225,6 +230,7 @@ class Sealed:
                 "info": ("GET", "/api/v2/info", None), "bookings": ("GET", "/api/v2/events?start=%(start)s&end=%(end)s" % WHOLE_DAY, None),
                 "query": ("POST", QUERY, {"from": "entries", "select": ["id", "title"]}),
                 "batch read": ("POST", "/api/v2/oap/entries/batch-read", {"ids": [self.entry]}),
+                "where found": ("POST", "/api/v2/oap/entries/where-found", {"word": "a", "teams": [self.a]}),
                 "extra fields": ("GET", "/api/v2/oap/entries/extra-fields", None), "history": ("GET", "/api/v2/oap/entries/%d/changelog" % self.entry, None)}
 
 
@@ -258,7 +264,14 @@ def setting_on(cfg):
 
 
 def _body(r):
-    return r.json() if "json" in r.headers.get("content-type", "") else r.content
+    """The answer to compare. /info's server_time is the clock at the moment of the read, so two reads a second
+    apart differ there and nowhere else; it is left out (the gate once failed on that alone)."""
+    if "json" not in r.headers.get("content-type", ""):
+        return r.content
+    out = r.json()
+    if isinstance(out, dict) and "server_time" in out:
+        out = {k: v for k, v in out.items() if k != "server_time"}
+    return out
 
 
 def _catalog():
@@ -290,8 +303,12 @@ def test_the_list_above_is_on_the_catalog():
 
 
 def test_the_catalog_opens_exactly_the_reads_on_the_list():
-    reads = {ON_THE_CATALOG["query"], ON_THE_CATALOG["batch read"]}
+    reads = {ON_THE_CATALOG["query"], ON_THE_CATALOG["batch read"], ON_THE_CATALOG["where found"]}
     marked = {_route(e) for e in _catalog() if e.get("act_for") and (e["method"] == "GET" or _route(e) in reads)}
+    # The team member names route is proved in test_team_member_names.py, written before it is built; left out here so
+    # this test holds both before and after it is added to the catalog. Nothing else may join the list unseen.
+    # The request actions route likewise, in test_request_actions_acting.py
+    marked = {m for m in marked if m[1] not in ("/api/v2/oap/teams/{team_id}/member-names", "/api/v2/oap/request_actions")}
     assert marked == {ON_THE_CATALOG[n] for n in LISTED}
 
 

@@ -16,7 +16,15 @@ identifier decides who signs in:
   * An identifier nobody holds, arriving with an address no account holds, makes a new account when the
     site allows it (auth/signup.py), and binds to it at that sign-in.
   * An answer with no identifier is refused.
+  * An account bound to an identifier at ANOTHER enabled provider is refused, with binding on or off: an
+    address asserted by one provider never signs in as an account another provider vouches for.
   * A rejected identifier is refused, with binding on or off.
+
+MORE THAN ONE PROVIDER. An account seen at one enabled provider is never signed in through another
+(bound_elsewhere). An account that has not yet been seen at any enabled provider (one made ahead of its first
+sign-in, or carried over from a 2.x whose providers arrive enabled) signs in for the first time only through the
+provider a site administrator names (signin_first_provider, set_first_provider), with binding on or off; with none
+named it is refused and audited, so no provider can claim it by asserting its address first. With one enabled provider nothing is named and nothing changes.
 
 Sign-in never moves an identifier from one account to another, with binding on or off: the store
 holds each (provider, identifier) pair once, for one account.
@@ -57,12 +65,17 @@ ATTRIBUTE = "signin_identifier_attribute"
 SINCE = "signin_identifier_since"
 PREFLIGHT = "signin_binding_preflight"
 REJECTED = "signin_rejected_identifiers"
-NAMES = frozenset((ON, ATTRIBUTE, SINCE, PREFLIGHT, REJECTED))
+FIRST = "signin_first_provider"
+NAMES = frozenset((ON, ATTRIBUTE, SINCE, PREFLIGHT, REJECTED, FIRST))
 
 REFUSED_REJECTED = "A site administrator rejected this sign-in identity, so it cannot sign in here."
 REFUSED_HELD = "This sign-in identity belongs to another account. Ask a site administrator."
 REFUSED_DIFFERENT = ("This account is bound to a different sign-in identity at the identity provider. "
                      "Ask a site administrator.")
+REFUSED_ELSEWHERE = ("This account signs in through a different identity provider, so this one cannot sign in "
+                     "as it. Ask a site administrator.")
+REFUSED_FIRST = ("This account has not signed in here yet, and this site has more than one identity provider, so its "
+                 "first sign-in goes through the provider a site administrator names. Ask a site administrator.")
 REFUSED_NONE = "The identity provider sent no identifier for this person, so the sign-in cannot be checked."
 
 
@@ -137,6 +150,32 @@ def bound(tx, user_id, idp_id):
                                          "ORDER BY first_seen_at", u=user_id, i=idp_id, since=since(tx))]
 
 
+def bound_elsewhere(tx, user_id, idp_id):
+    """The ENABLED providers other than this one at which this account has an identifier (since the identifier's source
+    was set). A disabled provider signs nobody in, so moving everyone to a new provider needs no clearing."""
+    return [r["idp_id"] for r in tx.all("SELECT DISTINCT i.idp_id FROM oap.user_identities i JOIN oap.idps p ON p.id = i.idp_id "
+                                        "WHERE i.user_id = :u AND i.idp_id <> :i AND p.enabled AND "
+                                        "(CAST(:since AS timestamptz) IS NULL OR i.last_seen_at >= :since) "
+                                        "ORDER BY i.idp_id", u=user_id, i=idp_id, since=since(tx))]
+
+
+def first_provider(tx):
+    """The provider an account never seen at any enabled provider signs in through for the first time, or None."""
+    v = (_get(tx, FIRST) or "").strip()
+    return int(v) if v.isdigit() else None
+
+
+def _first_sign_in_refused(tx, user_id, idp_id):
+    """True when this is the account's first sign-in at a site with two or more enabled providers and this is not the
+    provider named for first sign-ins. Seen means an identifier at an enabled provider, whenever."""
+    if (tx.val("SELECT count(*) FROM oap.idps WHERE enabled") or 0) < 2:
+        return False
+    if tx.val("SELECT 1 FROM oap.user_identities i JOIN oap.idps p ON p.id = i.idp_id WHERE i.user_id = :u "
+              "AND p.enabled LIMIT 1", u=user_id):
+        return False
+    return first_provider(tx) != idp_id
+
+
 def _holder(tx, idp_id, ident):
     return tx.val("SELECT user_id FROM oap.user_identities WHERE idp_id = :i AND name_id = :n", i=idp_id, n=ident)
 
@@ -156,6 +195,10 @@ def admit(tx, login, request_id=None):
     if ident and is_rejected(tx, login.idp_id, ident):
         raise Refused(REFUSED_REJECTED, "rejected", by_email, login.idp_id, ident, _holder(tx, login.idp_id, ident))
     if not is_on(tx):
+        if by_email is not None and bound_elsewhere(tx, by_email, login.idp_id):
+            raise Refused(REFUSED_ELSEWHERE, "bound at another provider", by_email, login.idp_id, ident)
+        if by_email is not None and _first_sign_in_refused(tx, by_email, login.idp_id):
+            raise Refused(REFUSED_FIRST, "first sign-in at a provider not named for it", by_email, login.idp_id, ident)
         if by_email is None:
             by_email = signup.create(tx, login, request_id)
         if ident:
@@ -169,11 +212,15 @@ def admit(tx, login, request_id=None):
             raise signup.Refused(signup.RETIRED)      # the identifier's account is archived or deleted
         _record(tx, held, login, ident)
         return held
+    if by_email is not None and _first_sign_in_refused(tx, by_email, login.idp_id):
+        raise Refused(REFUSED_FIRST, "first sign-in at a provider not named for it", by_email, login.idp_id, ident)
     if by_email is None:
         by_email = signup.create(tx, login, request_id)
     tx.val("SELECT id FROM oap.users WHERE id = :u FOR UPDATE", u=by_email)   # two first sign-ins must not both bind
     if bound(tx, by_email, login.idp_id):
         raise Refused(REFUSED_DIFFERENT, "a different identifier for a bound account", by_email, login.idp_id, ident)
+    if bound_elsewhere(tx, by_email, login.idp_id):
+        raise Refused(REFUSED_ELSEWHERE, "bound at another provider", by_email, login.idp_id, ident)
     _record(tx, by_email, login, ident)
     audit.write(tx, audit.Actor(kind="user", user_id=by_email), "auth.bind", target="user",
                 detail={"user": by_email, "idp": login.idp_id, "identifier": ident})
@@ -314,6 +361,18 @@ def turn_on(tx, by):
     audit.write(tx, audit.Actor(kind="user", user_id=by), "auth.binding", target="switch", old="0", new="1")
 
 
+def set_first_provider(tx, idp_id, by):
+    """Name the provider through which an account never seen at any enabled provider signs in for the first time on a
+    site with more than one enabled provider (None clears it, and such a first sign-in is then refused)."""
+    _sysadmin(tx, by)
+    if idp_id is not None and not tx.val("SELECT id FROM oap.idps WHERE id = :i", i=idp_id):
+        raise BindingError("There is no identity provider %s." % idp_id)
+    old = first_provider(tx)
+    _put(tx, FIRST, "" if idp_id is None else str(int(idp_id)), by)
+    audit.write(tx, audit.Actor(kind="user", user_id=by), "auth.binding", target="first-provider",
+                old=old, new=idp_id)
+
+
 def turn_off(tx, by):
     _sysadmin(tx, by)
     _put(tx, ON, "0", by)
@@ -366,4 +425,4 @@ def reject(tx, by, idp_id, identifier_=None, user_id=None):
 def status(tx):
     return {"on": is_on(tx), "source": ("attribute " + attribute(tx)) if attribute(tx) else "NameID",
             "since": (since(tx).isoformat() if since(tx) else None), "preflight": recorded_preflight(tx),
-            "rejected": _rejected(tx)}
+            "rejected": _rejected(tx), "first_provider": first_provider(tx)}

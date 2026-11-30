@@ -28,7 +28,7 @@ def worked_out(records, team_names, team=None):
             continue
         meta = rec["metadata"]
         meta = json.loads(meta) if isinstance(meta, str) else (meta or {})
-        groups = {str(g["id"]): g["name"] for g in (meta.get("elabftw") or {}).get("extra_fields_groups") or []}
+        groups = {str(g["id"]): g["name"] for g in (meta.get("lablynx") or {}).get("extra_fields_groups") or []}
         raw = list((meta.get("extra_fields") or {}).items())
 
         def place(pair):

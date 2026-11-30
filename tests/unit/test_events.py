@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields are eLabFTW's names; a line naming one of the platform's own routes is not covered
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the 2.x notebook's names; a line naming one of the platform's own routes is not covered
 """Bookings and request actions (on a record, and across records): the booking rules, overlap 409,
 who may move and cancel, both time forms (ISO 8601 and the 2.x form), and requests with their notification."""
 import datetime as dt
@@ -164,3 +164,32 @@ def test_request_actions(client, world, pool):
     assert client.delete("/api/v2/experiments/%d/request_actions/%d" % (xid, rid2),
                          headers=world.h("alice")).status_code == 204
     assert _audit(pool, "request.create") and _audit(pool, "request.update") and _audit(pool, "request.delete")
+
+
+def test_bookings_are_the_current_teams_for_a_person_in_two_teams(client, world, pool, cfg):
+    """A person in teams A and B, working in A, lists A's bookings only, and in B only B's,
+    as 2.x does; a site-scope key still reads across teams, and with scope=team only its own team's."""
+    from oap.auth import apikeys
+    pepper = apikeys.read_pepper(cfg.api_key_pepper_file)
+    with pool.tx() as tx:
+        uid = tx.val("INSERT INTO oap.users (email, firstname, lastname, validated) "
+                     "VALUES ('tess@example.com', 'Tess', 'Test', true) RETURNING id")
+        for t in ("A", "B"):
+            tx.run("INSERT INTO oap.memberships (user_id, team_id) VALUES (:u, :t)", u=uid, t=world.teams[t])
+        _k, key_a = apikeys.create(tx, pepper, uid, world.teams["A"], "tess-a", can_write=True)
+        _k, key_b = apikeys.create(tx, pepper, uid, world.teams["B"], "tess-b", can_write=True)
+    ia = _item(client, world)
+    ib = _id(client.post("/api/v2/items", json={"title": "Bookable in B"}, headers=world.h("bea")))
+    assert client.patch("/api/v2/items/%d" % ib, json={"is_bookable": 1}, headers=world.h("bea")).status_code == 200
+    ea = _id(client.post("/api/v2/events/%d" % ia, json={"start": _t(6, 9), "end": _t(6, 10)}, headers=world.h("alice")))
+    eb = _id(client.post("/api/v2/events/%d" % ib, json={"start": _t(6, 11), "end": _t(6, 12)}, headers=world.h("bea")))
+    win = {"start": _t(5, 0), "end": _t(8, 0)}
+    in_a = {x["id"] for x in client.get("/api/v2/events", params=win, headers={"Authorization": key_a}).json()}
+    in_b = {x["id"] for x in client.get("/api/v2/events", params=win, headers={"Authorization": key_b}).json()}
+    assert ea in in_a and eb not in in_a, in_a
+    assert eb in in_b and ea not in in_b, in_b
+    site = {x["id"] for x in client.get("/api/v2/events", params=win, headers=world.h("sys_site")).json()}
+    assert {ea, eb} <= site
+    site_team = {x["id"] for x in client.get("/api/v2/events", params=dict(win, scope="team"),
+                                             headers=world.h("sys_site")).json()}
+    assert ea not in site_team and eb not in site_team

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields are eLabFTW's names; a line naming one of the platform's own routes is not covered
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the 2.x notebook's names; a line naming one of the platform's own routes is not covered
 """The structured read-only query: fields, conditions, grouping, paging, the
 permission filter applied first, refusal of anything outside the closed tables, the READ ONLY
 transaction, and 413 for a plan over the cost limit or a run over the time limit."""
@@ -159,3 +159,49 @@ def test_a_runaway_query_is_stopped_at_the_time_limit(client, world, recs, cfg, 
             tx.run("DELETE FROM oap.records WHERE elabid LIKE 'runaway-%'")
     # the connection is healthy afterwards
     assert _q(client, world, select=["title"], limit=1).status_code == 200
+
+
+def test_the_notebooks_narrowing_shapes(client, world, recs):
+    """The where entries the Notebook's reportdata sends to narrow a Query or tile read: a yes/no
+    field = true or false, and a moment or a date compared with a 'YYYY-MM-DD' bound. Each answers as the Notebook's own
+    filter expects, so a narrowed read never drops a row the Notebook would keep."""
+    def titles(*where):
+        r = _q(client, world, select=["title"], where=list(where), order_by=["title"])
+        assert r.status_code == 200, r.text
+        return [row[0] for row in r.json()["rows"] if row[0].startswith("Q ")]
+    assert titles({"field": "locked", "op": "=", "value": False}) == ["Q alpha", "Q beta", "Q gamma"]
+    assert titles({"field": "locked", "op": "=", "value": True}) == []
+    assert titles({"field": "timestamped", "op": "=", "value": False}) == ["Q alpha", "Q beta", "Q gamma"]
+    assert titles({"field": "modified_at", "op": ">=", "value": "2000-01-01"}) == ["Q alpha", "Q beta", "Q gamma"]
+    assert titles({"field": "modified_at", "op": "<=", "value": "2000-01-01"}) == []
+    assert titles({"field": "date", "op": ">=", "value": "2026-03-13"},
+                  {"field": "date", "op": "<=", "value": "2026-05-17"}) == ["Q beta", "Q gamma"]
+
+
+def test_the_notebooks_grouped_count_and_named_value_shapes(client, world, recs):
+    """What the Notebook sends for a count tile and for a status or category filter, with
+    the site-scope key as a dashboard reads: the records of a team grouped by status.title and category.title with
+    count, which must add up, group for group, to the rows the same where reads one by one; and status.title `in` the
+    values it holds, which must read exactly the rows holding them, and nothing for a value none holds."""
+    team = {"field": "team", "op": "in", "value": [world.teams["A"]]}
+    r = _q(client, world, who="sys_site", select=["id", "status.title", "category.title"], where=[team],
+           order_by=["id"], limit=10000)
+    assert r.status_code == 200, r.text
+    rows = r.json()["rows"]
+    assert len(rows) >= 3
+    want = {}
+    for _id, st, cat in rows:
+        want[(st, cat)] = want.get((st, cat), 0) + 1
+    g = _q(client, world, who="sys_site", group_by=["status.title", "category.title"], aggregates=["count"],
+           where=[team], order_by=["status.title", "category.title"], limit=10000)
+    assert g.status_code == 200, g.text
+    assert g.json()["columns"] == ["status.title", "category.title", "count"]
+    assert {(a, b): n for a, b, n in g.json()["rows"]} == want
+    held = sorted({st for _id, st, _c in rows if st is not None})
+    if held:
+        r = _q(client, world, who="sys_site", select=["id"], order_by=["id"], limit=10000,
+               where=[team, {"field": "status.title", "op": "in", "value": held}])
+        assert [x[0] for x in r.json()["rows"]] == [x[0] for x in rows if x[1] is not None]
+    none = _q(client, world, who="sys_site", select=["id"], where=[team, {"field": "status.title", "op": "in",
+                                                                           "value": ["No such status at all"]}])
+    assert none.status_code == 200 and none.json()["rows"] == []

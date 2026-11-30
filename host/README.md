@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 <!-- Copyright (c) 2026 LabLynx, Inc. -->
 # LabLynx Open Application Platform Host (LabLynx OAP Host)
 
@@ -18,3 +18,7 @@ can change them. Going back to an older version is a command on the server for t
   key that sealed it. That key proves the sealing works. Trust it on a demonstration server only.
 
 Commands: `python -m oap_host --help`. The Host needs Python 3.12 or later and the `cryptography` library.
+
+---
+
+Copyright © 2026 LabLynx, Inc. Licensed under the Creative Commons Attribution 4.0 International License (CC BY 4.0). https://creativecommons.org/licenses/by/4.0/

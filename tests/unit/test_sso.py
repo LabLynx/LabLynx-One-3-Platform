@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields are eLabFTW's names; a line naming one of the platform's own routes is not covered
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the 2.x notebook's names; a line naming one of the platform's own routes is not covered
 """Single sign-on end to end through HTTP, against a local test identity provider
 (tests/saml_idp_local.py) that signs its own assertions with a throwaway key. Nothing is sent to a
 real identity provider: the browser's part (carrying the request out and the response back) is
@@ -145,6 +145,41 @@ def test_email_is_matched_without_regard_to_case(app, idp, world):
     assert b.get("/api/v2/oap/session").json()["userid"] == world.users["bob"]
 
 
+def _two_team_person(pool, world, email):
+    with pool.tx() as tx:
+        uid = tx.val("INSERT INTO oap.users (email, firstname, lastname, validated) VALUES (:e, 'Hint', 'Test', true) RETURNING id", e=email)
+        for t in ("A", "B"):
+            tx.run("INSERT INTO oap.memberships (user_id, team_id) VALUES (:u, :t)", u=uid, t=world.teams[t])
+    return uid
+
+
+def test_a_first_sign_in_starts_in_the_team_the_application_names(app, idp, world, pool):
+    """A person the platform has never seen, sent by LabLynx.One with their last team on 2.x,
+    starts in that team, not their first; once the platform has a session of theirs, that session's team wins."""
+    _two_team_person(pool, world, "hint-b@example.com")
+    b = browser(app)
+    _r, _l, _q, req = start(b, team=world.teams["B"])
+    assert finish(b, idp, req.get("ID"), email="hint-b@example.com").status_code == 302
+    assert b.get("/api/v2/oap/session").json()["team"] == world.teams["B"]
+    b2 = browser(app)                       # seen now: the latest session's team, whatever is named
+    _r, _l, _q, req = start(b2, team=world.teams["A"])
+    assert finish(b2, idp, req.get("ID"), email="hint-b@example.com").status_code == 302
+    assert b2.get("/api/v2/oap/session").json()["team"] == world.teams["B"]
+
+
+def test_a_named_team_the_person_is_not_in_opens_nothing(app, idp, world, pool):
+    _two_team_person(pool, world, "hint-c@example.com")
+    b = browser(app)
+    _r, _l, _q, req = start(b, team=world.teams["C"])
+    assert finish(b, idp, req.get("ID"), email="hint-c@example.com").status_code == 302
+    assert b.get("/api/v2/oap/session").json()["team"] == min(world.teams["A"], world.teams["B"])
+    b2 = browser(app)                       # and with no team named, as before: the first team
+    _two_team_person(pool, world, "hint-d@example.com")
+    _r, _l, _q, req = start(b2)
+    assert finish(b2, idp, req.get("ID"), email="hint-d@example.com").status_code == 302
+    assert b2.get("/api/v2/oap/session").json()["team"] == min(world.teams["A"], world.teams["B"])
+
+
 def test_a_response_signed_as_a_whole_is_accepted(app, idp, world):
     b = browser(app)
     _r, _l, _q, req = start(b)
@@ -215,6 +250,28 @@ def test_not_yet_valid_assertion_is_refused(app, idp):
 
 def test_untrusted_issuer_is_refused(app, idp):
     _refused(app, idp, words="does not trust", issuer="https://unknown-idp.invalid/metadata")
+
+
+def test_a_person_in_no_team_is_refused_and_given_no_session(app, idp, world, pool):
+    """User Manual, Signing in: "Your account exists but belongs to no team." The account is real, the identity
+    provider vouches for it, and the platform still refuses: the refusal names the missing team, sets no session
+    cookie and leaves no session row. The only thing missing is the team: once an administrator adds the person to
+    one, the same sign-in succeeds, so the refusal is about membership and not about the account."""
+    email = "no-team-p5@example.com"
+    with pool.tx() as tx:
+        uid = tx.val("INSERT INTO oap.users (email, firstname, lastname, validated) VALUES (:e, 'Nora', 'Teamless', true) "
+                     "RETURNING id", e=email)
+        assert tx.val("SELECT count(*) FROM oap.memberships WHERE user_id = :u", u=uid) == 0
+    _refused(app, idp, words="not a member of any team", email=email)
+    with pool.tx() as tx:
+        sessions = tx.val("SELECT count(*) FROM oap.sessions WHERE user_id = :u", u=uid)
+    assert sessions == 0
+    with pool.tx() as tx:
+        tx.run("INSERT INTO oap.memberships (user_id, team_id) VALUES (:u, :t)", u=uid, t=world.teams["A"])
+    b = browser(app)
+    _r, _l, _q, req = start(b)
+    assert finish(b, idp, req.get("ID"), email=email).status_code == 302
+    assert b.get("/api/v2/oap/session").json()["team"] == world.teams["A"]
 
 
 def test_unknown_email_is_refused(app, idp):
@@ -296,6 +353,8 @@ def test_post_binding_provider_gets_a_signed_posted_request(app, idp, pool, cfg)
     other = LocalIdP(entityid="https://idp-post.test.invalid/metadata")
     with pool.tx() as tx:
         other.install(tx, binding=CODE_POST, name="Posting provider")
+        # the person signing in was seen at the first provider, which would vouch for them: set it aside
+        tx.run("UPDATE oap.idps SET enabled = false WHERE id = :i", i=idp.id)
     try:
         b = browser(app)
         r = b.get("/auth/saml/login", params={"idp": other.id})
@@ -313,6 +372,7 @@ def test_post_binding_provider_gets_a_signed_posted_request(app, idp, pool, cfg)
     finally:
         with pool.tx() as tx:
             tx.run("UPDATE oap.idps SET enabled = false WHERE id = :i", i=other.id)
+            tx.run("UPDATE oap.idps SET enabled = true WHERE id = :i", i=idp.id)
 
 
 # ------------------------------------------------------------------------------ metadata
@@ -378,11 +438,15 @@ def test_logout_request_with_a_bad_signature_is_refused(app, idp):
 
 
 def test_unsigned_logout_request_ends_only_this_browsers_session(app, idp):
+    """The unsigned-logout rule as revised by the 3.0.2 security review: an unsigned request counts only when the browser came from the
+    provider's own pages, and then ends only that browser's session (test_review_302_findings proves a link from
+    anywhere else ends nothing)."""
     b, nid = _signed_in(app, idp)
     q = idp.redirect_query("SAMLRequest", idp.logout_request(SP_ENTITY, SLS, nid), sign=False)
-    assert browser(app).get("/auth/saml/sls?" + q).status_code == 302     # another browser: nothing ends
+    from_idp = {"Referer": idp.slo_url}
+    assert browser(app).get("/auth/saml/sls?" + q, headers=from_idp).status_code == 302   # another browser: nothing ends
     assert b.get("/api/v2/oap/session").status_code == 200
-    assert b.get("/auth/saml/sls?" + q).status_code == 302                # the person's own browser
+    assert b.get("/auth/saml/sls?" + q, headers=from_idp).status_code == 302              # the person's own browser
     assert b.get("/api/v2/oap/session").status_code == 401
 
 
@@ -505,3 +569,64 @@ def test_sha1_and_foreign_transforms_are_refused():
     a = xmldsig.parse(xml_text.replace('URI="#', 'URI="#other', 1)).find(saml.SAML, "Assertion")
     with pytest.raises(xmldsig.SignatureError):
         xmldsig.verify(a, [i.cert])
+
+
+
+def test_two_tabs_signing_in_from_long_pages_get_answers_a_proxy_passes(app, idp, world):
+    """Two tabs start a sign-in from pages near the 2,048-character limit, then both finish. Every answer's header
+    block (the pending-request cookie beside the identity provider's address, or beside the page) stays within the 4 KB
+    nginx reads an answer's headers into (proxy_buffer_size), and both sign-ins complete, on the page or its path."""
+    def size(r):
+        return 160 + sum(len(k) + len(v) + 4 for k, v in r.headers.multi_items())     # 160: status line, date, server
+    b = browser(app)
+    pages = ["/one?tab=1&q=" + "a" * 2030, "/two?tab=2&q=" + "b" * 2030]
+    started = []
+    for page in pages:
+        r, _l, _q, req = start(b, next=page)
+        assert size(r) <= 4096, size(r)
+        started.append(req.get("ID"))
+    for page, rid in zip(pages, started):
+        r = finish(b, idp, rid)
+        assert r.status_code == 302 and r.headers["location"] in (page, page.split("?", 1)[0]), r.headers["location"][:60]
+        assert size(r) <= 4096, size(r)
+
+
+ESCAPED_LONGEST = ("/one?" + '"' * 2043, "/" + "é" * 2047, "/" + '"' * 2047, "/one?q=" + "\U0001f600" * 2041,
+                   "/a" + "/b" * 1023, "/one?q=" + "a b" * 680)
+
+
+@pytest.mark.parametrize("page", ESCAPED_LONGEST)
+def test_a_page_an_address_escapes_still_gives_answers_a_proxy_passes(app, idp, world, page):
+    """A page of the longest length allowed whose characters an address escapes (quotes, accented letters, emoji,
+    slashes and spaces form-encoded) once made a Location of three to twelve times its length. Every answer on the way, the
+    identity provider's redirect and the acs redirect to the page, now stays within nginx's 4 KB answer headers, and the
+    address the browser is sent to within the front's 8 KB request line; the sign-in lands on the page, its path or "/"."""
+    def size(r):
+        return 160 + sum(len(k) + len(v) + 4 for k, v in r.headers.multi_items())     # 160: status line, date, server
+    assert len(page) <= 2048
+    b = browser(app)
+    r, _l, _q, req = start(b, next=page)
+    assert size(r) <= 4096, size(r)
+    r = finish(b, idp, req.get("ID"))
+    assert r.status_code == 302, r.text
+    assert size(r) <= 4096 and len(r.headers["location"]) <= 8192 - 20, size(r)
+    from urllib.parse import unquote
+    assert unquote(r.headers["location"]) in (page, page.split("?", 1)[0], "/"), r.headers["location"][:60]
+
+
+def test_safe_next_bounds_a_page_by_its_escaped_length():
+    """safe_next keeps a page whole while its fully escaped length is within NEXT_ESCAPED_LIMIT (so every plain
+    page of 2048 characters), and otherwise trims it to its path, then to "/", never to anything that is not a prefix."""
+    from urllib.parse import quote
+    plain = ("/" + "a" * 2047, "/one?q=" + "a" * 2041, "/x/y?z=1#f")
+    for page in plain:
+        assert saml.safe_next(page, BASE) == page
+    for page in ESCAPED_LONGEST + ("/" + "é" * 400 + "?q=1", "/p?" + '"' * 900):
+        got = saml.safe_next(page, BASE)
+        assert len(quote(got, safe="")) <= saml.NEXT_ESCAPED_LIMIT, page[:20]
+        assert got in (page, page.split("?", 1)[0], "/") and page.startswith(got), (page[:20], got[:20])
+    # at the limit exactly: kept; one escaped byte past it: trimmed
+    at = "/" + "a" * (saml.NEXT_ESCAPED_LIMIT - 3 - 2400) + "\u00e9" * 400     # %2F + letters + 400 escaped e-acutes, 6 bytes each
+    assert len(quote(at, safe="")) == saml.NEXT_ESCAPED_LIMIT and saml.safe_next(at, BASE) == at
+    over = "/q?" + "a" * (saml.NEXT_ESCAPED_LIMIT - 6 - 2400) + "\u00e9" * 400  # %2Fq%3F = 7: one byte over
+    assert len(quote(over, safe="")) > saml.NEXT_ESCAPED_LIMIT and saml.safe_next(over, BASE) == "/q"

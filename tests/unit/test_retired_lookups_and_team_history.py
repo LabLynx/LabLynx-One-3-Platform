@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives statuses, categories and records through the Compatibility API (Charter Article 8), whose paths, bodies and fields are eLabFTW's names; the audit log read is the platform's own route
+# oap-vocabulary: compatibility-api - drives statuses, categories and records through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the 2.x notebook's names; the audit log read is the platform's own route
 """A retired status stays readable, and a team's history is read in pages.
 
   * GET /api/v2/teams/{id}/experiments_status with state=all also lists the team's retired statuses and categories,
@@ -40,9 +40,9 @@ def _rid(pool, eid):
 
 
 def _imported(pool, eid, target, new, old=None):
-    """A history row as the import from 2.x writes it: origin elabftw-import, an original date, no team."""
+    """A history row as the import from 2.x writes it: origin 2x-import, an original date, no team."""
     payload = {"actor_kind": "system", "category": "record.update", "kind_id": 1, "record_id": eid,
-               "rid": _rid(pool, eid), "target": target, "new_value": str(new), "origin": "elabftw-import",
+               "rid": _rid(pool, eid), "target": target, "new_value": str(new), "origin": "2x-import",
                "orig_at": "2026-01-05T10:00:00+00:00"}
     if old is not None:
         payload["old_value"] = str(old)
@@ -237,5 +237,5 @@ def test_a_target_too_long_is_refused(client, world):
 def test_a_copied_row_still_says_where_it_came_from(client, world, history):
     events, _ = _pages(client, world.h("sys"), team=world.teams["A"], target="status", limit=1000)
     row = next(e for e in events if e["id"] == history["imported"][1])
-    assert (row["origin"], row["team_id"], row["new_value"], row["old_value"]) == ("elabftw-import", None, "8", "7")
+    assert (row["origin"], row["team_id"], row["new_value"], row["old_value"]) == ("2x-import", None, "8", "7")
     assert row["orig_at"] and json.dumps(row)

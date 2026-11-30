@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
 """Errors in the mirror API's envelope: {code, message, description} with the HTTP status in code,
-as eLabFTW answers."""
+as the Compatibility API answers."""
 
 
 class OAPError(Exception):
@@ -22,6 +22,16 @@ def bad(message, description=""):
 
 def forbidden(message="You do not have permission to do that.", description=""):
     return OAPError(403, message, description)
+
+
+# 2.x's own answer to a record the caller may not see (read on 2.x, 2026-11-10). A Compatibility API caller
+# gets it, not a 404, because LabLynx decided to match 2.x.
+NOT_ALLOWED_MESSAGE = "Sorry, you are not allowed to perform that action."
+
+
+def not_allowed():
+    """The 403 the Compatibility API answers for a record that exists but that the caller may not see."""
+    return OAPError(403, NOT_ALLOWED_MESSAGE)
 
 
 def not_found(message="Nothing to show with this id", description=""):

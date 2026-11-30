@@ -112,9 +112,11 @@ function changes(form, groups, conf) {
   return out;
 }
 
-const secretWords = (isSet) => (isSet
-  ? 'A password is stored. It cannot be read back. Type here only to replace it.'
-  : 'No password is stored.');
+// A stored password that does not open under the server's secret-sealing key cannot be used, and says so.
+const secretWords = (isSet, unseals) => (!isSet ? 'No password is stored.'
+  : unseals === false
+    ? 'A password is stored but cannot be used: it was sealed under a different secret-sealing key from the one this server has now. Type it again to store it under the current key, or put the original key back.'
+    : 'A password is stored. It cannot be read back. Type here only to replace it.');
 
 const savedCount = (n) => `Saved ${n} setting${n === 1 ? '' : 's'}.`;
 
@@ -123,7 +125,7 @@ export function configForm(first, groups, saveWord, savedWords = savedCount) {
   let conf = first;
   const items = groups.flatMap(([, list]) => list);
   const secrets = items.filter((item) => item.kind === 'secret').map(({ name }) => name);
-  const hintOf = (item) => item.hint || (item.kind === 'secret' ? secretWords(conf[`${item.name}_is_set`]) : undefined);
+  const hintOf = (item) => item.hint || (item.kind === 'secret' ? secretWords(conf[`${item.name}_is_set`], conf[`${item.name}_unseals`]) : undefined);
   const form = h('form', { class: 'panel', onsubmit: (e) => {
     e.preventDefault();
     attempt(async () => {
@@ -145,7 +147,7 @@ export function configForm(first, groups, saveWord, savedWords = savedCount) {
     secrets.forEach((name, i) => {
       const box = form.elements[name];
       box.value = '';
-      document.getElementById(box.getAttribute('aria-describedby')).textContent = secretWords(conf[`${name}_is_set`]);
+      document.getElementById(box.getAttribute('aria-describedby')).textContent = secretWords(conf[`${name}_is_set`], conf[`${name}_unseals`]);
       clears[i].hidden = !conf[`${name}_is_set`];
     });
   }

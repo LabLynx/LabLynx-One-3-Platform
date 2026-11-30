@@ -45,10 +45,67 @@ def _cert(subject, issuer, pub, signer_key, ca=False, tsa=False):
     return b.sign(signer_key, hashes.SHA256())
 
 
+def allow_loopback():
+    """This machine is an address the platform refuses to fetch (oap/outbound.py). A test authority on it is the test
+    world's own, so it is allowed the way an installation allows its own private authority: OAP_OUTBOUND_ALLOW, in
+    this process and every platform it starts."""
+    have = [p.strip() for p in os.environ.get("OAP_OUTBOUND_ALLOW", "").split(",") if p.strip()]
+    if "127.0.0.1/32" not in have:
+        os.environ["OAP_OUTBOUND_ALLOW"] = ",".join(have + ["127.0.0.1/32"])
+
+
+_TLS = {}
+
+
+def tls_trust(folder):
+    """An HTTPS certificate for 127.0.0.1, signed by a test root, and that root trusted: SSL_CERT_FILE names a bundle of
+    this machine's own roots plus the test root, in this process and every platform it starts afterwards. A stand-in
+    authority made with tls=True serves it. Needed where a check sends the authority a sign-in, which the platform
+    sends only over https (signing/tsa.py). Call it before the platform starts. Returns {"cert", "key"} paths."""
+    # made once per process, unless the folder it was made in has gone since (a scratch platform's folder, removed when
+    # that platform stops): then SSL_CERT_FILE would name a missing bundle and every https client after it would fail
+    if _TLS and all(os.path.exists(p) for p in (_TLS["cert"], _TLS["key"], _TLS["bundle"])):
+        os.environ["SSL_CERT_FILE"] = _TLS["bundle"]
+        return {"cert": _TLS["cert"], "key": _TLS["key"]}
+    _TLS.clear()
+    import ipaddress
+    import ssl
+    os.makedirs(folder, exist_ok=True)
+    ca_key = ec.generate_private_key(ec.SECP256R1())
+    ca = _cert(_name("LabLynx OAP Test TLS Root"), _name("LabLynx OAP Test TLS Root"), ca_key.public_key(), ca_key, ca=True)
+    key = ec.generate_private_key(ec.SECP256R1())
+    now = dt.datetime.now(dt.timezone.utc)
+    leaf = (x509.CertificateBuilder().subject_name(_name("127.0.0.1")).issuer_name(ca.subject).public_key(key.public_key())
+            .serial_number(x509.random_serial_number()).not_valid_before(now - dt.timedelta(days=1))
+            .not_valid_after(now + dt.timedelta(days=30))
+            .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+            .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]), critical=False)
+            .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
+            .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False)
+            .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()), critical=False)
+            .sign(ca_key, hashes.SHA256()))
+    cert_path, key_path, bundle = (os.path.join(folder, n) for n in ("tls.pem", "tls.key", "trust.pem"))
+    with open(cert_path, "wb") as fh:
+        fh.write(leaf.public_bytes(serialization.Encoding.PEM))
+    with open(key_path, "wb") as fh:
+        fh.write(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                   serialization.NoEncryption()))
+    system = ssl.get_default_verify_paths().cafile or ssl.get_default_verify_paths().openssl_cafile
+    with open(bundle, "wb") as fh:
+        if system and os.path.exists(system):
+            with open(system, "rb") as src:
+                fh.write(src.read() + b"\n")
+        fh.write(ca.public_bytes(serialization.Encoding.PEM))
+    os.environ["SSL_CERT_FILE"] = bundle
+    _TLS.update(cert=cert_path, key=key_path, bundle=bundle)
+    return {"cert": cert_path, "key": key_path}
+
+
 class LocalTSA:
-    def __init__(self, folder, refuse=False):
+    def __init__(self, folder, refuse=False, tls=False):
         self.folder = folder
         self.refuse = refuse
+        self.tls = tls
         self.served = 0
         self.authorization = None                                    # the last request's header, for a check to read
         os.makedirs(folder, exist_ok=True)
@@ -138,7 +195,15 @@ class LocalTSA:
 
         self._srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
         self.url = "http://127.0.0.1:%d/tsa" % self._srv.server_address[1]
+        if self.tls:                                   # tls_trust() made the certificate and the platform trusts it
+            import ssl
+            got = tls_trust(os.path.join(self.folder, "tls"))
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ctx.load_cert_chain(got["cert"], got["key"])
+            self._srv.socket = ctx.wrap_socket(self._srv.socket, server_side=True)
+            self.url = "https://127.0.0.1:%d/tsa" % self._srv.server_address[1]
         threading.Thread(target=self._srv.serve_forever, daemon=True).start()
+        allow_loopback()
         return self
 
     def __exit__(self, *a):

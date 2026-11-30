@@ -27,7 +27,7 @@ def application_of(principal):
     """The application a row names: the one the credential is limited to, read when the key was resolved,
     and nothing that came with the request. A session, a person's own key and a Host key name none."""
     limit = principal.limit
-    return limit["app"] if limit and limit["role"] == "application" else None
+    return limit["app"] if limit and limit["role"] in ("application", "unit") else None
 
 
 def actor_for(principal, request_id=None):
@@ -45,7 +45,10 @@ def _text(v):
 
 
 def write(tx, actor, category, *, kind_id=None, record_id=None, rid=None, team_id=None, target=None,
-          old=None, new=None, detail=None):
+          old=None, new=None, detail=None, at_once=False):
+    """One audit row in this transaction. In a transaction of Pool.tx the row is queued and appended just before COMMIT
+    (db.Tx) and this returns None; `at_once=True` appends it now and returns its id, for a caller that
+    needs the id (and the chain's site-wide lock from here to COMMIT, so only where the id is needed)."""
     if actor.app_session is not None:
         detail = dict(detail or {}, app_session=actor.app_session)
     payload = {
@@ -55,5 +58,10 @@ def write(tx, actor, category, *, kind_id=None, record_id=None, rid=None, team_i
         "old_value": _text(old), "new_value": _text(new), "detail": detail, "request_id": actor.request_id,
         "application": actor.application,
     }
-    payload = {k: v for k, v in payload.items() if v is not None}
-    return tx.val("SELECT oap.audit_append(CAST(:p AS jsonb))", p=jsonb(payload))
+    payload = jsonb({k: v for k, v in payload.items() if v is not None})
+    queue = getattr(tx, "queue_audit", None)
+    if not at_once and queue is not None and queue(payload):
+        return None
+    if getattr(tx, "flush_audit", None) is not None:
+        tx.flush_audit()                 # anything queued before this row goes first, so the order holds
+    return tx.val("SELECT oap.audit_append(CAST(:p AS jsonb))", p=payload)

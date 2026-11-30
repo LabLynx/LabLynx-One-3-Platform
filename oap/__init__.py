@@ -7,8 +7,8 @@ code is ever an input.
 """
 import os
 
-__version__ = "0.1.0"
-# The eLabFTW API revision the mirror API answers for: GET /info reports it as elabftw_version.
+__version__ = "0.3.0"
+# The API revision the Compatibility API answers for: GET /info reports it as compatibility_api_version.
 MIRRORED_API_VERSION = "5.6.12"
 MIRRORED_API_VERSION_INT = 50612
 API_REVISION = 1

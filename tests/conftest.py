@@ -65,9 +65,42 @@ def pytest_configure(config):
     atexit.register(finish)
 
 
+def _alive(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def sweep_abandoned(params):
+    """Drop the scratch databases of runs that were killed before their own drop ran.
+
+    A check that is killed, by a timeout or a restart, never reaches its `finally`, so its scratch database stays.
+    Every name a run makes carries the process id that made it, so a database is abandoned when every process id
+    in its name is gone. One with no process id in its name, or with any of them still running (another worktree's
+    tests, a parity run), is left alone. Returns the names dropped."""
+    import re
+    gone = []
+    for name in scratch.leftovers(params):
+        pids = [int(x) for x in re.findall(r"(\d{4,})", name[len("oap_scratch_"):])]
+        if not pids or any(_alive(p) for p in pids):
+            continue
+        try:
+            scratch.drop(params, name)
+            gone.append(name)
+        except Exception:  # noqa: BLE001 - a sweep never fails the run; the leftover check still reports it
+            pass
+    return gone
+
+
 @pytest.fixture(scope="session")
 def base_params():
-    return settings_mod.load(env_file="/nonexistent").db_params()
+    params = settings_mod.load(env_file="/nonexistent").db_params()
+    sweep_abandoned(params)
+    return params
 
 
 _FILE_NO = itertools.count(1)
@@ -142,3 +175,57 @@ def client(cfg, world):
     from oap.main import create_app
     with TestClient(create_app(cfg)) as c:
         yield c
+
+
+class _Logs:
+    """What a test reads of the log lines its code wrote: records, text and at_level, as pytest's caplog offers. It
+    works when pytest's logging plugin is switched off (-p no:logging), as a conformance run switches it off so
+    that its own capture (OAP_TEST_LOG_CAPTURE) sees every line; caplog does not exist then."""
+
+    def __init__(self):
+        import logging
+        self.records = []
+        outer = self
+
+        class H(logging.Handler):
+            def emit(self, record):
+                if not any(r is record for r in outer.records):    # held on two loggers: count a line once
+                    outer.records.append(record)
+        self.handler = H(logging.DEBUG)
+
+    @property
+    def text(self):
+        return "\n".join(r.getMessage() for r in self.records)
+
+    def at_level(self, level, logger=None):
+        import contextlib
+        import logging
+
+        @contextlib.contextmanager
+        def ctx():
+            lg = logging.getLogger(logger)
+            old = lg.level
+            lg.setLevel(level)
+            try:
+                yield self
+            finally:
+                lg.setLevel(old)
+        return ctx()
+
+
+@pytest.fixture
+def logs():
+    import logging
+    cap = _Logs()
+    # the root, and the platform's own loggers: once an app is made, oap.logs.setup stops "oap" propagating to the root
+    loggers = [logging.getLogger(n) for n in (None, "oap", "oap_host")]
+    old = [lg.level for lg in loggers]
+    for lg in loggers:
+        lg.addHandler(cap.handler)
+    loggers[0].setLevel(logging.DEBUG)
+    try:
+        yield cap
+    finally:
+        for lg, level in zip(loggers, old):
+            lg.removeHandler(cap.handler)
+            lg.setLevel(level)

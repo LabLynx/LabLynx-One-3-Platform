@@ -17,6 +17,7 @@ export async function keys(el, ctx) {
       { title: 'Team', cell: (k) => k.team_name },
       { title: 'Created', cell: (k) => dateText(k.created_at) },
       { title: 'Last used', cell: (k) => dateText(k.last_used_at) },
+      { title: 'Ends', cell: (k) => (k.valid_until ? dateText(k.valid_until) : 'No end date') },
       { title: 'Access', cell: (k) => (k.can_write ? 'Read and write' : 'Read only') + (k.site_scope ? ', whole site' : '') },
       { title: '', cell: (k) => rowButton('Revoke', k.name, () => revoke(k), { class: 'danger', write: true }) },
     ];
@@ -67,5 +68,6 @@ export async function keys(el, ctx) {
   await load();
   el.append(h('h1', { tabindex: '-1' }, 'API keys'),
     h('p', { class: 'lead' }, 'Every live key on this installation, whoever owns it.'),
+    h('p', { class: 'lead' }, 'A key\'s text is left out, because the platform keeps only a hash of it, so a new key is shown once.'),
     h('div', { class: 'bar' }, add), area.host, shown, list);
 }

@@ -348,7 +348,7 @@ CREATE TABLE occ.records (
     CONSTRAINT records_metadata_ck  CHECK (metadata IS NULL OR jsonb_typeof(metadata) = 'object'),
     CONSTRAINT records_lock_ck      CHECK (NOT locked OR locked_at IS NOT NULL)
 );
-COMMENT ON COLUMN occ.records.metadata IS 'Extra fields and their groups: {"extra_fields": {name: {type, value, ...}}, "elabftw": {...}}. JSONB because each team defines its own fields; indexed with GIN.';
+COMMENT ON COLUMN occ.records.metadata IS 'Extra fields and their groups: {"extra_fields": {name: {type, value, ...}}, "lablynx": {...}}. JSONB because each team defines its own fields; indexed with GIN.';
 CREATE INDEX records_list_ix      ON occ.records (kind_id, team_id, state, modified_at DESC);
 CREATE INDEX records_owner_ix     ON occ.records (kind_id, owner_id, state);
 CREATE INDEX records_category_ix  ON occ.records (kind_id, category_id) WHERE category_id IS NOT NULL;
@@ -692,12 +692,12 @@ CREATE TABLE occ.audit_events (
     new_value       text,
     detail          jsonb,
     request_id      uuid,
-    origin          text        NOT NULL DEFAULT 'occ',   -- occ, elabftw-import
+    origin          text        NOT NULL DEFAULT 'occ',   -- occ, 2x-import
     orig_at         timestamptz,                          -- time recorded by the source system, for imported history
     prev_hash       bytea       NOT NULL,
     hash            bytea       NOT NULL,
     CONSTRAINT audit_actor_ck  CHECK (actor_kind IN ('user','apikey','system','sync','migration')),
-    CONSTRAINT audit_origin_ck CHECK (origin IN ('occ','elabftw-import')),
+    CONSTRAINT audit_origin_ck CHECK (origin IN ('occ','2x-import')),
     CONSTRAINT audit_hash_len_ck CHECK (octet_length(hash) = 32 AND octet_length(prev_hash) = 32)
 );
 CREATE INDEX audit_events_record_ix ON occ.audit_events (rid, id) WHERE rid IS NOT NULL;
@@ -840,7 +840,7 @@ CREATE TABLE occ.sync_settings (
     poll_seconds      integer     NOT NULL DEFAULT 15,      -- change detection on the source
     lag_target_s      integer     NOT NULL DEFAULT 60,
     local_id_floor    integer     NOT NULL DEFAULT 10000000,
-    source_label      text        NOT NULL DEFAULT 'elabftw-5.6.12',
+    source_label      text        NOT NULL DEFAULT '2x-5.6.12',
     updated_at        timestamptz NOT NULL DEFAULT now(),
     updated_by        integer     REFERENCES occ.users(id),
     CONSTRAINT sync_settings_single_ck CHECK (id = 1),
@@ -890,7 +890,7 @@ CREATE TABLE occ.sync_lag (
 CREATE INDEX sync_lag_applied_ix ON occ.sync_lag (applied_at);
 
 CREATE TABLE occ.id_map (
-    system          text        NOT NULL,                   -- 'elabftw'
+    system          text        NOT NULL,                   -- '2x'
     source_table    text        NOT NULL,
     source_id       text        NOT NULL,
     occ_table       text        NOT NULL,

@@ -111,17 +111,13 @@ def test_rename_keeps_rows_and_the_bookkeeping_is_found_on_both_sides(base_param
         assert migrate.status(p)["at_head"]
 
 
-def test_id_map_rename_keeps_every_row_and_the_replication_tool_reads_them(base_params, tmp_path):
-    """0009: the columns move, no row changes, and what the tool reads with works on a table that was
-    written under the old names."""
-    from oap.sync import apply as A, mapping as M
-
+def test_id_map_rename_keeps_every_row(base_params, tmp_path):
+    """0009: the columns move and no row changes."""
     before = tmp_path / "before_0009"
     shutil.copytree(migrate.MIGRATIONS_DIR, before)
     for n in os.listdir(before):
         if n[:4].isdigit() and int(n[:4]) >= 9:
             os.remove(os.path.join(before, n))
-    spec = next(sp for sp in M.SPECS if sp.src == "users")
 
     def rows(con):
         return con.run("SELECT md5(coalesce(string_agg(x::text, E'\\n' ORDER BY x::text), '')), count(*) FROM oap.id_map x")[0]
@@ -133,7 +129,7 @@ def test_id_map_rename_keeps_every_row_and_the_replication_tool_reads_them(base_
         try:
             for i in (1, 2, 3):
                 con.run("INSERT INTO oap.id_map (system, source_table, source_id, occ_table, occ_id, source_hash, occ_hash) "
-                        "VALUES ('elabftw', 'users', :s, 'users', :s, :h, :h)", s=str(i), h=b"\x01" * 32)
+                        "VALUES ('2x', 'users', :s, 'users', :s, :h, :h)", s=str(i), h=b"\x01" * 32)
             was = rows(con)
         finally:
             con.close()
@@ -148,14 +144,16 @@ def test_id_map_rename_keeps_every_row_and_the_replication_tool_reads_them(base_
             assert "id_map_oap_uq" in names and not any("occ" in n for n in names)
             with pytest.raises(Exception):                                 # the unique rule came through the rename
                 con.run("INSERT INTO oap.id_map (system, source_table, source_id, oap_table, oap_id, source_hash) "
-                        "VALUES ('elabftw', 'other', '9', 'users', '1', :h)", h=b"\x01" * 32)
+                        "VALUES ('2x', 'other', '9', 'users', '1', :h)", h=b"\x01" * 32)
         finally:
             con.close()
         pool = db.Pool(p, size=1)
         try:
             with pool.tx(readonly=True) as tx:
-                got = A.Writer(tx, None, None, "migration").id_map(spec)
-            assert sorted(got) == ["1", "2", "3"] and got["2"]["oap_id"] == "2" and bytes(got["2"]["oap_hash"]) == b"\x01" * 32
+                got = tx.all("SELECT source_id, oap_id, oap_hash FROM oap.id_map WHERE system = '2x' AND source_table = 'users' "
+                             "ORDER BY source_id")
+            assert [(r["source_id"], r["oap_id"], bytes(r["oap_hash"])) for r in got] == \
+                [(str(i), str(i), b"\x01" * 32) for i in (1, 2, 3)]
         finally:
             pool.close()
 

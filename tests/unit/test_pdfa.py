@@ -1,16 +1,19 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields are eLabFTW's names; a line naming one of the platform's own routes is not covered
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the 2.x notebook's names; a line naming one of the platform's own routes is not covered
 """PDF/A-2b and its parts: embedded and subset fonts whose license allows
 it, widths that match the font program, a ToUnicode map, an sRGB output intent, XMP metadata that
 agrees with the document information, and a file identifier. test_pdfa_rules.py reads the file a second
 way, against the rules of the published PDF/A-2B profile."""
+import io
 import os
 import re
 import struct
 import zlib
 
-from oap.exports import icc, pdf, ttf
+import pikepdf
+
+from oap.pdf import archival as pdf, icc, ttf
 
 
 def _doc():
@@ -44,15 +47,32 @@ def test_pdfa_structure():
     assert b"/Type1" not in data and b"/Helvetica" not in data                # nothing left unembedded
     assert data.count(b"/Subtype /CIDFontType2") == 2 and data.count(b"/FontFile2") == 2
     assert data.count(b"/ToUnicode") == 2
+    # read the fonts as a PDF reader does, whatever spacing the writer uses
+    with pikepdf.open(io.BytesIO(data)) as doc:
+        cids = {}
+        programs = []
+        for page in doc.pages:
+            for _name, t0 in page.obj.Resources.Font.items():
+                cid = t0.DescendantFonts[0]
+                base = str(cid.BaseFont)
+                if base in cids:
+                    continue
+                prog = cid.FontDescriptor.FontFile2.read_bytes()
+                programs.append(prog)
+                widths, w = {}, list(cid.W)
+                i = 0
+                while i < len(w):                  # c [w1 w2 ...]: a run of consecutive glyph numbers
+                    first, run = int(w[i]), w[i + 1]
+                    for j, wd in enumerate(run):
+                        widths[first + j] = int(wd)
+                    i += 2
+                cids[base] = widths
     # subset: the embedded programs are much smaller than the whole fonts
-    programs = [zlib.decompress(data[m.end():m.end() + int(m.group(1))])
-                for m in re.finditer(rb"/Length (\d+) /Length1 \d+ /Filter /FlateDecode >>\nstream\n", data)]
     assert len(programs) == 2 and all(len(p) < 200000 for p in programs)
     # the widths written agree with the font program
     f = d.fonts.fonts[False]
-    w = re.search(rb"/BaseFont /[A-Z]{6}\+DejaVuSans /CIDSystemInfo .*?/W \[([^\]]*(?:\][^\]]*)*?)\] /CIDToGIDMap", data)
-    pairs = re.findall(rb"(\d+) \[(\d+)\]", w.group(1))
-    assert pairs and all(int(wd) == int(round(f.width(int(g)))) for g, wd in pairs)
+    regular = next(v for k, v in cids.items() if re.fullmatch(r"/[A-Z]{6}\+DejaVuSans", k))
+    assert regular and all(wd == int(round(f.width(g))) for g, wd in regular.items())
     # the character the font lacks became '?', never the .notdef glyph
     q = f.cmap[ord("?")]
     for _head, body in _streams(data):

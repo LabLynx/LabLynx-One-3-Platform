@@ -11,9 +11,9 @@ from dataclasses import dataclass
 from fastapi import Request
 
 from . import old_names
-from .. import errors, ratelimit
+from .. import errors, logs, ratelimit
 from ..audit import writer as audit
-from ..auth import apikeys, principal as principal_mod, sessions
+from ..auth import apikeys, handoff, principal as principal_mod, sessions
 from ..packages import limits, tickets
 
 WRITE_METHODS = {"POST", "PATCH", "PUT", "DELETE"}
@@ -110,7 +110,8 @@ def _resolve(request):
                 raise errors.OAPError(503, "API keys cannot be checked: the server's key pepper is missing.")
             p = apikeys.resolve(tx, pepper, key, old_names.old_key_re(app))
             if p is None:
-                raise errors.OAPError(401, "No corresponding API key found!")
+                logs.security_event(request, "auth.apikey.refused", "no such key")
+                raise errors.OAPError(401, "No corresponding API key found!", apikeys.KEY_REFUSED_WHY)
             return p
         cookie = request.cookies.get(sessions.cookie_name(app.state.settings))
         if cookie:
@@ -137,14 +138,25 @@ def _foreign_read(request):
         raise errors.forbidden("Requests from another site or address are refused.")
 
 
+def _own_origins(request):
+    """The addresses a browser's write may come from: the Platform's own (OAP_BASE_URL), and on a stack server, for a write
+    that arrived at LabLynx.One's site through its published prefix (<site>-teams/oap), that site, where LabLynx.One's
+    pages make their writes. The site is the stack file's OAP_SITE_ADDRESS, never the request's."""
+    cfg = request.app.state.settings
+    own = [cfg.base_url]
+    if handoff.on_site(cfg, request):
+        own.append(handoff.site_url(cfg, ""))
+    return own
+
+
 def _csrf(tx, request, cookie):
-    """A cookie-authenticated write comes from this platform's exact address and carries the session's CSRF token.
-    What the browser says about where it came from is judged first, so a token that leaked is no way in from a
+    """A cookie-authenticated write comes from this platform's exact address (on a stack, also the site it arrived at,
+    _own_origins) and carries the session's CSRF token. What the browser says about where it came from is judged first, so a token that leaked is no way in from a
     neighbor on the same site. There is no setting that turns the token off: an Origin header never stands in for it."""
     if request.headers.get("sec-fetch-site") in ("same-site", "cross-site"):
         raise errors.forbidden("Requests from another site or address are refused.")
     origin = request.headers.get("origin")
-    if origin is not None and origin != request.app.state.settings.base_url:
+    if origin is not None and origin not in _own_origins(request):
         raise errors.forbidden("Requests from another site or address are refused.")
     token = request.headers.get("x-csrf-token")
     if token:
@@ -245,6 +257,11 @@ def _acting(request, p):
 
 def ctx(request: Request) -> Ctx:
     p = _resolve(request)
+    if p.site_scope and request.headers.get("authorization"):       # a site-scope key has its own limit class from now on
+        lim = request.app.state.limiter
+        who = ratelimit.caller_id(request, sessions.cookie_name(request.app.state.settings))
+        if not lim.is_site(who):
+            lim.mark_site(who)
     request.state.user_id = p.user_id
     request.state.team = p.team_id
     if ratelimit.APP_SESSION in request.headers and not ratelimit.names_someone(request):

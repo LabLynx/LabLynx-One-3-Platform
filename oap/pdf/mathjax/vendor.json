@@ -1,0 +1,16 @@
+{
+ "_what": "MathJax, shipped inside LabLynx OAP for the record PDF's math (oap/pdf/texmath.py runs mathjax/tex2svg.js with Node.js). The files in mathjax-3.2.2/ are MathJax's own, unchanged, from the npm release below (checked against its integrity when taken); texmath.py refuses to run them unless each matches its sha256 here. Apache-2.0: the license text is mathjax-3.2.2/LICENSE.",
+ "name": "mathjax",
+ "version": "3.2.2",
+ "license": "Apache-2.0",
+ "source": "https://registry.npmjs.org/mathjax/-/mathjax-3.2.2.tgz",
+ "integrity": "sha512-Bt+SSVU8eBG27zChVewOicYs7Xsdt40qm4+UpHyX7k0/O9NliPc+x77k1/FEsPsjKPZGJvtRZM1vO+geW0OhGw==",
+ "why": "The 2.x notebook draws a record's TeX in its PDF with MathJax 3.2.2 under Node.js, and New's view mode uses the same release, so a formula reads the same in all three",
+ "files": {
+  "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+  "es5/input/tex-full.js": "de76b151355304bde8217d8056264d9c2bec2f47acb7ffd4d142cbe14f5b0035",
+  "es5/node-main.js": "a3e6f8f69fb7a786f4b4d08f0f17781381996ec2c278a0f406f9e812ffa809b2",
+  "es5/output/svg.js": "6fdee599b240851fd27b31017e1a18802d99743ac4fae8204998997176647609",
+  "es5/output/svg/fonts/tex.js": "6afb8e7f4f7f19255c4b111f4a00c06716b70ea9b977516127c054e7799d2da4"
+ }
+}

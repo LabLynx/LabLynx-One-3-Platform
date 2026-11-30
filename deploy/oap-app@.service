@@ -4,8 +4,8 @@
 # The one template every application runs under. The instance is <app>--<version>. Root installs this
 # once; after that LabLynx OAP Host starts and stops instances and needs no root.
 #
-# DynamicUser gives each instance an account of its own. The application reaches its own code and its own
-# data folder, both at fixed paths, and reaches LabLynx OAP only through the API with its own key. The
+# Each application runs under an account of its own, the same for all its versions. The application reaches its own
+# code and its own data folder, both at fixed paths, and reaches LabLynx OAP only through the API with its own key. The
 # platform's and the server's settings, web roots and logs are out of sight, and so is every other process.
 # Anything else on the server that is readable by any account (the system's own libraries, /usr, /etc's
 # public files) stays readable, read-only.
@@ -21,7 +21,12 @@ StartLimitBurst=3
 [Service]
 Type=exec
 Slice=oapapps.slice
-DynamicUser=yes
+# One account for every version of an application, so what one version writes the next can read: oap-app-<name>,
+# made by the application's root step (oap-app-step.py, account), which names it for each instance in a drop-in. This
+# account never exists, so an instance the step has not prepared does not start.
+User=oap-app-no-account
+Group=oap-app-no-account
+RemoveIPC=yes
 EnvironmentFile=/etc/oap-apps/%i.env
 Environment=PYTHONPATH=/opt/lablynx/app/server/lib PYTHONDONTWRITEBYTECODE=1 OAP_APP_DATA=/opt/lablynx/data
 WorkingDirectory=/opt/lablynx/app/server

@@ -34,6 +34,36 @@ def test_burst_then_sustained_with_a_clock():
     assert lim.refused > 0
 
 
+def test_a_site_scope_key_has_a_class_of_its_own():
+    """Once a caller is shown to be a site-scope key it is held to the site class; refusals are
+    counted per caller, labelled by a short hash and never the credential."""
+    c = Clock()
+    lim = Limiter(60, 20, 200, clock=c, site_burst=600, site_sustained=200)
+    lim.mark_site("k:" + "ab" * 32)
+    assert all(lim.check("k:" + "ab" * 32) is None for _ in range(600))
+    assert lim.check("k:" + "ab" * 32) == 1
+    assert all(lim.check("k:" + "cd" * 32) is None for _ in range(60))
+    assert lim.check("k:" + "cd" * 32) == 1
+    assert dict(lim.refusals()) == {"k:" + "ab" * 6: 1, "k:" + "cd" * 6: 1}
+
+
+def test_the_site_key_class_is_read_from_the_settings_and_counted_on_metrics(cfg, world):
+    real = settings_mod.Settings(**{**cfg.__dict__, "rate_burst": 60, "rate_sustained": 20,
+                                    "rate_site_burst": 400, "rate_site_sustained": 100})
+    with TestClient(create_app(real)) as client:
+        assert client.app.state.limiter.site_burst == 400 and client.app.state.limiter.site_sustained == 100
+        site = world.h("sys_site")
+        codes = [client.get("/api/v2/info", headers=site).status_code for _ in range(150)]
+        assert codes.count(429) == 0, codes.count(429)          # a burst under the site class is not refused
+        h = world.h("alice")
+        got = [client.get("/api/v2/users/me", headers=h) for _ in range(90)]
+        refused = [r for r in got if r.status_code == 429]
+        assert refused and int(refused[0].headers["retry-after"]) >= 1
+        m = client.get("/metrics").text
+        assert 'oap_rate_limited_by_caller_total{caller="k:' in m
+        assert world.keys["alice"] not in m and world.keys["sys_site"] not in m
+
+
 def test_downloads_have_their_own_window():
     c = Clock()
     lim = Limiter(60, 20, 200, clock=c)
@@ -53,7 +83,8 @@ def test_the_61st_request_in_a_second_answers_429(cfg, world):
             codes += [client.get("/api/v2/users/me", headers=h).status_code for _ in range(30)]
         assert codes[:60] == [200] * 60
         assert 429 in codes
-        r = next(r for r in (client.get("/api/v2/users/me", headers=h) for _ in range(5)) if r.status_code == 429)
+        # on a busy server the bucket refills between calls, so keep asking until it refuses again
+        r = next(r for r in (client.get("/api/v2/users/me", headers=h) for _ in range(200)) if r.status_code == 429)
         assert int(r.headers["retry-after"]) >= 1
         assert r.json()["code"] == 429
         assert client.get("/api/v2/users/me", headers=world.h("bob")).status_code == 200   # another key

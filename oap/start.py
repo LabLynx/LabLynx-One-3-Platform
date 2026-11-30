@@ -1,0 +1,159 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
+"""What a new client server sets up for itself when the platform starts.
+
+A client's server is provisioned with a settings file and its secrets, and nothing else: its database starts empty. Three
+things would otherwise need a person at the server, and nobody can sign in to do them:
+
+  * the first site administrator (OAP_FIRST_ADMIN_EMAIL): while the platform has no site administrator and has never had
+    one made here, that account is made (or found) and becomes one, in the oldest team, or in a team named Home when
+    there is none. Once only: a flag in site_config says it was done, so removing that administrator later never brings
+    the rule back.
+  * the Host's key (OAP_HOST_KEY): the same 64 hex characters the Host holds as its own key. The platform keeps only
+    their HMAC, on a key of the Host's role, as make_host_key does. A new value revokes the key an earlier value made.
+  * the sign-in provider (OAP_IDP_METADATA_URL): while the platform has no identity provider, that metadata source is
+    added and fetched, and what it names is enabled, reading email, firstname and lastname.
+
+Each step runs under its own advisory lock, so the two workers starting together do it once, and each does nothing when
+what it names is already there, so it runs on every start. A step that fails is logged and left for the next start: a
+provider that cannot be fetched never stops the platform starting. Every change is in the audit log, as the system.
+"""
+import logging
+
+from .audit import writer as audit
+from .auth import apikeys
+
+log = logging.getLogger("oap.start")
+SYSTEM = audit.Actor(kind="system")
+FIRST_ADMIN_DONE = "oap_first_admin_made"
+HOST_KEY_NAME = "Host (OAP_HOST_KEY)"
+HOST_EMAIL = "host@oap-service.invalid"
+ATTRS = {"email_attr": "email", "fname_attr": "firstname", "lname_attr": "lastname"}
+_LOCK = 0x6F617073          # 'oaps': one advisory lock id per step below, offset by the step's number
+
+
+def _locked(tx, step):
+    tx.val("SELECT pg_advisory_xact_lock(:k)", k=_LOCK + step)
+
+
+def _first_team(tx):
+    return tx.val("SELECT t.id FROM oap.teams t WHERE NOT EXISTS (SELECT 1 FROM oap.team_archives a "
+                  "WHERE a.team_id = t.id AND a.restored_at IS NULL) ORDER BY t.id LIMIT 1")
+
+
+def first_admin(pool, email):
+    """The account named becomes the first site administrator. Returns its id, or None when nothing was done."""
+    email = (email or "").strip().lower()
+    if "@" not in email:
+        return None
+    with pool.tx() as tx:
+        _locked(tx, 1)
+        if tx.val("SELECT 1 FROM oap.site_config WHERE name = :n", n=FIRST_ADMIN_DONE):
+            return None
+        if tx.val("SELECT 1 FROM oap.users WHERE is_sysadmin AND archived_at IS NULL AND deleted_at IS NULL"):
+            return None
+        uid = tx.val("SELECT id FROM oap.users WHERE lower(email) = :e", e=email)
+        if uid is None:
+            uid = tx.val("INSERT INTO oap.users (email, firstname, lastname, validated) VALUES (:e, '', '', true) RETURNING id",
+                         e=email)
+            audit.write(tx, SYSTEM, "user.create", target="email", new=email, detail={"userid": uid, "by": "start"})
+        tx.run("UPDATE oap.users SET is_sysadmin = true, validated = true WHERE id = :u", u=uid)
+        team = _first_team(tx)
+        if team is None:
+            team = tx.val("INSERT INTO oap.teams (name) VALUES ('Home') RETURNING id")
+            audit.write(tx, SYSTEM, "team.create", team_id=team, target="team", new="Home", detail={"by": "start"})
+        if tx.run("INSERT INTO oap.memberships (user_id, team_id, is_admin, is_owner) VALUES (:u, :t, true, true) "
+                  "ON CONFLICT DO NOTHING", u=uid, t=team):
+            audit.write(tx, SYSTEM, "membership.add", team_id=team, target="team", new=team, detail={"userid": uid})
+        audit.write(tx, SYSTEM, "user.update", team_id=team, target="is_sysadmin", old="0", new="1",
+                    detail={"userid": uid, "by": "start", "setting": "OAP_FIRST_ADMIN_EMAIL"})
+        tx.run("INSERT INTO oap.site_config (name, value) VALUES (:n, :v)", n=FIRST_ADMIN_DONE, v=str(uid))
+        return uid
+
+
+def host_key(pool, pepper, key):
+    """A key of the Host's role whose HMAC is the one of OAP_HOST_KEY. Returns its id when one was made, else None."""
+    key = (key or "").strip()
+    if not apikeys.HOST_KEY_RE.match(key):
+        if key:
+            log.error("OAP_HOST_KEY is not 64 lowercase hex characters, so the Host's key was not registered")
+        return None
+    h = apikeys.digest(pepper, key)
+    with pool.tx() as tx:
+        _locked(tx, 2)
+        if tx.val("SELECT 1 FROM oap.api_keys k JOIN oap.key_limits l ON l.api_key_id = k.id AND l.role = 'host' "
+                  "WHERE k.hash = :h AND k.revoked_at IS NULL", h=h):
+            return None
+        team = _first_team(tx)
+        if team is None:
+            log.warning("no team exists yet, so the Host's key waits for the next start")
+            return None
+        from .packages import record
+        uid = record._service_account(tx, SYSTEM, HOST_EMAIL, "LabLynx OAP", "Host", team)
+        for old in tx.all("SELECT k.id FROM oap.api_keys k JOIN oap.key_limits l ON l.api_key_id = k.id AND l.role = 'host' "
+                          "WHERE k.name = :n AND k.revoked_at IS NULL", n=HOST_KEY_NAME):
+            tx.run("UPDATE oap.api_keys SET revoked_at = now() WHERE id = :k", k=old["id"])
+            audit.write(tx, SYSTEM, "apikey.revoke", target="api_key", old=HOST_KEY_NAME,
+                        detail={"api_key_id": old["id"], "role": "host", "why": "OAP_HOST_KEY changed"})
+        kid = tx.val("SELECT nextval(pg_get_serial_sequence('oap.api_keys', 'id'))")
+        tx.run("INSERT INTO oap.api_keys (id, user_id, team_id, name, hash_scheme, hash, can_write, site_scope) "
+               "VALUES (:id, :u, :t, :n, 'hmac-sha256', :h, true, false)", id=kid, u=uid, t=team, n=HOST_KEY_NAME, h=h)
+        tx.run("INSERT INTO oap.key_limits (api_key_id, role) VALUES (:k, 'host')", k=kid)
+        audit.write(tx, SYSTEM, "apikey.create", target="api_key", new=HOST_KEY_NAME,
+                    detail={"api_key_id": kid, "role": "host", "by": "start", "setting": "OAP_HOST_KEY"})
+        return kid
+
+
+def sign_in_provider(pool, url, fetcher=None):
+    """While no identity provider exists: add the source, fetch it, and enable the provider it names. Returns the
+    providers enabled. Only a document naming exactly ONE identity provider is enabled: a federation aggregate (many
+    providers) is added with every provider disabled and an error logged, so a sysadmin enables the one that is the
+    site's own; otherwise any member of the federation could sign in as an account it asserts first (F-001)."""
+    url = (url or "").strip()
+    if not url.startswith("https://"):
+        if url:
+            log.error("OAP_IDP_METADATA_URL is not an https address, so no sign-in provider was set up")
+        return []
+    with pool.tx() as tx:
+        _locked(tx, 3)
+        if tx.val("SELECT 1 FROM oap.idps"):
+            return []
+        sid = tx.val("SELECT id FROM oap.idp_sources WHERE url = :u", u=url)
+        if sid is None:
+            sid = tx.val("INSERT INTO oap.idp_sources (url, auto_refresh) VALUES (:u, true) RETURNING id", u=url)
+            audit.write(tx, SYSTEM, "config.update", target="idp_source", new=url,
+                        detail={"source_id": sid, "op": "create", "by": "start", "setting": "OAP_IDP_METADATA_URL"})
+    from .people import idp_refresh
+    idp_refresh.refresh(pool, SYSTEM, sid, fetcher=fetcher)
+    enabled = []
+    with pool.tx() as tx:
+        _locked(tx, 3)
+        rows = tx.all("SELECT id, name, enabled FROM oap.idps WHERE source_id = :s ORDER BY id", s=sid)
+        if len(rows) != 1:
+            log.error("OAP_IDP_METADATA_URL names %d identity providers; none was enabled. A sysadmin enables the "
+                      "site's own provider on the Sign-in providers screen", len(rows))
+            return []
+        for r in rows:
+            tx.run("UPDATE oap.idps SET enabled = true, email_attr = :e, fname_attr = :f, lname_attr = :l, modified_at = now() "
+                   "WHERE id = :i", i=r["id"], e=ATTRS["email_attr"], f=ATTRS["fname_attr"], l=ATTRS["lname_attr"])
+            audit.write(tx, SYSTEM, "config.update", target="idp.enabled", old="0" if not r["enabled"] else "1", new="1",
+                        detail={"idp_id": r["id"], "by": "start", **ATTRS})
+            enabled.append(r["id"])
+    return enabled
+
+
+def run(cfg, pool, pepper, fetcher=None):
+    """Every step, each on its own. Returns what each did, for the log and the tests."""
+    done = {}
+    steps = (("first_admin", lambda: first_admin(pool, cfg.first_admin_email)),
+             ("host_key", lambda: host_key(pool, pepper(), cfg.host_key)),
+             ("sign_in_provider", lambda: sign_in_provider(pool, cfg.idp_metadata_url, fetcher=fetcher)))
+    for name, step in steps:
+        try:
+            done[name] = step()
+        except Exception as ex:          # noqa: BLE001 - logged and left for the next start; the platform still starts
+            done[name] = None
+            log.error("start step %s failed, and is tried again at the next start: %s", name, type(ex).__name__)
+    if any(done.values()):
+        log.info("set up at start: %s", ", ".join(k for k, v in done.items() if v))
+    return done

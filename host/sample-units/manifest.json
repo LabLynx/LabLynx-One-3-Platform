@@ -1,0 +1,9 @@
+{"format": 1, "kind": "application", "name": "sample-units", "version": "1.0.0", "publisher": "LabLynx",
+ "requires": {"oap": ">=0.1.0"}, "depends": [], "permissions": ["api:identity.read", "api:teams.read"], "health": "/healthz",
+ "backup": "quiesced", "route": {"websockets": true},
+ "units": [
+  {"kind": "run", "for": "team", "runtime": {"language": "python", "memory_mb": 128, "tasks": 16}, "entry": "server/run.py",
+   "health": "/healthz", "ceiling": 2},
+  {"kind": "edit", "for": "team", "runtime": {"language": "python", "memory_mb": 192, "tasks": 16}, "entry": "server/edit.py",
+   "health": "/healthz", "ceiling": 2, "key": {"act_for": "team"}}
+ ]}

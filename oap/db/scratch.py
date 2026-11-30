@@ -14,9 +14,14 @@ import subprocess
 import time
 from contextlib import contextmanager
 
-from . import connect, ident, migrate
+from . import connect, ident, migrate, pg_tool
 
 NAME_RE = re.compile(r"^oap_scratch_[a-z0-9_]{1,40}$")
+
+
+# The sessions a drop ends: this role's own on the database, never another role's and never this one.
+END_OWN_SESSIONS = ("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = :name "
+                    "AND pid <> pg_backend_pid() AND usename = current_user")
 
 
 def _admin(params):
@@ -45,18 +50,26 @@ def create(params, suffix=None):
 
 
 def drop(params, name):
+    """Drop a scratch database, ending this role's own sessions on it first.
+
+    WITH (FORCE) needs the right to end EVERY session on the database, and a role that is not a superuser has no right
+    to end a background worker the server started there (autovacuum on a freshly loaded copy): "permission denied to
+    terminate process". On the lablynxone stack the Platform's role is not a superuser, and a large copy keeps
+    autovacuum busy longer than any retry. So there is no FORCE: the role ends its own
+    sessions, which it may always do, and the plain drop has the server itself stop autovacuum on the database. A
+    session of another role still on it is never ended: the drop is retried while it closes, then refused with the
+    server's reason."""
     if not NAME_RE.match(name):
         raise ValueError("refusing to drop a database that is not a scratch database: %s" % name)
-    # FORCE ends other sessions on the database, but a background worker the server started there
-    # (autovacuum on a database a moment old) cannot be ended by a non-superuser: "permission denied
-    # to terminate process". It finishes in moments, so the drop is retried.
+    quoted = ident(name, NAME_RE)
     for attempt in range(8):
         con = _admin(params)
         try:
-            con.run('DROP DATABASE IF EXISTS "%s" WITH (FORCE)' % ident(name, NAME_RE))
+            con.run(END_OWN_SESSIONS, name=name)
+            con.run('DROP DATABASE IF EXISTS "%s"' % quoted)
             return
         except Exception as ex:                                             # noqa: BLE001
-            if attempt == 7 or "permission denied to terminate" not in str(ex):
+            if attempt == 7 or "being accessed by other users" not in str(ex):
                 raise
         finally:
             con.close()
@@ -95,10 +108,9 @@ _SKIP = re.compile(r"^(--|\\restrict|\\unrestrict|SET |SELECT pg_catalog\.set_co
 
 def schema_dump(params, dbname):
     """The oap schema's DDL as pg_dump writes it, without comments and session settings."""
-    sock_dir = os.path.dirname(params["unix_sock"])
-    out = subprocess.run(["pg_dump", "--schema-only", "--no-owner", "--no-privileges", "--schema=oap",
-                          "-h", sock_dir, "-U", params["user"], "-d", dbname],
-                         check=True, capture_output=True, text=True, timeout=300).stdout
+    reach, env = pg_tool(params)
+    out = subprocess.run(["pg_dump", "--schema-only", "--no-owner", "--no-privileges", "--schema=oap"] + reach
+                         + ["--dbname=" + dbname], env=env, check=True, capture_output=True, text=True, timeout=300).stdout
     lines = [ln for ln in out.splitlines() if ln.strip() and not _SKIP.match(ln)]
     return "\n".join(lines) + "\n"
 
@@ -132,7 +144,9 @@ def compare_fresh(params, target_db, suffix=None):
 def _migrations(params, dbname):
     con = connect(params_for(params, dbname))
     try:
-        return [(r[0], r[1], r[2]) for r in con.run("SELECT version, name, sha256 FROM oap.schema_migrations "
+        # a fingerprint recorded before a comment-only rewording compares as the file's present one
+        return [(r[0], r[1], migrate.current_fingerprint(r[0], r[1], r[2]))
+                for r in con.run("SELECT version, name, sha256 FROM oap.schema_migrations "
                                                     "ORDER BY version")]
     finally:
         con.close()

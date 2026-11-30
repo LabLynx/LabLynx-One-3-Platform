@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: begin compatibility-api - describes the Compatibility API's /batch, whose lists are eLabFTW's names (Charter Article 8)
+# oap-vocabulary: begin compatibility-api - describes the Compatibility API's /batch, whose lists are the Compatibility API's names (Charter Article 8)
 """Many records at once: batch actions (POST /batch), a team's counts and the demo purge.
 
 Batch actions (team admin of the current team): the records chosen are the experiments and resources of
@@ -8,23 +8,38 @@ the caller's current team, not deleted, that match ANY of the lists sent (the li
 experiments_categories[] and experiments_status[] select experiments by category or status;
 items_types[] and items_status[] select resources by category (the 2.x name for a resource's
 category) or status; tags[] selects records of either kind carrying one of those tag ids; users[]
-selects records of either kind those people own. The action is applied to each, each change is
+selects records of either kind those people own. 2.x's own lists are taken as well, each for one
+kind: experiments_tags[] and items_tags[] (tag ids), users_experiments[] and users_resources[] (owners), and
+items_categories[], the newer name of items_types[].
+Its two template lists (users_experiments_templates[], users_resources_templates[]) are accepted empty and
+refused with a reason when they name anyone: a batch here changes experiments and resources only. Besides the field
+and state actions, updateowner (userid, team) gives every record chosen a new owner who is a member of that team;
+destroy deletes them and restore brings deleted ones back (restore chooses among deleted records only); setcanread and
+setcanwrite (can: the teams, teamgroups and users lists as JSON; can_base) replace who may read or write each one, a
+base the site does not allow refused before anything changes (reproduced). The action is applied to each, each change is
 audited on its own, and the whole batch is one transaction: one refusal undoes all of it. A locked
 record among those chosen refuses every action but the four lock actions, before anything changes:
 a team admin unlocks first, as on one record. The answer is 201 with the number of records changed in the id position of Location (reproduced).
 """
 # oap-vocabulary: end
+import json
+
 from .. import errors, timefmt
+from ..perms import engine
 from ..audit import writer as audit
 from . import kinds as K
 from . import service as S
 from . import subs
 
 BATCH_ACTIONS = frozenset(("forcelock", "forceunlock", "lock", "unlock", "archive", "unarchive", "updatecategory",
-                           "updatestatus", "updatecanread", "updatecanwrite", "addtag", "delete"))
+                           "updatestatus", "updatecanread", "updatecanwrite", "addtag", "delete", "destroy", "restore",
+                           "updateowner", "setcanread", "setcanwrite"))
 LOCK_ACTIONS = frozenset(("forcelock", "forceunlock", "lock", "unlock"))
 _FIELD_OF = {"updatecategory": "category", "updatestatus": "status", "updatecanread": "canread",
              "updatecanwrite": "canwrite"}
+# Who may read or write, set on every record chosen: the base and the lists (teams, user groups, people) replace what
+# each record had. The base is checked against the site's settings once, before any record changes.
+_SET_CAN = {"setcanread": "canread", "setcanwrite": "canwrite"}
 
 
 def _ids(body, name):
@@ -39,27 +54,38 @@ def _ids(body, name):
         raise errors.bad("Incorrect value for %s: a list of ids" % name)
 
 
-def _select(tx, team_id, body):
-    """[(kind_id, public id, locked)] of the records the lists choose, in a stable order."""
-    # oap-vocabulary: begin compatibility-api - the Compatibility API's /batch lists, in eLabFTW's names (Charter Article 8)
+def _select(tx, team_id, body, states=(1, 2)):
+    """[(kind_id, public id, locked)] of the records the lists choose, in a stable order. Restoring chooses among the
+    deleted records (state 3); every other action among the records that are not deleted."""
+    # oap-vocabulary: begin compatibility-api - the Compatibility API's /batch lists, in the Compatibility API's names (Charter Article 8)
     exp_cat, exp_st = _ids(body, "experiments_categories"), _ids(body, "experiments_status")
-    it_cat, it_st = _ids(body, "items_types"), _ids(body, "items_status")
+    it_cat, it_st = sorted(set(_ids(body, "items_types")) | set(_ids(body, "items_categories"))), _ids(body, "items_status")
     tags, users = _ids(body, "tags"), _ids(body, "users")
-    if not any((exp_cat, exp_st, it_cat, it_st, tags, users)):
+    exp_tags, it_tags = _ids(body, "experiments_tags"), _ids(body, "items_tags")
+    exp_users, it_users = _ids(body, "users_experiments"), _ids(body, "users_resources")
+    if _ids(body, "users_experiments_templates") or _ids(body, "users_resources_templates"):
+        raise errors.bad("A batch action changes experiments and resources only: choose them, not templates")
+    if not any((exp_cat, exp_st, it_cat, it_st, tags, users, exp_tags, it_tags, exp_users, it_users)):
         raise errors.bad("Choose the records: experiments_categories, experiments_status, items_types, "
                          "items_status, tags or users")
     # oap-vocabulary: end
     rows = tx.all("""
         SELECT r.kind_id, r.id, r.locked FROM oap.records r
-         WHERE r.team_id = :t AND r.state IN (1, 2) AND r.kind_id IN (1, 2)
+         WHERE r.team_id = :t AND r.state = ANY(CAST(:states AS int[])) AND r.kind_id IN (1, 2)
            AND ((r.kind_id = 1 AND r.category_id = ANY(CAST(:ec AS int[])))
              OR (r.kind_id = 1 AND r.status_id = ANY(CAST(:es AS int[])))
              OR (r.kind_id = 2 AND r.category_id = ANY(CAST(:ic AS int[])))
              OR (r.kind_id = 2 AND r.status_id = ANY(CAST(:ist AS int[])))
              OR r.owner_id = ANY(CAST(:us AS int[]))
-             OR EXISTS (SELECT 1 FROM oap.record_tags rt WHERE rt.rid = r.rid AND rt.tag_id = ANY(CAST(:tg AS int[]))))
+             OR (r.kind_id = 1 AND r.owner_id = ANY(CAST(:ue AS int[])))
+             OR (r.kind_id = 2 AND r.owner_id = ANY(CAST(:ui AS int[])))
+             OR EXISTS (SELECT 1 FROM oap.record_tags rt WHERE rt.rid = r.rid AND rt.tag_id = ANY(CAST(:tg AS int[])))
+             OR (r.kind_id = 1 AND EXISTS (SELECT 1 FROM oap.record_tags rt WHERE rt.rid = r.rid
+                                                                         AND rt.tag_id = ANY(CAST(:te AS int[]))))
+             OR (r.kind_id = 2 AND EXISTS (SELECT 1 FROM oap.record_tags rt WHERE rt.rid = r.rid
+                                                                         AND rt.tag_id = ANY(CAST(:ti AS int[])))))
          ORDER BY r.kind_id, r.id FOR UPDATE""", t=team_id, ec=exp_cat, es=exp_st, ic=it_cat, ist=it_st, us=users,
-                  tg=tags)
+                  tg=tags, ue=exp_users, ui=it_users, te=exp_tags, ti=it_tags, states=list(states))
     return [(r["kind_id"], r["id"], r["locked"]) for r in rows]
 
 
@@ -87,6 +113,45 @@ def _set_state(tx, actor, kind, row, state, category="record.update"):
     return True
 
 
+def _new_owner(tx, p, body):
+    """(userid, team) for updateowner: the new owner must be a member of the team; the team is the caller's own unless
+    another one they administer is named."""
+    try:
+        userid = int(body.get("userid"))
+    except (TypeError, ValueError):
+        raise errors.bad("updateowner needs userid")
+    team = body.get("team")
+    try:
+        team = int(team) if team not in (None, "") else p.team_id
+    except (TypeError, ValueError):
+        raise errors.bad("Incorrect value for team")
+    if team != p.team_id and team not in p.admin_teams:
+        raise errors.forbidden("Moving records to another team needs admin rights there.")
+    if not tx.val("SELECT 1 FROM oap.memberships WHERE user_id = :u AND team_id = :t AND NOT is_archived", u=userid, t=team):
+        raise errors.bad("The new owner is not a member of that team.")
+    return userid, team
+
+
+def _can(tx, p, body, field):
+    """{base, teams, teamgroups, users} for setcanread or setcanwrite, from can (JSON text or an object holding the
+    three lists) and can_base. A base the site does not allow is refused here, before any record changes."""
+    lists = body.get("can")
+    if lists in (None, ""):
+        lists = {}
+    if isinstance(lists, str):
+        try:
+            lists = json.loads(lists)
+        except ValueError:
+            raise errors.bad("Incorrect value for can: a JSON object of teams, teamgroups and users")
+    if not isinstance(lists, dict):
+        raise errors.bad("Incorrect value for can: a JSON object of teams, teamgroups and users")
+    v = {"base": body.get("can_base"), "teams": lists.get("teams") or [], "teamgroups": lists.get("teamgroups") or [],
+         "users": lists.get("users") or []}
+    base, _lists = S._perm(p, None, field, v)
+    S._base_allowed(tx, field, base)
+    return v
+
+
 def run(tx, p, actor, body):
     if not p.can_write:
         raise errors.forbidden("This API key is read-only.")
@@ -100,7 +165,9 @@ def run(tx, p, actor, body):
     if action in _FIELD_OF or action == "addtag":
         if target in (None, ""):
             raise errors.bad("This action needs a target")
-    chosen = _select(tx, p.team_id, body)
+    owner = _new_owner(tx, p, body) if action == "updateowner" else None
+    can = _can(tx, p, body, _SET_CAN[action]) if action in _SET_CAN else None
+    chosen = _select(tx, p.team_id, body, states=(3,) if action == "restore" else (1, 2))
     if action not in LOCK_ACTIONS:
         held = sum(1 for _kind, _id, locked in chosen if locked)
         if held:
@@ -110,6 +177,11 @@ def run(tx, p, actor, body):
         kind = K.BY_ID[kind_id]
         row = S.fetch(tx, p, kind, rec_id, full=True)
         did = False
+        # being a team admin chooses the records; each one is still changed only where its own write permission lets
+        # this person write it (an owner-only record of a member is left alone). destroy, restore and updateowner are
+        # checked by S.delete and S.patch themselves (security code review of the 0.3.0 test copy, F-002)
+        if action not in ("destroy", "restore", "updateowner") and not engine.check(p, row, engine.WRITE):
+            continue
         if action in ("forcelock", "lock"):
             did = _set_lock(tx, p, actor, kind, row, True)
         elif action in ("forceunlock", "unlock"):
@@ -120,6 +192,19 @@ def run(tx, p, actor, body):
             did = _set_state(tx, actor, kind, row, 1)
         elif action == "delete":
             did = _set_state(tx, actor, kind, row, 3, "record.delete")
+        elif action == "destroy":
+            did = row["state"] != 3
+            S.delete(tx, p, actor, kind, rec_id)
+        elif action == "restore":
+            did = row["state"] == 3
+            S.patch(tx, p, actor, kind, rec_id, {"action": "restore"}, "")
+        elif action == "updateowner":
+            did = row["owner_id"] != owner[0] or row["team_id"] != owner[1]
+            if did:
+                S.patch(tx, p, actor, kind, rec_id, {"action": "updateowner", "userid": owner[0], "team": owner[1]}, "")
+        elif action in _SET_CAN:
+            fields = S.validate_fields(tx, p, kind, row, {_SET_CAN[action]: can})
+            did = bool(S.apply_fields(tx, p, actor, kind, row, fields))
         elif action == "addtag":
             before = tx.val("SELECT count(*) FROM oap.record_tags WHERE rid = :rid", rid=row["rid"])
             subs.attach_tag(tx, p, actor, kind, row, str(target))
@@ -209,8 +294,9 @@ def purge(tx, p, actor, team_id, body, allowed):
     while site setting allow_purge is 1, the team's name typed as confirm; refuses when any chosen
     record is signed or timestamped. Every purge is audited (the audit log keeps the records'
     history; its rows are never removed): before anything goes, one purge.record row per record and
-    one purge.event row per scheduled event removed with a record, then the summary row of counts."""
-    if not p.is_sysadmin:
+    one purge.event row per scheduled event removed with a record, then the summary row of counts. An application's key
+    alone holding api:team_purge.write stands in for the sysadmin here and nowhere else."""
+    if not p.is_sysadmin and not p.stands_in_for("api:team_purge.write"):
         raise errors.forbidden("Only a sysadmin can do that.")
     if not p.can_write:
         raise errors.forbidden("This API key is read-only.")

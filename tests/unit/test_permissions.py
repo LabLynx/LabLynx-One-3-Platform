@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields are eLabFTW's names; a line naming one of the platform's own routes is not covered
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the 2.x notebook's names; a line naming one of the platform's own routes is not covered
 """The permission engine.
 
 1. The matrix: every base, and the named lists, against owner, team admin, member, group member,
@@ -31,11 +31,12 @@ def _make(client, world, base_r, base_w=10, **lists):
 
 
 # alice owns every record; admin is team A's admin; bob is a member of A and of group Readers;
-# bea is in team B; out is in team C. 200 = may read; 403 = exists in caller's team; 404 = not shown.
+# bea is in team B; out is in team C. 200 = may read; 403 = exists and may not be read, in or out of the caller's
+# teams, as 2.x answers (decided 2026-11-10: match 2.x); 404 is only for a record that does not exist.
 MATRIX = {
-    10: {"alice": 200, "admin": 403, "bob": 403, "bea": 404, "out": 404},
-    20: {"alice": 200, "admin": 200, "bob": 403, "bea": 404, "out": 404},
-    30: {"alice": 200, "admin": 200, "bob": 200, "bea": 404, "out": 404},
+    10: {"alice": 200, "admin": 403, "bob": 403, "bea": 403, "out": 403},
+    20: {"alice": 200, "admin": 200, "bob": 403, "bea": 403, "out": 403},
+    30: {"alice": 200, "admin": 200, "bob": 200, "bea": 403, "out": 403},
     40: {"alice": 200, "admin": 200, "bob": 200, "bea": 200, "out": 200},
     50: {"alice": 200, "admin": 200, "bob": 200, "bea": 200, "out": 200},
 }
@@ -56,7 +57,7 @@ def test_read_matrix_by_base(client, world, base):
 def test_named_lists_grant_read(client, world):
     eid = _make(client, world, 10, users=[world.users["bea"]])
     assert client.get("/api/v2/experiments/%d" % eid, headers=world.h("bea")).status_code == 200
-    assert client.get("/api/v2/experiments/%d" % eid, headers=world.h("out")).status_code == 404
+    assert client.get("/api/v2/experiments/%d" % eid, headers=world.h("out")).status_code == 403
     eid = _make(client, world, 10, groups=[world.group])
     assert client.get("/api/v2/experiments/%d" % eid, headers=world.h("bob")).status_code == 200
     assert client.get("/api/v2/experiments/%d" % eid, headers=world.h("admin")).status_code == 403
@@ -76,7 +77,7 @@ def test_read_only_key_and_sysadmin_have_no_implicit_access(client, world):
     eid = _make(client, world, 30)
     r = client.patch("/api/v2/experiments/%d" % eid, json={"rating": 1}, headers=world.h("alice_ro"))
     assert r.status_code == 403
-    assert client.get("/api/v2/experiments/%d" % eid, headers=world.h("sys")).status_code == 404
+    assert client.get("/api/v2/experiments/%d" % eid, headers=world.h("sys")).status_code == 403
 
 
 def test_immutable_permissions_need_a_team_admin(client, world, pool):

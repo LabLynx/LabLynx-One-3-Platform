@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives record lists and reads through the Compatibility API (Charter Article 8), whose paths and fields are eLabFTW's
+# oap-vocabulary: compatibility-api - drives record lists and reads through the Compatibility API (Charter Article 8), whose paths and fields keep the 2.x notebook's
 """What a list row and a record carry where the catalog is silent."""
 import pytest
 

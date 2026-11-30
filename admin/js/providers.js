@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 LabLynx, Inc.
 import { call } from './api.js';
-import { attempt, button, confirm, rowButton, field, formArea, h, save, say, table } from './ui.js';
+import { attempt, button, confirm, dateText, rowButton, field, formArea, h, save, say, table } from './ui.js';
 import { configForm } from './settings.js';
 
 const ATTRIBUTES = [['email_attr', 'Email attribute'], ['fname_attr', 'First name attribute'], ['lname_attr', 'Last name attribute'], ['team_attr', 'Team attribute']];
@@ -24,10 +24,119 @@ async function newPeople() {
     configForm(conf, groups, 'Save sign-up settings', () => 'Sign-up settings saved.'));
 }
 
+// Metadata sources: SAML metadata the platform reads providers from. A source may name the certificate its metadata
+// is signed with; then a refresh takes only a document whose signature verifies with it. Without one, a refresh never
+// replaces a provider's certificates (security review F-001).
+async function sources() {
+  const list = h('div');
+  const add = button('Add source', () => open(null), { write: true });
+  const area = formArea(add);
+  const signed = (s) => (s.signing_cert_sha256
+    ? `Verified with SHA-256 ${s.signing_cert_sha256.slice(0, 16)}…`
+    : 'Not verified: certificates are never replaced');
+
+  async function load() {
+    const rows = await call('GET', '/idps_sources');
+    const columns = [
+      { title: 'Address', cell: (s) => s.url },
+      { title: 'Signature', cell: (s) => h('span', { class: 'pill' }, signed(s)) },
+      { title: 'Daily refresh', cell: (s) => (s.auto_refresh ? 'On' : 'Off') },
+      { title: 'Last read', cell: (s) => dateText(s.last_fetched_at) },
+      { title: '', cell: (s) => h('div', { class: 'actions' },
+        rowButton('Refresh', s.url, () => refresh(s), { write: true }),
+        rowButton('Edit', s.url, () => open(s), { write: true }),
+        rowButton('Remove', s.url, () => remove(s), { class: 'danger', write: true })) },
+    ];
+    list.replaceChildren(rows.length ? table('Metadata sources', columns, rows) : h('p', { class: 'empty' }, 'No metadata sources.'));
+  }
+
+  async function refresh(s) {
+    await attempt(async () => {
+      await call('PATCH', `/idps_sources/${s.id}`, { action: 'refresh' });
+      say(`${s.url} is read again.`);
+      await load();
+    });
+  }
+
+  async function remove(s) {
+    const yes = await confirm({ title: 'Remove this source?', text: `Providers it added stay; ${s.url} is no longer read.`, action: 'Remove' });
+    if (!yes) return;
+    await attempt(async () => {
+      await call('DELETE', `/idps_sources/${s.id}`);
+      say(`${s.url} is removed.`);
+      await load();
+    });
+  }
+
+  function open(s) {
+    const url = h('input', { type: 'url', required: !s, disabled: Boolean(s), autocomplete: 'off', value: s ? s.url : '' });
+    const auto = h('input', { type: 'checkbox', checked: s ? Boolean(s.auto_refresh) : true });
+    const cert = h('textarea', { spellcheck: 'false' });
+    const clear = h('input', { type: 'checkbox' });
+    area.open(h('form', { onsubmit: (e) => {
+      e.preventDefault();
+      attempt(async () => {
+        const send = {};
+        if (!s || auto.checked !== Boolean(s.auto_refresh)) send.auto_refresh = auto.checked ? 1 : 0;
+        if (cert.value.trim()) send.signing_cert = cert.value.trim();
+        else if (s && clear.checked) send.signing_cert = '';
+        if (s && !Object.keys(send).length) { area.close(); return; }
+        if (s) await call('PATCH', `/idps_sources/${s.id}`, send);
+        else await call('POST', '/idps_sources', { url: url.value.trim(), ...send });
+        area.close();
+        say(s ? 'Saved.' : `${url.value.trim()} is added.`);
+        await load();
+      });
+    } }, h('h2', null, s ? 'Edit metadata source' : 'Add a metadata source'),
+    field('Metadata address', url, s ? undefined : 'The https address of the SAML 2.0 metadata.'),
+    field('Read it daily', auto),
+    field('Metadata signing certificate', cert, (s && s.signing_cert_sha256 ? 'Leave empty to keep the current one. ' : '')
+      + 'The certificate the metadata document is signed with, in PEM or base64. With it, a document that is unsigned or does not verify is refused.'),
+    s && s.signing_cert_sha256 ? field('Stop verifying the signature', clear, 'Without a certificate, a refresh never replaces a provider\'s certificates.') : null,
+    h('div', { class: 'actions' }, save('Save'), button('Cancel', () => area.close()))));
+  }
+
+  await load();
+  return h('section', null, h('h2', null, 'Metadata sources'),
+    h('p', { class: 'lead' }, 'A provider a source adds starts disabled. Give a source its metadata signing certificate so its updates are verified.'),
+    h('div', { class: 'bar' }, add), area.host, list);
+}
+
 export async function providers(el) {
   const list = h('div');
   const add = button('Add provider', () => open(null), { class: 'primary', write: true });
   const area = formArea(add);
+
+  // First sign-ins: with two or more enabled providers, an account that has not signed in yet signs in first
+  // only through the provider named here; with none named it is refused. The same act as `oap sign-in-binding first-provider`.
+  function firstNote(rows) {
+    const enabled = rows.filter((p) => p.enabled);
+    const named = rows.find((p) => p.first_sign_in);
+    if (enabled.length < 2) {
+      return h('p', { class: 'lead', id: 'first-sign-in' }, named
+        ? `First sign-ins: ${named.name}. It matters only while two or more providers are enabled.`
+        : 'First sign-ins: one provider is enabled, so an account that has not signed in yet signs in through it.');
+    }
+    if (!named) {
+      return h('p', { class: 'notice bad', id: 'first-sign-in', role: 'status' },
+        'No provider is named for first sign-ins. Two or more providers are enabled, so an account that has not signed in yet is refused. Choose one with "Use for first sign-ins".');
+    }
+    return h('p', { class: 'lead', id: 'first-sign-in' }, named.enabled
+      ? `First sign-ins: ${named.name}. An account that has not signed in yet signs in first only through it.`
+      : `First sign-ins: ${named.name}, which is disabled, so an account that has not signed in yet is refused. Choose an enabled provider.`);
+  }
+
+  async function setFirst(p, on) {
+    const yes = await confirm(on
+      ? { title: `Use ${p.name} for first sign-ins?`, text: `An account that has not signed in yet signs in first only through ${p.name} while two or more providers are enabled. This is recorded in the audit log.`, action: 'Use for first sign-ins' }
+      : { title: `Stop using ${p.name} for first sign-ins?`, text: 'With two or more providers enabled, an account that has not signed in yet is then refused until you choose one. This is recorded in the audit log.', action: 'Stop using for first sign-ins' });
+    if (!yes) return;
+    await attempt(async () => {
+      await call('PATCH', `/idps/${p.id}`, { first_sign_in: on ? 1 : 0 });
+      say(on ? `${p.name} takes first sign-ins.` : 'No provider is named for first sign-ins.');
+      await load();
+    });
+  }
 
   async function load() {
     const rows = await call('GET', '/idps');
@@ -35,11 +144,16 @@ export async function providers(el) {
       { title: 'Name', cell: (p) => p.name },
       { title: 'Entity ID', cell: (p) => p.entityid },
       { title: 'Status', cell: (p) => h('span', { class: 'pill' }, p.enabled ? 'Enabled' : 'Disabled') },
+      { title: 'First sign-ins', cell: (p) => (p.first_sign_in ? h('span', { class: 'pill' }, 'First sign-ins') : '') },
       { title: '', cell: (p) => h('div', { class: 'actions' },
+        p.first_sign_in
+          ? rowButton('Stop using for first sign-ins', p.name, () => setFirst(p, false), { write: true })
+          : (p.enabled ? rowButton('Use for first sign-ins', p.name, () => setFirst(p, true), { write: true }) : null),
         rowButton('Edit', p.name, () => open(p), { write: true }),
         rowButton('Remove', p.name, () => remove(p), { class: 'danger', write: true })) },
     ];
-    list.replaceChildren(rows.length ? table('Sign-in providers', columns, rows) : h('p', { class: 'empty' }, 'No providers.'));
+    list.replaceChildren(firstNote(rows),
+      rows.length ? table('Sign-in providers', columns, rows) : h('p', { class: 'empty' }, 'No providers.'));
   }
 
   async function remove(p) {
@@ -90,5 +204,5 @@ export async function providers(el) {
   el.append(h('h1', { tabindex: '-1' }, 'Sign-in providers'),
     h('p', { class: 'lead' }, 'The identity providers people sign in through. At least one stays enabled.'),
     h('p', { class: 'lead' }, 'Other sign-in settings are left out because the platform signs in from these provider records and the server\'s own key files.'),
-    h('div', { class: 'bar' }, add), area.host, list, await newPeople());
+    h('div', { class: 'bar' }, add), area.host, list, await sources(), await newPeople());
 }

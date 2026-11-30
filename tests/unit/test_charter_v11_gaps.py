@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields are eLabFTW's names; a line naming one of the platform's own routes is not covered
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the 2.x notebook's names; a line naming one of the platform's own routes is not covered
 """The audit log's application, its reads by key, a template's fixed permissions, booking history, /batch and a
 lock, and the field-by-field record of a metadata change, written before the code (Charter 17.5).
 
@@ -50,15 +50,10 @@ from oap.audit import verify as V
 from oap.audit import writer as audit_writer
 from oap.auth import apikeys, principal as principal_mod, sessions
 from oap.db import migrate, scratch
-from oap.files import store as store_mod
 from oap.main import create_app
 from oap.packages import record as package_record
-from oap.records import events as event_service
-from oap.sync import engine as sync_engine
-from oap.sync.files import Files
 
 from conftest import World
-from test_migrate_2x import FILE_BYTES, FakeSource
 
 AUDIT = "/api/v2/oap/audit"
 VERIFY = "/api/v2/oap/audit/verify"
@@ -487,63 +482,6 @@ def test_a58_a_cancellation_names_the_booker_whoever_cancels(client, world, pool
     _names_the_booker(row, world.users["alice"], "Alice Test")
 
 
-@pytest.fixture(scope="module")
-def replicated(base_params, tmp_path_factory):
-    """The stand-in 2.x carried into a scratch platform of its own, so a cancellation here upsets nobody."""
-    with scratch.scratch(base_params, suffix="v11r_%d" % os.getpid()) as name:
-        t = tmp_path_factory.mktemp("rep")
-        updir = t / "uploads"
-        (updir / "ab").mkdir(parents=True)
-        (updir / "ab" / "abcd-1.txt").write_bytes(FILE_BYTES)
-        cfg = settings_mod.Settings(database_url="postgresql:///%s" % name, files_root=str(t / "files"),
-                                    secret_key_file=str(t / "no-secret.key"), pool_size=2)
-        src = FakeSource().open()
-        eng = sync_engine.Engine(cfg, src, Files(store_mod.for_settings(cfg), source_dir=str(updir)), floor=10_000_000,
-                                 quiet=True)
-        eng.migrate_full(trigger="cli")
-        yield eng
-        eng.close()
-
-
-BEN, CY, LAB_FIVE = 2, 3, 5                # the stand-in's people and team
-BOOKED_BY_BEN, BOOKED_BY_CY = 41, 42       # its two bookings
-
-
-def _event_row(pool, eid):
-    with pool.tx() as tx:
-        return tx.one("SELECT * FROM oap.events WHERE id = :i", i=eid)
-
-
-def test_a58_a_replicated_booking_has_no_create_row_and_a_second_replication_writes_nothing_for_it(replicated):
-    pool = replicated.pool
-    assert not _rows(pool, "category LIKE 'event.%'")
-    before, event = _top(pool), _event_row(pool, BOOKED_BY_BEN)
-    assert event is not None and event["user_id"] == BEN
-    replicated.migrate_full(trigger="cli")
-    assert not _rows(pool, "id > :t AND (category LIKE 'event.%' OR target = 'event')", t=before)
-    assert _event_row(pool, BOOKED_BY_BEN) == event
-
-
-def _cancel_as(pool, uid, eid):
-    with pool.tx() as tx:
-        p = principal_mod.load(tx, uid, LAB_FIVE, via="session")
-        event_service.delete(tx, p, audit_writer.actor_for(p), eid)
-
-
-def test_a58_a_replicated_booking_cancelled_names_its_booker(replicated):
-    pool = replicated.pool
-    _cancel_as(pool, CY, BOOKED_BY_BEN)        # Cy administers the team: the booker is somebody else
-    _names_the_booker(_cancel_row(pool, BOOKED_BY_BEN), BEN, "Ben Two")
-    _cancel_as(pool, CY, BOOKED_BY_CY)         # and his own
-    _names_the_booker(_cancel_row(pool, BOOKED_BY_CY), CY, "Cy Three")
-    # A later replication finds a booking 2.x still holds and 3.x cancelled. What becomes of the booking itself is
-    # reconciliation's and not stated here. The audit log is: replication writes no audit row for a booking.
-    top = _top(pool)
-    replicated.migrate_full(trigger="cli")
-    assert not _rows(pool, "id > :t AND category LIKE 'event.%'", t=top)
-    assert len(_rows(pool, "category = 'event.delete'")) == 2
-
-
 # ------------------------------------------------------------------------------ a purge's record
 @pytest.fixture
 def allow_purge(client, world):
@@ -861,16 +799,16 @@ def test_r37_a_whole_metadata_document_writes_one_row_per_field_that_changed(cli
 
 def test_r37_a_change_to_a_fields_definition_or_outside_the_fields_still_writes_a_row(client, world, pool):
     """Field by field must not mean silent where no field's value moved."""
-    first = {"elabftw": {"display_main_text": True}, "extra_fields": {"pH": {"type": "text", "value": "7"}}}
+    first = {"lablynx": {"display_main_text": True}, "extra_fields": {"pH": {"type": "text", "value": "7"}}}
     eid = _id(client.post(ENTRIES, json={"title": "Meta shape", "metadata": json.dumps(first)}, headers=world.h("alice")))
     top = _top(pool)
-    second = {"elabftw": {"display_main_text": False}, "extra_fields": {"pH": {"type": "number", "value": "7"}}}
+    second = {"lablynx": {"display_main_text": False}, "extra_fields": {"pH": {"type": "number", "value": "7"}}}
     r = client.patch("%s/%d" % (ENTRIES, eid), json={"metadata": json.dumps(second)}, headers=world.h("alice"))
     assert r.status_code == 200, r.text
     rows = {x["target"]: x for x in _updates_since(pool, top, eid)}
     assert set(rows) == {"metadata", "metadata_pH"}
     assert json.loads(rows["metadata_pH"]["new_value"])["type"] == "number"
-    assert json.loads(rows["metadata"]["old_value"]) == {"elabftw": {"display_main_text": True}}
+    assert json.loads(rows["metadata"]["old_value"]) == {"lablynx": {"display_main_text": True}}
 
 
 def test_r37_a_metadata_change_that_changes_nothing_writes_no_row(client, world, pool):

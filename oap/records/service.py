@@ -8,8 +8,10 @@ Rules:
     answers 400 naming it, and nothing is written, not even history.
   * Every change writes one audit row per field with the previous and the new value; the record's
     changelog is read back from those rows.
-  * A body change stores the previous body as a revision when it differs by at least
-    min_delta_revisions characters.
+  * Revisions follow 2.x: a record's first body is stored as its first
+    revision, and a body change stores the NEW body when its length differs from the newest
+    revision's by at least min_delta_revisions characters, or when the record was last changed
+    min_days_revisions days ago or more. An empty body is never stored.
   * Delete is soft (state 3): still readable by id, gone from every list, as in 2.x;
     deleting again answers 204 (idempotent; 2.x answers 400 or 422).
 """
@@ -29,6 +31,7 @@ from ..db import ident, jsonb, sql_fragment
 from ..packages import limits
 from ..perms import engine
 from ..search import grammar
+from . import identifiers   # lxnum-123: Entry Numbering's record identifiers (held from a Platform release)
 from . import kinds as K
 
 # ---------------------------------------------------------------------------------------- reading
@@ -49,6 +52,9 @@ _FRONT = {
 # (oap/docs/performance.json, no_limit_list), so a list with no limit answers the whole readable set, as 2.x does.
 DEFAULT_LIST_CAP = 0
 
+# The most rows one list answers. limit=-1 asks for everything and is answered up to here.
+MOST_ROWS = 10000
+
 _LOOKUPS = """
   LEFT JOIN oap.statuses s ON s.lookup_group = r.lookup_group AND s.id = r.status_id
   LEFT JOIN oap.categories c ON c.lookup_group = r.lookup_group AND c.id = r.category_id
@@ -61,6 +67,7 @@ SELECT r.rid, r.kind_id, r.id, r.title, r.custom_id, r.date, r.category_id, r.st
        r.signature_count, r.last_signed_at, r.last_signed_by, r.timestamped, r.timestamped_by, r.timestamped_at,
        r.elabid, r.access_key, r.hide_main_text, r.body_format, r.color, r.ordering, r.available,
        r.created_from_kind, r.created_from_id, r.canread_target, r.canwrite_target, {body}
+       (SELECT ri.value FROM oap.record_identifiers ri WHERE ri.rid = r.rid AND ri.state = 'held') AS identifier,  -- lxnum-123
        EXISTS (SELECT 1 FROM oap.pins pn WHERE pn.rid = r.rid AND pn.user_id = :p_uid) AS is_pinned,
        s.title AS status_title, s.color AS status_color, c.title AS category_title, c.color AS category_color,
        u.firstname, u.lastname, u.orcid, t.name AS team_name,
@@ -152,7 +159,11 @@ SELECT DISTINCT ON (st.rid) st.rid, st.body FROM oap.steps st
  WHERE st.rid IN (SELECT rid FROM page) AND st.deleted_at IS NULL AND NOT st.finished ORDER BY st.rid, st.ordering NULLS LAST, st.id
 )
 SELECT left(json_build_object(
-       'id', r.id, 'title', r.title, 'custom_id', r.custom_id, 'date', to_char(r.date, 'YYYY-MM-DD'),
+       -- lxnum-123: begin (a record's identifier is its custom_id: Entry Numbering, held from a Platform release)
+       'id', r.id, 'title', r.title, 'custom_id', coalesce(to_json((SELECT ri.value FROM oap.record_identifiers ri WHERE ri.rid = r.rid AND ri.state = 'held')), to_json(r.custom_id)), 'date', to_char(r.date, 'YYYY-MM-DD'),
+       -- lxnum-123: instead
+       --> 'id', r.id, 'title', r.title, 'custom_id', r.custom_id, 'date', to_char(r.date, 'YYYY-MM-DD'),
+       -- lxnum-123: end
        'category', r.category_id, 'status', r.status_id, 'team', r.team_id, 'rating', r.rating,
        'userid', r.owner_id, 'locked', """ + _bit("r.locked") + """, 'state', r.state,
        'canread', """ + _access_text("r", "canread_base") + """, 'canwrite', """ + _access_text("w", "canwrite_base") + """,
@@ -207,6 +218,28 @@ def fetch(tx, p, kind, rec_id, full=True, for_update=False):
                         p_uid=p.user_id))
 
 
+def fetch_many(tx, p, kind, rec_ids, full=True):
+    """{public id: record} of `kind` for these ids, read in one statement; an id with no record is left out. The rows
+    are fetch()'s, so a caller reading many records by id (the batch read) asks the database once, not once a record."""
+    ids = sorted({int(i) for i in rec_ids if fits_a_table(i)})
+    if not ids:
+        return {}
+    rows = tx.all(_sql(full) + " WHERE r.kind_id = :k AND r.id = ANY(:ids)", k=kind.id, ids=ids, p_uid=p.user_id)
+    return {int(r["id"]): _norm(r) for r in rows}
+
+
+def readable_rids(tx, p, rids):
+    """The set of these records' rids the caller may read (the permission engine's list filter), in one statement. A
+    listing that names a record it joins (its id and title) names it only when the rid is in this set (security code
+    review of the 0.3.0 test copy, round 2, F-012, as reservations do since F-011)."""
+    rids = sorted({int(x) for x in rids if x is not None})
+    if not rids:
+        return set()
+    cond, params = engine.list_filter(p, engine.READ, "r")
+    return {x["rid"] for x in tx.all("SELECT r.rid FROM oap.records r WHERE r.rid = ANY(CAST(:rids AS bigint[])) AND "
+                                     + cond, rids=rids, **params)}
+
+
 def _access_json(access, right, base=None):
     """canread/canwrite/canbook as JSON text, as 2.x returns them. The base is carried inside as well (a
     field LabLynx OAP adds), so a caller that wrote {"base": 20, ...} reads the same object back."""
@@ -229,7 +262,11 @@ def _b(v):
 def shape_row(row, full=False):
     """The list row; booleans as 0/1 and permissions and metadata as JSON text, as 2.x answers."""
     out = {
-        "id": row["id"], "title": row["title"], "custom_id": row["custom_id"], "date": timefmt.out(row["date"]),
+        # lxnum-123: begin (a record's identifier, where it has one, is its custom_id: Entry Numbering, held from a Platform release)
+        "id": row["id"], "title": row["title"], "custom_id": row.get("identifier") or row["custom_id"], "date": timefmt.out(row["date"]),
+        # lxnum-123: instead
+        #> "id": row["id"], "title": row["title"], "custom_id": row["custom_id"], "date": timefmt.out(row["date"]),
+        # lxnum-123: end
         "category": row["category_id"], "status": row["status_id"], "team": row["team_id"], "rating": row["rating"],
         "userid": row["owner_id"], "locked": _b(row["locked"]), "state": row["state"],
         "canread": _access_json(row["access"], "r", row["canread_base"]),
@@ -309,13 +346,16 @@ def list_records(tx, p, kind, q, as_text=False):
         params["l_tag%d" % i] = tag
 
     if q.get("related") not in (None, ""):
+        # The records that LINK TO the named one, as the earlier version answers it (measured on the demonstration server 2026-11-12:
+        # the 13 records that link to one item). Until then the filter read the links the other way, the records
+        # the named one links to, so an item's 'Used in' was always empty.
         origin = K.get(q.get("related_origin") or "experiments")  # Compatibility API parameter
-        where.append("EXISTS (SELECT 1 FROM oap.record_links lk JOIN oap.records o ON o.rid = lk.from_rid "
-                     "WHERE lk.to_rid = r.rid AND o.kind_id = :l_rk AND o.id = :l_rid)")
+        where.append("EXISTS (SELECT 1 FROM oap.record_links lk JOIN oap.records o ON o.rid = lk.to_rid "
+                     "WHERE lk.from_rid = r.rid AND o.kind_id = :l_rk AND o.id = :l_rid)")
         params["l_rk"] = origin.id
         params["l_rid"] = _int1(q.get("related"), "related")
 
-    # oap-vocabulary: begin compatibility-api - the record answer and list filters of the Compatibility API, in eLabFTW's field names (Charter Article 8)
+    # oap-vocabulary: begin compatibility-api - the record answer and list filters of the Compatibility API, in the Compatibility API's field names (Charter Article 8)
     if kind.bookable and str(q.get("bookable") or "") in ("1", "true"):
         where.append("EXISTS (SELECT 1 FROM oap.resource_booking rb WHERE rb.rid = r.rid AND rb.is_bookable)")
     # oap-vocabulary: end
@@ -325,11 +365,26 @@ def list_records(tx, p, kind, q, as_text=False):
     if q.get("q"):
         params["l_q"] = "%" + grammar.like_escape(str(q["q"])) + "%"
         piece = _index_piece(tx, str(q["q"]))
-        if piece:           # the index is asked for the rare piece; the whole search still applies to every row it finds
-            where.append("r.search_text ILIKE :l_qi AND coalesce(r.search_text ILIKE :l_q, false)")
+        # 2.x's q matches the title, the date, the body, the custom id and the elabid, and NOT tags or extra-field
+        # values (proved on 2.x). search_text holds those too, so it is only the index's way to a short list of
+        # candidates; the fields 2.x searches decide which of them stay.
+        field_match = ("(r.title ILIKE :l_q OR r.body_text ILIKE :l_q OR CAST(r.date AS text) ILIKE :l_q "
+                       # lxnum-123: begin (a record's identifier is searched: Entry Numbering, held from a Platform release)
+                       "OR CAST(r.custom_id AS text) ILIKE :l_q OR r.elabid ILIKE :l_q "
+                       "OR EXISTS (SELECT 1 FROM oap.record_identifiers ri WHERE ri.rid = r.rid AND ri.state = 'held' "
+                       "AND ri.value ILIKE :l_q))")
+                       # lxnum-123: instead
+                       #> "OR CAST(r.custom_id AS text) ILIKE :l_q OR r.elabid ILIKE :l_q)")
+                       # lxnum-123: end
+        # The date is not in search_text, so a search that could be a date (digits and dashes) also asks the date itself.
+        dateish = bool(re.fullmatch(r"[0-9-]+", str(q["q"])))
+        if piece and not dateish:   # the index is asked for the rare piece; the whole search still applies to every row it finds
+            where.append("r.search_text ILIKE :l_qi AND coalesce(" + field_match + ", false)")
             params["l_qi"] = "%" + grammar.like_escape(piece) + "%"
+        elif dateish:
+            where.append("coalesce(" + field_match + ", false)")
         else:
-            where.append("r.search_text ILIKE :l_q")
+            where.append("r.search_text ILIKE :l_q AND coalesce(" + field_match + ", false)")
         search = True
     if q.get("extended"):
         try:
@@ -349,9 +404,10 @@ def list_records(tx, p, kind, q, as_text=False):
     direction = ident(sort, SORTS)
 
     asked = _int1(q.get("limit"), "limit")
-    if asked is not None and (asked < 0 or asked > 10000):
-        raise errors.bad("limit must be between 0 and 10000")
-    limit = asked or int(prefs.get("limit_nb") or DEFAULT_LIST_CAP)
+    if asked is not None and (asked < -1 or asked > MOST_ROWS):
+        raise errors.bad("limit must be -1 or between 0 and %d" % MOST_ROWS)
+    # -1 asks for everything, up to the most one list answers; a larger list comes back cut there.
+    limit = MOST_ROWS if asked == -1 else asked or int(prefs.get("limit_nb") or DEFAULT_LIST_CAP)
     offset = _int1(q.get("offset"), "offset") or 0
     if offset < 0:
         raise errors.bad("offset must not be negative")
@@ -496,8 +552,22 @@ def read(tx, p, kind, rec_id, base_url, with_changelog=True):
     return full_shape(tx, p, kind, row, base_url, with_changelog)
 
 
-def full_shape(tx, p, kind, row, base_url, with_changelog=True):
+def full_shape(tx, p, kind, row, base_url, with_changelog=True, only=None, parts=None):
+    """The whole record as GET answers it. `only` (a set of answer fields, or None for all of them) is what a caller
+    will keep: a record's parts that each cost their own reads (its history, comments, steps, uploads, links) are read
+    only when one of them is asked for, and answer empty otherwise, so a batch read of many records asking for a few
+    fields reads only those. `parts` ({field: {rid: list}}, from parts_many) holds parts already read for many records at
+    once; a part it holds is taken from there, not read again."""
     from . import subs  # comments, steps, links: one module for a record's parts
+    def wanted(field):
+        return only is None or field in only
+
+    def part(field, read):
+        if not wanted(field):
+            return []
+        if parts is not None and field in parts:
+            return parts[field].get(row["rid"], [])
+        return read()
     out = shape_row(row, full=True)
     out.update({
         "body_html": row.get("body"), "content_type": row["body_format"], "elabid": row["elabid"],
@@ -512,15 +582,18 @@ def full_shape(tx, p, kind, row, base_url, with_changelog=True):
         "exclusive_edit_mode": None,
         "canread_base_human": engine.BASE_HUMAN.get(row["canread_base"]),
         "canwrite_base_human": engine.BASE_HUMAN.get(row["canwrite_base"]),
-        "changelog": changelog(tx, row["rid"]) if with_changelog else [],
-        "comments": subs.list_comments(tx, row),
-        "steps": subs.list_steps(tx, row),
-        "uploads": subs.list_uploads(tx, row),
-        # oap-vocabulary: begin compatibility-api - the record answer and list filters of the Compatibility API, in eLabFTW's field names (Charter Article 8)
-        "experiments_links": _links(tx, p, row, "experiments"),
-        "items_links": _links(tx, p, row, "items"),
-        "related_experiments_links": _links(tx, p, row, "experiments", related=True),
-        "related_items_links": _links(tx, p, row, "items", related=True),
+        # the history is read LAST (below), keeping its place in the answer: it reads oap.audit_events, which appends
+        # this transaction's queued audit rows and takes the chain's lock until COMMIT
+        "changelog": [],
+        "comments": part("comments", lambda: subs.list_comments(tx, p, row)),
+        "steps": part("steps", lambda: subs.list_steps(tx, row)),
+        "uploads": part("uploads", lambda: subs.list_uploads(tx, row)),
+        # oap-vocabulary: begin compatibility-api - the record answer and list filters of the Compatibility API, in the Compatibility API's field names (Charter Article 8)
+        "experiments_links": part("experiments_links", lambda: _links(tx, p, row, "experiments")),
+        "items_links": part("items_links", lambda: _links(tx, p, row, "items")),
+        "related_experiments_links": part("related_experiments_links",
+                                          lambda: _links(tx, p, row, "experiments", related=True)),
+        "related_items_links": part("related_items_links", lambda: _links(tx, p, row, "items", related=True)),
         "compounds_links": [], "containers": [], "surrounding_bookers": [],
         "events_start": None, "events_start_itemid": None,
     })
@@ -529,13 +602,69 @@ def full_shape(tx, p, kind, row, base_url, with_changelog=True):
         out["ordering"] = row["ordering"]
         out["canread_target"] = json.dumps(row["canread_target"]) if row["canread_target"] is not None else None
         out["canwrite_target"] = json.dumps(row["canwrite_target"]) if row["canwrite_target"] is not None else None
+        # 2.x gives each target's base and its words beside it. 2.x's columns are never
+        # empty (30 to read, 20 to write by default); a target with no base set reads as those defaults.
+        for col, dflt in (("canread", 30), ("canwrite", 20)):
+            base = (row[col + "_target"] or {}).get("base")
+            base = base if base in engine.BASE_HUMAN else dflt
+            out[col + "_target_base"] = base
+            out[col + "_target_base_human"] = engine.BASE_HUMAN[base]
+    if row.get("canbook_base") is not None:
+        out["canbook_base_human"] = engine.BASE_HUMAN.get(row["canbook_base"])          # F4
+    if row.get("metadata") is not None:
+        out["metadata_decoded"] = row["metadata"]       # F2: 2.x decodes metadata beside the text, when it is set
+    _rates = ("booking_hourly_rate_notax", "booking_hourly_rate_tax", "booking_hourly_rate_currency")
     if kind.code in ("items", "items_types"):
         out["available"] = _b(row["available"])
+    # A resource's booking row is read only when a booking field is asked for; a batch
+    # read of 1,000 resources asking for their titles read 1,000 booking rows nobody kept
+    if kind.code in ("items", "items_types") and (only is None or any(wanted(f) for f in tuple(_BOOKING_COLS) + _rates)):
         b = tx.one("SELECT * FROM oap.resource_booking WHERE rid = :rid", rid=row["rid"])
         for col in _BOOKING_COLS:
             v = (b or {}).get(col, _BOOKING_DEFAULTS[col])
             out[col] = _b(v) if isinstance(v, bool) else (float(v) if hasattr(v, "as_integer_ratio") and not isinstance(v, int) else v)
+        if kind.code == "items":
+            # F3: a resource's hourly booking rate, as 2.x gives it: the prices as text with two decimals, the currency
+            # a number (2.x gives the procurement prices as text too; that difference is by design, D5)
+            for col in ("booking_hourly_rate_notax", "booking_hourly_rate_tax"):
+                out[col] = "%.2f" % ((b or {}).get(col) or 0)
+            out["booking_hourly_rate_currency"] = int((b or {}).get("booking_hourly_rate_currency") or 0)
         # oap-vocabulary: end
+    if with_changelog and wanted("changelog"):
+        out["changelog"] = changelog(tx, row["rid"])
+    return out
+
+
+# The parts full_shape reads one record at a time, and how each is read for many records in one statement.
+# oap-vocabulary: begin compatibility-api - the link parts by their Compatibility API field names and kinds
+_LINK_PARTS = {"experiments_links": ("experiments", False), "items_links": ("items", False),
+               "related_experiments_links": ("experiments", True), "related_items_links": ("items", True)}
+# oap-vocabulary: end
+
+
+def parts_many(tx, p, rows, only=None):
+    """{field: {rid: list}} for the parts of these records that `only` asks for (all of them when None): comments, steps,
+    uploads and the four kinds of link, one statement per part for all the records, each list exactly as full_shape reads
+    it for one record. A batch read of 1,000 records asking for their uploads was 1,000 statements."""
+    from . import subs
+
+    def wanted(field):
+        return only is None or field in only
+    out = {}
+    if not rows:
+        return out
+    if wanted("comments"):
+        out["comments"] = subs.comments_many(tx, p, rows)
+    if wanted("steps"):
+        out["steps"] = subs.steps_many(tx, rows)
+    if wanted("uploads"):
+        out["uploads"] = subs.uploads_many(tx, rows)
+    for field, (target_code, related) in _LINK_PARTS.items():
+        if wanted(field):
+            if p.acting and limits.own_kind_read(K.own_name(target_code)) not in p.held:
+                out[field] = {}
+            else:
+                out[field] = subs.links_many(tx, rows, target_code, related=related, only_team=p.only_team, p=p)
     return out
 
 
@@ -545,35 +674,55 @@ def _links(tx, p, row, target_code, related=False):
     from . import subs
     if p.acting and limits.own_kind_read(K.own_name(target_code)) not in p.held:
         return []
-    return subs.list_links(tx, row, target_code, related=related, only_team=p.only_team)
+    return subs.list_links(tx, row, target_code, related=related, only_team=p.only_team, p=p)
 
 
 def changelog(tx, rid):
-    """The whole history, newest first; rows sharing a second keep arrival order (by id). A row copied from 2.x says when
-    it happened there, not when it was copied."""
+    """The whole history, newest first. A row copied from 2.x says when it happened there, not when it was copied, and is
+    placed by that time; rows copied from 2.x that share a second keep arrival order (by id, oldest first), as 2.x lists
+    them (its changelog is ordered by a time to the second only, a known divergence). Rows written here carry their time to
+    the microsecond, so only the rows of one write share it, and those come newest first.
+    (This read was once ordered by id alone, so a 2.x record's same-second rows came in reverse and a row
+    copied from 2.x after a native one was listed above it.)"""
     rows = tx.all("SELECT a.id, coalesce(a.orig_at, a.at) AS at, a.target, a.new_value, a.old_value, a.actor_user_id, a.origin, "
+                  "a.category = 'record.note' AS is_note, "
+                  "CASE WHEN a.category = 'record.identifier' THEN a.detail->>'reason' END AS reason, "   # lxnum-123
                   "u.firstname, u.lastname FROM oap.audit_events a LEFT JOIN oap.users u ON u.id = a.actor_user_id "
-                  "WHERE a.rid = :rid AND a.category LIKE 'record.%' ORDER BY a.id DESC", rid=rid)
+                  "WHERE a.rid = :rid AND a.category LIKE 'record.%' "
+                  "ORDER BY coalesce(a.orig_at, a.at) DESC, CASE WHEN a.orig_at IS NULL THEN -a.id ELSE a.id END", rid=rid)
     return [{"id": r["id"], "created_at": timefmt.out(r["at"]), "target": r["target"], "content": r["new_value"],
              "old_value": r["old_value"], "fullname": ("%s %s" % (r["firstname"] or "", r["lastname"] or "")).strip(),
-             "userid": r["actor_user_id"], "origin": r["origin"]} for r in rows]
+             "userid": r["actor_user_id"], "origin": r["origin"],
+             # a history note names any target it likes, so it says it is a note: a reader never takes one for a change
+             # of that field (security code review of the 0.3.0 test copy, F-016)
+             **({"note": 1} if r["is_note"] else {}),
+             # lxnum-123: begin (an identifier changed with a reason carries it; no other row has the key: Entry Numbering, held from a Platform release)
+             **({"reason": r["reason"]} if r["reason"] else {})} for r in rows]
+             # lxnum-123: instead
+             #> } for r in rows]
+             # lxnum-123: end
 
 
 # ------------------------------------------------------------------------------------ validation
-# oap-vocabulary: begin compatibility-api - an item's scheduling and procurement fields, eLabFTW's names, read and written through the Compatibility API (Charter 7.4, Article 8)
+# oap-vocabulary: begin compatibility-api - an item's scheduling and procurement fields, the Compatibility API's names, read and written through the Compatibility API (Charter 7.4, Article 8)
 _BOOKING_COLS = ("is_bookable", "book_max_minutes", "book_max_slots", "book_can_overlap", "book_users_can_in_past",
                  "book_is_cancellable", "book_cancel_minutes", "booking_window_days", "is_procurable",
                  "proc_pack_qty", "proc_price_notax", "proc_price_tax", "proc_currency")
 _BOOKING_DEFAULTS = {"is_bookable": False, "book_max_minutes": 0, "book_max_slots": 0, "book_can_overlap": True,
                      "book_users_can_in_past": False, "book_is_cancellable": True, "book_cancel_minutes": 0,
                      "booking_window_days": 0, "is_procurable": False, "proc_pack_qty": 1,
-                     "proc_price_notax": 0, "proc_price_tax": 0, "proc_currency": 0}
+                     "proc_price_notax": 0, "proc_price_tax": 0, "proc_currency": 0,
+                     "booking_hourly_rate_notax": 0, "booking_hourly_rate_tax": 0, "booking_hourly_rate_currency": 0}
+# A resource's hourly booking rate: written on a resource only, as 2.x's published API document lists them for PATCH
+# /items/{id} (prices decimal(10,2), not negative; the currency one of ten, 0 to 9). Read as text with two decimals.
+_HOURLY_COLS = ("booking_hourly_rate_notax", "booking_hourly_rate_tax", "booking_hourly_rate_currency")
+_HOURLY_MAX = 99999999.99
 # Closed lists of identifiers that may be put into SQL text: values are always parameters.
 RECORD_COLUMNS = frozenset(("title", "date", "body", "body_format", "hide_main_text", "category_id", "status_id",
                             "custom_id", "rating", "color", "ordering", "metadata", "canread_base",
                             "canwrite_base", "canbook_base", "canread_is_immutable", "canwrite_is_immutable",
                             "canread_target", "canwrite_target", "available", "owner_id", "team_id"))
-BOOKING_COLUMNS = frozenset(_BOOKING_COLS)
+BOOKING_COLUMNS = frozenset(_BOOKING_COLS + _HOURLY_COLS)
 SORTS = frozenset(("asc", "desc"))
 _BOOKING_BOOL = {"is_bookable", "book_can_overlap", "book_users_can_in_past", "book_is_cancellable", "is_procurable"}
 # oap-vocabulary: end
@@ -606,19 +755,99 @@ def _int_strict(name, v):
 def sanitize_body(html):
     if html is None:
         return None
-    return nh3.clean(str(html), tags=_BODY_TAGS, attributes=_BODY_ATTRS, link_rel=None,
-                     url_schemes={"http", "https", "mailto", "data"})
+    out = nh3.clean(str(html), tags=_BODY_TAGS, attributes=_BODY_ATTRS, link_rel=None, attribute_filter=_body_attr,
+                    url_schemes={"http", "https", "mailto", "data"}, tag_attribute_values=_BODY_ATTR_VALUES)
+    # 2.x's filter writes a picture's alt last; an editor that writes it earlier would change a text it did
+    # not touch. The output is nh3's own, so every attribute is name="value" with any quote in a value escaped.
+    return _IMG.sub(lambda m: _alt_last(m.group(0)), out)
+
+
+_IMG = re.compile(r"<img\b[^>]*>")
+_URL_NOISE = re.compile("[\x00-\x20\x7f\ufffd]")
+_SCRIPT_URL = re.compile(r"(javascript|vbscript|livescript):")
+_ALT = re.compile(r' alt="[^"]*"')
+
+
+def _alt_last(tag):
+    alt = _ALT.search(tag)
+    if not alt:
+        return tag
+    rest = tag[:alt.start()] + tag[alt.end():]
+    close = "/>" if rest.endswith("/>") else ">"
+    return rest[:-len(close)].rstrip() + alt.group(0) + close
+
+
+def _body_attr(tag, attr, value):
+    """A style is stored as 2.x's filter stores it, each declaration 'name:value;' with no space after the
+    colon, so the same text saved from either editor is stored the same, character for character.
+    A data: address is kept only as a picture's source, and no address names a script scheme, even behind control
+    characters or a replacement character: a link may not carry a document or a script of its own."""
+    if attr in ("href", "src"):
+        bare = _URL_NOISE.sub("", str(value)).lower()
+        if _SCRIPT_URL.search(bare) or (attr == "href" and bare.startswith("data:")):
+            return None
+    if attr != "style":
+        return value
+    parts = []
+    for decl in _declarations(str(value)):
+        name, sep, val = decl.partition(":")
+        if sep and name.strip() and val.strip() and _style_ok(name.strip().lower(), val.strip()):
+            parts.append("%s:%s;" % (name.strip().lower(), val.strip()))
+    return "".join(parts) or None
+
+
+# WHAT A STYLE IN A RECORD MAY NOT DO. A declaration that lifts an element out of the text and over
+# the page (position fixed, absolute or sticky; a z-index) let an editor lay a page-covering link or a fake prompt over
+# the screen of whoever opened the record; one that loads or runs something (url(), expression(), behavior,
+# -moz-binding, a url() other than an inline picture) has no place in a text. Those declarations are dropped, and the rest of the style is kept, as 2.x's
+# filter (which allows no positioning) keeps it.
+_STYLE_NAMES_OUT = frozenset(("position", "z-index", "behavior", "-moz-binding", "inset", "top", "left", "right",
+                              "bottom"))
+_STYLE_VALUE_OUT = re.compile(r"(?i)url\s*\((?!\s*['\"]?data:image/(png|jpe?g|gif|webp)[;,])|expression\s*\(|javascript:|@import")
+
+
+def _style_ok(name, value):
+    if name in _STYLE_NAMES_OUT:
+        return False
+    return not _STYLE_VALUE_OUT.search(_URL_NOISE.sub("", value))
+
+
+def _declarations(style):
+    """A style's declarations, split at each ';' outside brackets and quotes (a url() or a quoted font name may hold one)."""
+    out, cur, depth, quote = [], [], 0, None
+    for ch in style:
+        if quote:
+            quote = None if ch == quote else quote
+        elif ch in "\"'":
+            quote = ch
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth = max(0, depth - 1)
+        elif ch == ";" and not depth:
+            out.append("".join(cur))
+            cur = []
+            continue
+        cur.append(ch)
+    out.append("".join(cur))
+    return out
 
 
 _BODY_TAGS = {"a", "abbr", "b", "blockquote", "br", "caption", "cite", "code", "col", "colgroup", "dd", "del", "div",
               "dl", "dt", "em", "figcaption", "figure", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "i", "img", "ins",
               "kbd", "li", "mark", "ol", "p", "pre", "q", "s", "samp", "small", "span", "strong", "sub", "sup",
-              "table", "tbody", "td", "tfoot", "th", "thead", "tr", "u", "ul", "math", "mi", "mn", "mo", "mrow",
+              "table", "td", "tfoot", "th", "thead", "tr", "u", "ul", "math", "mi", "mn", "mo", "mrow",
               "msup", "msub", "mfrac", "msqrt", "mtext", "details", "summary"}
+# No tbody: 2.x's filter keeps none (a text from its own editor, which writes one into every table, is
+# stored without it), and the parser here would add one to every table, so a text stored by 2.x would come back changed.
 _BODY_ATTRS = {"*": {"class", "style", "title", "id", "lang", "dir"},
                "a": {"href", "target", "name"}, "img": {"src", "alt", "width", "height"},
                "td": {"colspan", "rowspan", "align"}, "th": {"colspan", "rowspan", "align", "scope"},
                "col": {"span", "width"}, "ol": {"start", "type"}}
+# A sortable table's mark, as 2.x's body filter keeps it (an attribute of table, true or false only), so a
+# table made sortable is stored with it and view mode draws the sort control. nh3 takes an attribute restricted to some
+# values here and not in _BODY_ATTRS; any other value is dropped, as 2.x drops it.
+_BODY_ATTR_VALUES = {"table": {"data-table-sort": {"true", "false"}}}
 
 
 def body_text(html):
@@ -690,7 +919,7 @@ def _perm(p, row, name, v):
 
 # Which bases a record may be given: each site setting governs one base, and is on unless set to 0.
 # A record that already has a base keeps it; only setting a base is limited.
-# oap-vocabulary: begin compatibility-api - eLabFTW's site setting names, read and written through the Compatibility API (Charter Article 8)
+# oap-vocabulary: begin compatibility-api - the Compatibility API's site setting names, read and written through the Compatibility API (Charter Article 8)
 BASE_SETTINGS = {50: "allow_permission_full", 40: "allow_permission_organization", 30: "allow_permission_team",
                  20: "allow_permission_user", 10: "allow_permission_useronly"}
 # oap-vocabulary: end
@@ -783,6 +1012,7 @@ def validate_fields(tx, p, kind, row, body):
                     raise errors.bad("Incorrect value for rating: it must be between 0 and 5")
                 out.append(("rating", "rating", r))
         elif name == "custom_id":
+            identifiers.refuse_typed(tx, row.get("team_id"))   # lxnum-123
             if v is None or str(v).strip() == "":
                 out.append(("custom_id", "custom_id", None))
             else:
@@ -813,17 +1043,27 @@ def validate_fields(tx, p, kind, row, body):
             if kind.code not in ("items", "items_types"):
                 raise errors.bad("Invalid update target: available")
             out.append((name, name, _bool(name, v)))     # 2.x refuses 'available'; LabLynx OAP writes it
-        # oap-vocabulary: begin compatibility-api - an item's scheduling and procurement fields, eLabFTW's names, read and written through the Compatibility API (Charter 7.4, Article 8)
+        # oap-vocabulary: begin compatibility-api - an item's scheduling and procurement fields, the Compatibility API's names, read and written through the Compatibility API (Charter 7.4, Article 8)
         elif name in _BOOKING_COLS:
             if kind.code not in ("items", "items_types"):
                 raise errors.bad("Invalid update target: %s" % name)
             if name in _BOOKING_BOOL:
                 out.append((name, "booking." + name, _bool(name, v)))
             else:
-                n = _int_strict(name, v) if not name.startswith("proc_price") else _decimal(name, v)
+                n = _int_strict(name, v) if not name.startswith("proc_price") else _rate(name, v)   # decimal(10,2) unsigned in 2.x
                 if not isinstance(n, float) and n < 0:
                     raise errors.bad("Incorrect value for %s: it must not be negative" % name)
                 out.append((name, "booking." + name, n))
+        elif name in _HOURLY_COLS:
+            if kind.code != "items":
+                raise errors.bad("Invalid update target: %s" % name)
+            if name == "booking_hourly_rate_currency":
+                n = _int_strict(name, v)
+                if not 0 <= n <= 9:
+                    raise errors.bad("Incorrect value for %s: one of 0 to 9" % name)
+            else:
+                n = _rate(name, v)
+            out.append((name, "booking." + name, n))
         # oap-vocabulary: end
         elif name in ("canread_target", "canwrite_target"):
             if not kind.is_template:
@@ -838,6 +1078,16 @@ def validate_fields(tx, p, kind, row, body):
             if imm and row["team_id"] not in p.admin_teams:
                 raise errors.forbidden("%s is set as immutable: only team admins can change it." % field)
     return out
+
+
+def _rate(name, v):
+    """A price of decimal(10,2): a finite number from 0 to 99,999,999.99, rounded to cents."""
+    if isinstance(v, bool):
+        raise errors.bad("Incorrect value for %s" % name)
+    n = _decimal(name, v)
+    if not math.isfinite(n) or n < 0 or round(n, 2) > _HOURLY_MAX:
+        raise errors.bad("Incorrect value for %s: a number from 0 to %.2f" % (name, _HOURLY_MAX))
+    return round(n, 2)
 
 
 def _decimal(name, v):
@@ -910,7 +1160,7 @@ def apply_fields(tx, p, actor, kind, row, fields):
             new_t = json.dumps({"base": base, "teams": lists["t"], "users": lists["u"], "teamgroups": lists["g"]})
             changed.append((field, old_t, new_t))
             continue
-        # oap-vocabulary: begin compatibility-api - an item's scheduling and procurement fields, eLabFTW's names, read and written through the Compatibility API (Charter 7.4, Article 8)
+        # oap-vocabulary: begin compatibility-api - an item's scheduling and procurement fields, the Compatibility API's names, read and written through the Compatibility API (Charter 7.4, Article 8)
         if col.startswith("booking."):
             booking[col[8:]] = (field, new)
         # oap-vocabulary: end
@@ -932,7 +1182,7 @@ def apply_fields(tx, p, actor, kind, row, fields):
             tx.run("UPDATE oap.records SET %s = :v WHERE rid = :rid" % ident(col, RECORD_COLUMNS), v=new,
                    rid=row["rid"])
         changed.append((field, _val_text(old), _val_text(new)))
-    # oap-vocabulary: begin compatibility-api - an item's scheduling and procurement fields, eLabFTW's names, read and written through the Compatibility API (Charter 7.4, Article 8)
+    # oap-vocabulary: begin compatibility-api - an item's scheduling and procurement fields, the Compatibility API's names, read and written through the Compatibility API (Charter 7.4, Article 8)
     if booking:
         cur = tx.one("SELECT * FROM oap.resource_booking WHERE rid = :rid", rid=row["rid"]) or {}
         if not cur:
@@ -954,38 +1204,68 @@ def apply_fields(tx, p, actor, kind, row, fields):
 
 
 def touch(tx, p, rid):
-    tx.run("UPDATE oap.records SET modified_at = now(), modified_by = :u WHERE rid = :rid", u=p.user_id, rid=rid)
-    refresh_search(tx, rid)
+    """Changed now, by this person, and the search text worked out again: ONE update of the row.
+    It was two, modified_at and then search_text, and every row version adds an entry to each of the
+    records table's indexes, two of them full text."""
+    tx.run("UPDATE oap.records r SET modified_at = now(), modified_by = :u, search_text = " + _SEARCH_TEXT
+           + " WHERE r.rid = :rid", u=p.user_id, rid=rid)
 
 
 def refresh_search(tx, rid):
-    """search_text: title, plain body, extra-field values, tag names, custom id and elabid."""
-    tx.run("""
-        UPDATE oap.records r SET search_text = concat_ws(' ', r.title, r.body_text,
+    """search_text: title, plain body, extra-field values, tag names, custom id, elabid and identifier."""
+    tx.run("UPDATE oap.records r SET search_text = " + _SEARCH_TEXT + " WHERE r.rid = :rid", rid=rid)
+
+
+_SEARCH_TEXT = """concat_ws(' ', r.title, r.body_text,
             (SELECT string_agg(coalesce(e.value->>'value', ''), ' ')
                FROM jsonb_each(CASE WHEN jsonb_typeof(r.metadata->'extra_fields') = 'object'
                                     THEN r.metadata->'extra_fields' ELSE '{}'::jsonb END) e),
             (SELECT string_agg(tg.tag, ' ') FROM oap.record_tags rt JOIN oap.tags tg ON tg.id = rt.tag_id
               WHERE rt.rid = r.rid),
-            r.custom_id::text, r.elabid)
-        WHERE r.rid = :rid""", rid=rid)
+            -- lxnum-123: begin (a record's identifier is in its search text: Entry Numbering, held from a Platform release)
+            r.custom_id::text, r.elabid,
+            (SELECT ri.value FROM oap.record_identifiers ri WHERE ri.rid = r.rid AND ri.state = 'held'))
+            -- lxnum-123: instead
+            --> r.custom_id::text, r.elabid)
+            -- lxnum-123: end
+"""                     # ends on a new line: the marker lines above are SQL comments to the end of their line
 
 
 def _maybe_revision(tx, p, row, old, new):
-    if old is None or old == new:
+    """Store the NEW body as a revision the way 2.x does, so the
+    newest revision is the text as it was last kept, not the text before it.
+
+    * The first body a record is given by a change is always stored. A record that has a body but no
+      revision yet (created with one, or brought over without any) has its old body stored first, so
+      its first text is kept too; 2.x would keep only the new one.
+    * After that, the new body is stored when its length differs from the newest revision's by at least
+      min_delta_revisions characters, or when the record was last changed min_days_revisions days ago or
+      more (2.x measures length only, so a same-length rewrite is not stored on its own).
+    * An empty body is never stored."""
+    if not new or old == new:
+        return
+    newest = tx.one("SELECT body FROM oap.revisions WHERE rid = :rid ORDER BY created_at DESC, id DESC LIMIT 1",
+                    rid=row["rid"])
+    if newest is None:
+        if old:
+            _store_revision(tx, p, row["rid"], old, row["body_format"])
+        _store_revision(tx, p, row["rid"], new, row["body_format"])
+        return
+    kept = newest["body"] or ""
+    if kept == new:
         return
     min_delta = int(_site(tx, "min_delta_revisions", "100") or 100)
-    if abs(len(new or "") - len(old)) < min_delta and _char_delta(old, new or "") < min_delta:
-        return
+    min_days = int(_site(tx, "min_days_revisions", "23") or 23)
+    if abs(len(new) - len(kept)) >= min_delta or tx.val(
+            "SELECT coalesce(now() - modified_at >= make_interval(days => :d), false) FROM oap.records WHERE rid = :rid",
+            d=min_days, rid=row["rid"]):
+        _store_revision(tx, p, row["rid"], new, row["body_format"])
+
+
+def _store_revision(tx, p, rid, body, body_format):
     tx.run("INSERT INTO oap.revisions (rid, body, body_format, body_sha256, user_id) "
-           "VALUES (:rid, :b, :f, :h, :u)", rid=row["rid"], b=old, f=row["body_format"],
-           h=hashlib.sha256(old.encode("utf-8")).digest(), u=p.user_id)
-
-
-def _char_delta(a, b):
-    """A cheap lower bound on how many characters differ: length change plus changed positions."""
-    n = min(len(a), len(b))
-    return abs(len(a) - len(b)) + sum(1 for i in range(n) if a[i] != b[i])
+           "VALUES (:rid, :b, :f, :h, :u)", rid=rid, b=body, f=body_format,
+           h=hashlib.sha256(body.encode("utf-8")).digest(), u=p.user_id)
 
 
 # All a request made for a person may send to change a record, and to make one. These are allow-lists held where the work
@@ -1210,6 +1490,7 @@ def _action(tx, p, actor, kind, rec_id, action, body, base_url):
         # The next custom id is one more than the highest in use among records of
         # the same kind, team and category (1 when none); a record without a category is refused.
         row = _writable(tx, p, kind, rec_id)
+        identifiers.refuse_typed(tx, row["team_id"])   # lxnum-123
         if row["category_id"] is None:
             raise errors.bad("setnextcustomid needs the record to have a category")
         nxt = tx.val("SELECT coalesce(max(custom_id), 0) + 1 FROM oap.records WHERE kind_id = :k AND team_id = :t "
@@ -1227,14 +1508,30 @@ def _action(tx, p, actor, kind, rec_id, action, body, base_url):
 
 # -------------------------------------------------------------------------------------- creating
 def _new_id(tx, kind):
-    floor = tx.val("SELECT local_id_floor FROM oap.sync_settings WHERE id = 1 AND enabled AND direction = 'A'")
-    v = tx.val("SELECT nextval(CAST(:s AS regclass))", s=kind.sequence)
-    top = tx.val("SELECT coalesce(max(id), 0) FROM oap.records WHERE kind_id = :k", k=kind.id)
-    if floor and v < floor:
-        v = floor
-    if v <= top:
-        v = top + 1
-    tx.val("SELECT setval(CAST(:s AS regclass), :v)", s=kind.sequence, v=v)
+    # One creator of a kind at a time (found 2026-11-12): the id is the sequence moved past the highest id held, and two
+    # transactions doing that together could set the sequence back under an id the other had just taken, so one of them
+    # failed with a duplicate id (a 500).
+    #
+    # HELD FOR THE ALLOCATION ONLY. The lock was held until the creating
+    # transaction ended, so every create of a kind on the site waited for the whole of the one before it (its tags, extra
+    # fields, search text and audit rows). It is needed only around the three statements below: under it the sequence
+    # only ever moves forward (setval goes to a value above the one just drawn), so an id drawn after it is above every
+    # id drawn before it, committed or not. A session lock, released here; if anything fails while it is held, the
+    # connection is never used again (out_of_step), and closing it releases the lock.
+    tx.run("SELECT pg_advisory_lock(:a, :b)", a=0x0A0D1D, b=int(kind.id))
+    try:
+        floor = tx.val("SELECT local_id_floor FROM oap.sync_settings WHERE id = 1 AND enabled AND direction = 'A'")
+        v = tx.val("SELECT nextval(CAST(:s AS regclass))", s=kind.sequence)
+        top = tx.val("SELECT coalesce(max(id), 0) FROM oap.records WHERE kind_id = :k", k=kind.id)
+        if floor and v < floor:
+            v = floor
+        if v <= top:
+            v = top + 1
+        tx.val("SELECT setval(CAST(:s AS regclass), :v)", s=kind.sequence, v=v)
+        tx.run("SELECT pg_advisory_unlock(:a, :b)", a=0x0A0D1D, b=int(kind.id))
+    except BaseException:
+        tx.out_of_step = True
+        raise
     return v
 
 
@@ -1284,9 +1581,12 @@ def create(tx, p, actor, kind, body):
         if force:
             raise errors.bad("A template is required in this team.")
 
-    u = tx.one("SELECT default_read_base, default_write_base, default_read, default_write FROM oap.users "
+    u = tx.one("SELECT default_read_base, default_write_base, default_read, default_write, prefs FROM oap.users "
                "WHERE id = :u", u=p.user_id)
     read_base, write_base = u["default_read_base"], u["default_write_base"]
+    # The body's format, as 2.x sets it: the template's own, or else the person's default editor
+    # (use_markdown: Markdown, content type 2; otherwise HTML, 1). A content_type in the request still wins below.
+    body_format = 2 if str((u["prefs"] or {}).get("use_markdown") or 0) in ("1", "true", "True") else 1
     read_lists = _lists_from(u["default_read"])
     write_lists = _lists_from(u["default_write"])
     fixed = {"canread_is_immutable": False, "canwrite_is_immutable": False}       # a template's flags carry
@@ -1298,6 +1598,7 @@ def create(tx, p, actor, kind, body):
         full_t = fetch(tx, p, tkind, trow["id"], full=True)
         tpl_body = full_t["body"]
         meta = full_t["metadata"]
+        body_format = trow["body_format"] or body_format
         category, status = trow["category_id"], trow["status_id"]
         if trow["canread_target"]:
             read_base = trow["canread_target"].get("base", read_base)
@@ -1312,7 +1613,14 @@ def create(tx, p, actor, kind, body):
         status = tx.val("SELECT id FROM oap.statuses WHERE team_id = :t AND lookup_group = :g AND is_default "
                         "AND state = 1", t=team_id, g=kind.lookup_group)
 
-    fields_in = {k: v for k, v in body.items() if k not in ("template", "team", "tags")}
+    # lxnum-123: begin (Entry Numbering, held from a Platform release)
+    # Links made with the record, and the record it is created under (records/identifiers.py): read and checked before
+    # anything is written, so the identifier the record's rule gives can name them in the same transaction.
+    links, parent = _create_links(tx, p, body)
+    fields_in = {k: v for k, v in body.items() if k not in ("template", "team", "tags", "links", "identifier_parent")}
+    # lxnum-123: instead
+    #> fields_in = {k: v for k, v in body.items() if k not in ("template", "team", "tags")}
+    # lxnum-123: end
     stub = {"team_id": team_id, "access": [], **fixed}      # so the create body is held to the flags it just took
     fields = validate_fields(tx, p, kind, stub, fields_in)      # all checked before anything is written
     vals = {"title": "Untitled", "date": None if kind.is_template else timefmt.today(), "body": tpl_body,
@@ -1335,14 +1643,15 @@ def create(tx, p, actor, kind, body):
 
     rec_id = _new_id(tx, kind)
     rid = tx.val("""
-        INSERT INTO oap.records (kind_id, id, elabid, team_id, owner_id, title, date, body, body_text, category_id,
-                                 status_id, metadata, canread_base, canwrite_base, canbook_base, canread_is_immutable,
-                                 canwrite_is_immutable, created_by, modified_by, created_from_kind, created_from_id)
-        VALUES (:k, :id, :elabid, :team, :owner, :title, :date, :body, :btext, :cat, :st, CAST(:meta AS jsonb),
+        INSERT INTO oap.records (kind_id, id, elabid, team_id, owner_id, title, date, body, body_text, body_format,
+                                 category_id, status_id, metadata, canread_base, canwrite_base, canbook_base,
+                                 canread_is_immutable, canwrite_is_immutable, created_by, modified_by,
+                                 created_from_kind, created_from_id)
+        VALUES (:k, :id, :elabid, :team, :owner, :title, :date, :body, :btext, :bf, :cat, :st, CAST(:meta AS jsonb),
                 :rb, :wb, :bb, :ri, :wi, :owner, :owner, :fk, :fid)
         RETURNING rid""",
         k=kind.id, id=rec_id, elabid=new_elabid(), team=team_id, owner=p.user_id, title=vals["title"],
-        date=vals["date"], body=vals["body"], btext=body_text(vals["body"]), cat=vals["category_id"],
+        date=vals["date"], body=vals["body"], btext=body_text(vals["body"]), bf=body_format, cat=vals["category_id"],
         st=vals["status_id"], meta=jsonb(vals["metadata"]), rb=read_base, wb=write_base,
         bb=30 if kind.code in ("items", "items_types") else None,
         ri=fixed["canread_is_immutable"], wi=fixed["canwrite_is_immutable"],
@@ -1362,11 +1671,46 @@ def create(tx, p, actor, kind, body):
         subs.copy_children(tx, trow["rid"], rid, tags=True, steps=True, links=True, only_team=p.only_team)
     for t in tags:
         subs.attach_tag(tx, p, actor, kind, {"rid": rid, "id": rec_id, "team_id": team_id}, str(t))
+    # lxnum-123: begin (links made with the record, and its identifier: Entry Numbering, held from a Platform release)
+    for (lcode, lrid, lid) in links:
+        if tx.run("INSERT INTO oap.record_links (from_rid, to_rid, created_by) VALUES (:f, :t, :u) ON CONFLICT DO NOTHING",
+                  f=rid, t=lrid, u=p.user_id):
+            audit.write(tx, actor, "link.add", kind_id=kind.id, record_id=rec_id, rid=rid, team_id=team_id,
+                        target=lcode + "_links", new=str(lid))
+    identifiers.give(tx, p, actor, kind, rid, rec_id, team_id, links=[x[1] for x in links],
+                     parent_rid=parent[1] if parent else None)
+    # lxnum-123: end
     if extra:
         row = fetch(tx, p, kind, rec_id, for_update=True)
         apply_fields(tx, p, actor, kind, row, extra)
     refresh_search(tx, rid)
     return rec_id
+
+
+# lxnum-123: begin (create's links and identifier_parent: Entry Numbering, held from a Platform release)
+def _create_links(tx, p, body):
+    """create's `links` ([{kind, id}], kinds by the platform's own names) and `identifier_parent` ({kind, id}): the record
+    the new one is created under, which is linked as well. Each must be a live record the caller can read."""
+    want = body.get("links") or []
+    parent = body.get("identifier_parent")
+    if not isinstance(want, list) or len(want) > 50:
+        raise errors.bad("Incorrect value for links: a list of up to 50 {kind, id}")
+    if parent not in (None, ""):
+        if not isinstance(parent, dict):
+            raise errors.bad("Incorrect value for identifier_parent: {kind, id}")
+        want = [parent] + [w for w in want if w != parent]
+    out = []
+    for i, w in enumerate(want):
+        if not isinstance(w, dict) or w.get("kind") not in ("entries", "items"):
+            raise errors.bad("Incorrect value for links: each is {kind: entries or items, id}")
+        lk = K.own(w["kind"])
+        lid = _int_strict("id", w.get("id"))
+        row = fetch(tx, p, lk, lid, full=False)
+        if row is None or row["state"] == 3 or engine.out_of_reach(p, row) or not engine.check(p, row, engine.READ):
+            raise errors.bad("Incorrect value for links: no %s %d you can read" % (lk.singular.lower(), lid))
+        out.append((lk.code, row["rid"], lid))
+    return out, (out[0] if parent not in (None, "") else None)
+# lxnum-123: end
 
 
 def _lists_from(obj):
@@ -1389,6 +1733,22 @@ def duplicate(tx, p, actor, kind, rec_id, body):
     engine.readable_or_raise(p, src, errors)
     if p.team_id not in p.member_teams:
         raise errors.forbidden()
+    # A copy is a new record, so the team's creation rules apply to it as they do in create() (security code review of
+    # the 0.3.0 test copy, round 2, F-010): who may create this kind in the team, the team's forced template (a copy
+    # meets it only when its source was itself made from a template), and the site's allowed permission bases.
+    team = _team_flags(tx, p.team_id)
+    if not team[K.CREATE_SETTING[kind.code]] and p.team_id not in p.admin_teams:
+        raise errors.forbidden("Only team admins can create %s in this team." % kind.code.replace("_", " "))
+    if not kind.is_template:
+        # oap-vocabulary: begin record-kind - compares the stored kind code, which waits on Charter 7.3
+        force = team["force_exp_tpl"] if kind.code == "experiments" else team["force_res_tpl"]
+        # oap-vocabulary: end
+        from_kind = K.BY_ID.get(src["created_from_kind"]) if src.get("created_from_kind") is not None else None
+        if force and not (from_kind is not None and from_kind.is_template):
+            raise errors.bad("A template is required in this team.")
+    for name in ("canread", "canwrite", "canbook"):
+        if src.get(name + "_base") in BASE_SETTINGS:
+            _base_allowed(tx, name, src[name + "_base"])
     copy_files = body.get("copyFiles") in (True, 1, "1", "true")
     new_id = _new_id(tx, kind)
     rid = tx.val("""
@@ -1409,6 +1769,10 @@ def duplicate(tx, p, actor, kind, rec_id, body):
                 target="created", new="%s was created" % kind.singular,
                 detail={"duplicate_of": {"kind": kind.code, "id": rec_id},
                         **{name: True for name in ("canread_is_immutable", "canwrite_is_immutable") if src[name]}})
+    # lxnum-123: begin (a copy takes a new identifier from its team's rule, never the original's: Entry Numbering, held from a Platform release)
+    identifiers.give(tx, p, actor, kind, rid, new_id, p.team_id,
+                     links=[r["to_rid"] for r in tx.all("SELECT to_rid FROM oap.record_links WHERE from_rid = :r", r=rid)])
+    # lxnum-123: end
     if copy_files:
         # Files only with copyFiles, as in 2.x. The copy points at the same stored bytes (stored once per SHA-256).
         from ..files import uploads as U

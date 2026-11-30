@@ -18,7 +18,7 @@ from . import service as P
 
 # Team fields and who may write them: a team admin changes settings; only a sysadmin changes name,
 # visible and orgid.
-# oap-vocabulary: begin compatibility-api - eLabFTW's team fields, written through the Compatibility API (Charter Article 8)
+# oap-vocabulary: begin compatibility-api - the Compatibility API's team fields, written through the Compatibility API (Charter Article 8)
 TEAM_BOOL = frozenset(("visible", "user_create_tag", "force_exp_tpl", "force_res_tpl", "users_canwrite_experiments",
                        "users_canwrite_experiments_categories", "users_canwrite_experiments_status",
                        "users_canwrite_experiments_templates", "users_canwrite_resources",
@@ -33,7 +33,7 @@ TEAM_COLUMNS = TEAM_BOOL | TEAM_TEXT | TEAM_INT
 DEFAULT_PERM_COLUMNS = frozenset(("default_read", "default_write", "default_read_base", "default_write_base"))
 
 USER_SELF = frozenset(("firstname", "lastname", "orcid"))
-# oap-vocabulary: begin compatibility-api - eLabFTW's user fields, written through the Compatibility API (Charter Article 8)
+# oap-vocabulary: begin compatibility-api - the Compatibility API's user fields, written through the Compatibility API (Charter Article 8)
 USER_SYSADMIN = frozenset(("email", "orgid", "valid_until", "is_sysadmin", "can_manage_users2teams",
                            "can_manage_compounds", "can_manage_inventory_locations", "write_exempt", "validated"))
 USER_BOOL = frozenset(("is_sysadmin", "can_manage_users2teams", "can_manage_compounds",

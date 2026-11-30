@@ -160,7 +160,16 @@ def do_import(c: Ctx = Depends(ctx), file: UploadFile = File(...), entity_type: 
 
 def export_response(c: Ctx, tx, kind, rows_or_ids, fmt, single=False, changelog=True):
     """The answer to a record list or a record with format= (synchronous up to 500 records)."""
+    headers_ = {"X-Content-Type-Options": "nosniff"}
+    if fmt in render.ARCHIVES:
+        # written to a temporary file and sent on in pieces, never held in memory whole (F-003)
+        fh, name = render.render(tx, c.settings, c.principal, kind, rows_or_ids, fmt, c.base_url, single=single,
+                                 changelog=changelog, to_file=True)
+        size = fh.seek(0, 2)
+        fh.seek(0)
+        headers_.update({"Content-Disposition": U.disposition(name), "Content-Length": str(size)})
+        return StreamingResponse(render.chunks(fh), media_type=render.MIME[fmt], headers=headers_)
     data, name = render.render(tx, c.settings, c.principal, kind, rows_or_ids, fmt, c.base_url, single=single,
                                changelog=changelog)
-    return Response(content=data, media_type=render.MIME[fmt],
-                    headers={"Content-Disposition": U.disposition(name), "X-Content-Type-Options": "nosniff"})
+    headers_["Content-Disposition"] = U.disposition(name)
+    return Response(content=data, media_type=render.MIME[fmt], headers=headers_)

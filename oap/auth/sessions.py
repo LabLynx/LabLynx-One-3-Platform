@@ -3,7 +3,7 @@
 """Browser sessions from single sign-on.
 
 Reading a session, making one (create()), and the session additions: read the session (with the
-CSRF token), switch team, and sign out. The oap_session cookie carries 32 random bytes; the database keeps only their SHA-256
+CSRF token), switch team, sign out, and list and end a person's other sessions (live(), handle()). The oap_session cookie carries 32 random bytes; the database keeps only their SHA-256
 (oap.sessions.id_hash), so a session is found by hashing the cookie. Expired and revoked sessions
 are refused.
 
@@ -46,15 +46,48 @@ def resolve(tx, cookie_value):
     """A Principal for a presented session cookie, or None."""
     if not cookie_value or len(cookie_value) > 200:
         return None
+    idle, life = limits(tx)
     row = tx.one("SELECT user_id, team_id FROM oap.sessions WHERE id_hash = :h AND revoked_at IS NULL "
-                 "AND expires_at > now()", h=hash_cookie(cookie_value))
+                 "AND expires_at > now() AND created_at > now() - make_interval(mins => :life)",
+                 h=hash_cookie(cookie_value), life=life)
     if row is None:
         return None
-    # 12 hours idle: each use (at most once a minute) moves the expiry 12 hours on.
-    tx.run("UPDATE oap.sessions SET last_seen_at = now(), expires_at = now() + make_interval(hours => :hrs) "
+    # Idle time (12 hours unless the site says): each use (at most once a minute) moves the expiry on, never past the
+    # session's absolute end.
+    tx.run("UPDATE oap.sessions SET last_seen_at = now(), expires_at = LEAST(now() + make_interval(mins => :idle), "
+           "created_at + make_interval(mins => :life)) "
            "WHERE id_hash = :h AND last_seen_at < now() - interval '1 minute'", h=hash_cookie(cookie_value),
-           hrs=IDLE_HOURS)
+           idle=idle, life=life)
     return _principal.load(tx, row["user_id"], row["team_id"], via="session")
+
+
+# HOW LONG A SESSION LASTS. A session slid 12 hours on at every use and had no end, so a cookie used
+# twice a day, by its owner or by whoever took it, never expired; and the two settings the administrator's screen
+# offers for it were stored and never read. Both are read now: autologout_time, minutes without use before a session
+# ends (0 or unset: 12 hours, as before), and cookie_validity_time, minutes from sign-in after which it ends however
+# much it is used (unset: ABSOLUTE_MINUTES). Read at most once a minute per process.
+ABSOLUTE_MINUTES = 7 * 24 * 60
+_LIMITS = {"at": 0.0, "v": None}
+
+
+def limits(tx):
+    """(idle minutes, absolute minutes) of a browser session at this site."""
+    import time
+    if _LIMITS["v"] is not None and time.monotonic() - _LIMITS["at"] < 60:
+        return _LIMITS["v"]
+    rows = {r["name"]: r["value"] for r in tx.all(
+        "SELECT name, value FROM oap.site_config WHERE name IN ('autologout_time', 'cookie_validity_time') "
+        "AND NOT is_secret")}
+
+    def minutes(name, default):
+        try:
+            n = int(str(rows.get(name) or "").strip())
+        except ValueError:
+            return default
+        return n if n > 0 else default
+    v = (minutes("autologout_time", IDLE_HOURS * 60), minutes("cookie_validity_time", ABSOLUTE_MINUTES))
+    _LIMITS.update(at=time.monotonic(), v=v)
+    return v
 
 
 def csrf_token_for(pepper, cookie_value):
@@ -62,19 +95,29 @@ def csrf_token_for(pepper, cookie_value):
     return base64.urlsafe_b64encode(mac).rstrip(b"=").decode("ascii")
 
 
-IDLE_HOURS = 12      # 12 hours idle, as eLabFTW's cookie_validity_time
+IDLE_HOURS = 12      # 12 hours idle, as 2.x's cookie_validity_time
 
 
-def create(tx, pepper, user_id, team_id, hours=IDLE_HOURS, idp_id=None, name_id=None, session_index=None,
-           user_agent=None):
-    """A new session row; returns the cookie value (shown to the browser once, never stored)."""
+def create(tx, pepper, user_id, team_id, hours=None, idp_id=None, name_id=None, session_index=None,
+           user_agent=None, signed_in_at=None):
+    """A new session row; returns the cookie value (shown to the browser once, never stored). signed_in_at is for a
+    session one sign-in opens at a second address (auth/handoff.py): it carries the first session's created_at, which is
+    what ties the two together for signing out, so another sign-in of the same person is never ended with them."""
+    # the first idle period is the site's, as every later one is: a new session used once and left ended after 12 hours
+    # whatever autologout_time said (security code review of the 0.3.0 test copy, F-015)
+    if hours is None:
+        idle, life = limits(tx)
+        minutes = min(idle, life)
+    else:
+        minutes = hours * 60
     cookie = secrets.token_urlsafe(32)
     token = csrf_token_for(pepper, cookie)
     tx.run("INSERT INTO oap.sessions (id_hash, user_id, team_id, csrf_hash, idp_id, saml_name_id, "
-           "saml_session_index, expires_at, user_agent) VALUES (:h, :u, :t, :c, :i, :n, :s, :e, :a)",
+           "saml_session_index, expires_at, user_agent, created_at) VALUES (:h, :u, :t, :c, :i, :n, :s, :e, :a, "
+           "COALESCE(CAST(:w AS timestamptz), now()))",
            h=hash_cookie(cookie), u=user_id, t=team_id, c=hashlib.sha256(token.encode()).digest(), i=idp_id,
-           n=name_id, s=session_index, e=dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=hours),
-           a=(user_agent or "")[:300] or None)
+           n=name_id, s=session_index, e=dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=minutes),
+           a=(user_agent or "")[:300] or None, w=signed_in_at)
     return cookie
 
 
@@ -91,3 +134,35 @@ def revoke(tx, cookie_value):
     return tx.run("UPDATE oap.sessions SET revoked_at = now() WHERE id_hash = :h AND revoked_at IS NULL",
                   h=hash_cookie(cookie_value))
 
+
+
+# A PERSON'S OTHER SESSIONS (3.0.2 review F-020). A person lists their own live sessions and ends any of them, and a site
+# administrator ends all of one person's, so a session left open on a shared or lost device can be ended. A session is
+# named by a handle derived one way from its stored hash: never the cookie, never the hash, so nothing in a listing can
+# open or find a session without the database.
+def handle(id_hash):
+    """A session's non-secret handle: 32 hex characters, one way from its stored hash."""
+    return hashlib.sha256(b"oap session handle\0" + bytes(id_hash)).hexdigest()[:32]
+
+
+def sign_in_key(r, paired):
+    """What ties the sessions one sign-in opened together. Where the stack hand-over is on (paired), it is the person, the
+    identity-provider session and the sign-in time, the rule handoff.revoke_both ends both by; otherwise the session alone."""
+    if paired and r["idp_id"] is not None and r["saml_name_id"] is not None:
+        return (r["user_id"], r["idp_id"], r["saml_name_id"], r["saml_session_index"], r["created_at"])
+    return bytes(r["id_hash"])
+
+
+def live(tx, user_id):
+    """A person's live sessions, newest first: the rows resolve() would still accept."""
+    _idle, life = limits(tx)
+    return tx.all("SELECT id_hash, user_id, team_id, idp_id, saml_name_id, saml_session_index, created_at, last_seen_at, "
+                  "expires_at, user_agent FROM oap.sessions WHERE user_id = :u AND revoked_at IS NULL AND expires_at > now() "
+                  "AND created_at > now() - make_interval(mins => :life) ORDER BY created_at DESC, last_seen_at DESC",
+                  u=user_id, life=life)
+
+
+def revoke_hash(tx, id_hash):
+    """End one session by its stored hash; the (user_id, team_id) rows ended."""
+    return tx.all("UPDATE oap.sessions SET revoked_at = now() WHERE id_hash = :h AND revoked_at IS NULL "
+                  "RETURNING user_id, team_id", h=bytes(id_hash))

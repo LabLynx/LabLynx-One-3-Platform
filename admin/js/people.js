@@ -145,6 +145,7 @@ export async function people(el) {
   teams = await call('GET', '/oap/teams');
   await load();
   el.append(h('h1', { tabindex: '-1' }, 'People'),
+    h('p', { class: 'lead' }, 'Letting admins import people, and marking account end dates as managed elsewhere, are left out because the platform never reads either setting.'),
     h('form', { role: 'search', class: 'bar', onsubmit: (e) => { e.preventDefault(); attempt(() => load()); } },
       h('div', { class: 'grow' }, field('Find a person', box)), button('Find', () => attempt(() => load()))),
     h('div', { class: 'bar' }, add), area.host, list, more, panel);

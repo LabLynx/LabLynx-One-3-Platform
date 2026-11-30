@@ -26,8 +26,11 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
 
+from .. import outbound
+
 TIMEOUT = 30
-_HASHES = {"sha256": hashes.SHA256, "sha384": hashes.SHA384, "sha512": hashes.SHA512, "sha1": hashes.SHA1}
+# SHA-1 is not among them: a token signed over a SHA-1 digest is refused as unsupported.
+_HASHES = {"sha256": hashes.SHA256, "sha384": hashes.SHA384, "sha512": hashes.SHA512}
 
 
 class TSAError(Exception):
@@ -59,16 +62,22 @@ def request(digest, nonce=None):
 def fetch(url, digest, login=None, password=None, ca_pem=None, timeout=TIMEOUT):
     if not url or not url.lower().startswith(("http://", "https://")):
         raise TSAError("No timestamping authority is configured (ts_url).")
+    if login and url.lower().startswith("http://"):
+        # A user name and password are never sent in clear
+        raise TSAError("The timestamping authority's address (ts_url) must be https:// when it takes a login.")
     body, nonce = request(digest)
     req = urllib.request.Request(url, data=body, method="POST", headers={
         "Content-Type": "application/timestamp-query", "Accept": "application/timestamp-reply",
         "User-Agent": "LabLynx_OAP"})
     if login:
         token = base64.b64encode(("%s:%s" % (login, password or "")).encode("utf-8")).decode()
-        req.add_header("Authorization", "Basic " + token)
+        req.add_unredirected_header("Authorization", "Basic " + token)     # never sent on a redirect (round 2, F-017)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:     # noqa: S310 (the site's own authority)
+        # an address inside the server's own network is refused, on every redirect too; with a login, https only
+        with outbound.urlopen(req, timeout=timeout, https_only=bool(login)) as r:
             der = r.read(1024 * 1024)
+    except outbound.Refused as ex:
+        raise TSAError("The timestamping authority was not asked. %s" % ex.why)
     except urllib.error.HTTPError as ex:
         raise TSAError("The timestamping authority answered %d." % ex.code)
     except (urllib.error.URLError, OSError) as ex:
@@ -149,6 +158,8 @@ def _verify_token_signature(sd, raw_tst, ca_pem):
     else:
         cert = x509.load_der_x509_certificate(signer.dump())
     hash_name = si["digest_algorithm"]["algorithm"].native
+    if hash_name not in _HASHES:
+        raise TSAError("unsupported digest %s" % hash_name)
     attrs = si["signed_attrs"]
     if not attrs:
         raise TSAError("The time-stamp token has no signed attributes.")
