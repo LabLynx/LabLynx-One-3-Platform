@@ -129,6 +129,8 @@ def metrics_text(tx):
             oldest_wait = tx.val("SELECT extract(epoch FROM now() - min(created_at)) FROM oap.audit_checkpoints "
                                  "WHERE created_at > :t OR id = ANY(CAST(:ids AS bigint[]))", t=c["finished_at"],
                                  ids=[int(i) for i in (c["c"].get("pending") or [])])
+    held = tx.val("SELECT 1 FROM oap.site_config WHERE name = 'audit_update_hold'")
+    out.append("# TYPE oap_audit_update_hold gauge\noap_audit_update_hold %d\n" % (1 if held else 0))   # R90 (e)
     out.append("# TYPE oap_audit_checkpoints_uncopied gauge\noap_audit_checkpoints_uncopied %d\n" % uncopied)
     if oldest_wait is not None:
         out.append("# TYPE oap_audit_checkpoint_oldest_wait_seconds gauge\noap_audit_checkpoint_oldest_wait_seconds %d\n"

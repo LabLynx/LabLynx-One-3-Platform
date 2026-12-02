@@ -323,6 +323,12 @@ def run_and_checkpoint(pool, settings, write_checkpoint, copy_now):
     place, _why = open_place_safely(settings)
     answer, res = whole(pool, place, with_db=True)
     if write_checkpoint:
+        from .. import platform_step
+        with pool.tx(readonly=True) as tx:
+            held = platform_step.update_hold(tx)
+        if held:                                   # R90 (e): an update is in progress; nothing is saved or copied
+            answer["checkpoint_id"], answer["held_since"] = None, held
+            return answer
         res_cp, extra = checkpoint_result(answer, res)
         h = V.head_hash(res_cp)
         token, why = None, None

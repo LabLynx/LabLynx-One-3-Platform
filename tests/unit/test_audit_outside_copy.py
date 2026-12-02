@@ -765,3 +765,41 @@ def test_a_mail_failure_never_fails_the_job(fresh, monkeypatch):
     r = handlers.audit_verify(ctx, {})
     assert r["result"] == "INCOMPLETE"
     assert handlers.audit_copy(ctx, {})["worked"] is False
+
+
+# --------------------------------------------------------------------------------------- R90 (e): updates
+from oap import platform_step  # noqa: E402
+
+
+def test_from_an_updates_backup_until_it_ends_no_checkpoint_is_saved_or_copied(fresh, tmp_path, capsys):
+    ctx = runner.WorkerCtx(pool=fresh.pool, settings=fresh.cfg, store=None, log=logging.getLogger("t"))
+    fresh.cfg.audit_copy_place = fresh.place
+    fresh.events(2)
+    params = fresh.cfg.db_params()
+    shared, keep = tmp_path / "shared", tmp_path / "keep"
+    shared.mkdir()
+    platform_step.read_only(params, True)
+    platform_step.run(params, "backup:before-update", str(shared), str(keep))
+    with fresh.pool.tx(readonly=True) as tx:
+        assert platform_step.update_hold(tx)
+    assert _job(fresh, ctx, "audit-verify")["result"] == "HELD"
+    assert _metrics(fresh)["oap_audit_update_hold"] == 1
+    assert _job(fresh, ctx, "audit-copy")["reason"] == "an update is in progress"
+    assert cli.audit_verify(fresh.cfg, write_checkpoint=True) in (0, 2)
+    assert json.loads(capsys.readouterr().out)["checkpoint_id"] is None
+    with fresh.pool.tx(readonly=True) as tx:
+        assert tx.val("SELECT count(*) FROM oap.audit_checkpoints") == 0
+    assert fresh.storage.objects == {}
+    # the update is undone: the backup comes back (and still holds), then read-only-off ends the hold
+    platform_step.run(params, "restore:before-update", str(shared), str(keep))
+    with fresh.pool.tx(readonly=True) as tx:
+        assert platform_step.update_hold(tx)
+    platform_step.read_only(params, False)
+    with fresh.pool.tx(readonly=True) as tx:
+        assert platform_step.update_hold(tx) is None
+        assert tx.val("SELECT count(*) FROM oap.jobs WHERE kind = 'audit-verify' AND state = 'queued' "
+                      "AND dedupe_key = 'update:audit-verify'") == 1                  # verification runs when it ends
+    assert jobs.run_one(ctx, "w", ["audit-verify"])[1] == "done"
+    with fresh.pool.tx(readonly=True) as tx:
+        assert tx.val("SELECT count(*) FROM oap.audit_checkpoints") == 1
+    assert len(fresh.storage.objects) == 1

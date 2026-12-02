@@ -38,6 +38,10 @@ def audit_verify(ctx, job):
     """The whole chain and its outside copy, every night, and a checkpoint of the head, copied outside at once, so
     tampering is found within a day (#103 R72, R88 (1), R89)."""
     from ..audit import compare
+    held = _update_hold(ctx)
+    if held:
+        return {"ok": False, "result": "HELD", "held_since": held, "reason": "an update is in progress: no checkpoint is "
+                "saved or copied until it finishes or is undone (#103 R90 (e))", "checkpoint_id": None, "copy": None}
     ans = compare.run_and_checkpoint(ctx.pool, ctx.settings, write_checkpoint=True, copy_now=True)
     if ans["result"] == compare.FAIL:
         ctx.log.error("audit chain broken", extra={"oap": {"event": "audit chain broken",
@@ -48,6 +52,12 @@ def audit_verify(ctx, job):
            "checks": ans["checks"], "reason": ans["reason"], "copy": _copy_summary(ans.get("copy"))}
     _tell_admins(ctx, verify_result=out, copy_result=out["copy"])
     return out
+
+
+def _update_hold(ctx):
+    from .. import platform_step
+    with ctx.pool.tx(readonly=True) as tx:
+        return platform_step.update_hold(tx)
 
 
 def _tell_admins(ctx, **results):
@@ -72,6 +82,10 @@ def audit_copy(ctx, job):
     """Copy every checkpoint that has no outside copy (#103 R88). Never raises: each try ends as a finished job that
     records what happened, so failures never stop the next try."""
     from ..audit import compare, copier
+    held = _update_hold(ctx)
+    if held:
+        return {"worked": False, "held_since": held, "reason": "an update is in progress", "copied": 0, "pending": None,
+                "newest_copy_at": None}
     place, why = compare.open_place_safely(ctx.settings)
     if place is None:
         out = {"worked": False, "reason": why, "copied": 0, "pending": None, "newest_copy_at": None}

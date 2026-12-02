@@ -94,13 +94,46 @@ def _write_new(folder, name, data, mode=0o600):
         raise
 
 
+# From an update's backup until the update finishes or is undone, no audit checkpoint is saved or copied, so an
+# automatic rollback never loses one (#103 R90 (e)). The backup step sets the hold before it dumps, so a database put
+# back from that backup still holds it; read-only-off, the last step of an update finished or undone, ends it and
+# queues a whole-chain verification for the worker.
+UPDATE_HOLD = "audit_update_hold"
+
+
 def read_only(params, on):
     con = db.connect(params)
     try:
+        con.run("BEGIN")
         con.run("INSERT INTO oap.site_config (name, value) VALUES ('read_only', :v) "
                 "ON CONFLICT (name) DO UPDATE SET value = EXCLUDED.value, updated_at = now()", v="1" if on else "0")
+        if not on:
+            held = con.run("DELETE FROM oap.site_config WHERE name = :n RETURNING 1", n=UPDATE_HOLD)
+            if held:
+                con.run("INSERT INTO oap.jobs (kind, payload, dedupe_key) VALUES ('audit-verify', '{}'::jsonb, "
+                        "'update:audit-verify') ON CONFLICT (dedupe_key) WHERE dedupe_key IS NOT NULL AND "
+                        "state IN ('queued','running') DO NOTHING")
+        con.run("COMMIT")
+    except BaseException:
+        con.run("ROLLBACK")
+        raise
     finally:
         con.close()
+
+
+def hold_audit_checkpoints(params):
+    con = db.connect(params)
+    try:
+        con.run("INSERT INTO oap.site_config (name, value) VALUES (:n, to_char(now() AT TIME ZONE 'UTC', "
+                "'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')) ON CONFLICT (name) DO UPDATE SET value = EXCLUDED.value, updated_at = now()",
+                n=UPDATE_HOLD)
+    finally:
+        con.close()
+
+
+def update_hold(tx):
+    """When the update hold began (text), or None."""
+    return tx.val("SELECT value FROM oap.site_config WHERE name = :n", n=UPDATE_HOLD)
 
 
 def counts(params):
@@ -115,6 +148,7 @@ def backup(params, keep, name, shared=None):
     """A custom-format dump of the oap schema into KEEP, and its digest recorded beside it."""
     dumps, digests = _keep(keep, shared)
     _name(name)
+    hold_audit_checkpoints(params)
     fd, tmp = tempfile.mkstemp(dir=dumps, prefix=".step-")
     os.close(fd)
     try:
