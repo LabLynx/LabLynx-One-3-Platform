@@ -1,4 +1,5 @@
-# Copyright (c) 2026 LabLynx, Inc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
 """A unit's gateway (#111 v19 R54, open question 22 decided (a)). Standard library only.
 
 Under the Swarm driver each unit runs on an internal network of its own, joined by nothing but the unit and one gateway

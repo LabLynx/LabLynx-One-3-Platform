@@ -1,4 +1,5 @@
-# Copyright (c) 2026 LabLynx, Inc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
 # lablynx/lablynxone-gateway: a unit's gateway (Task 751; #111 v19 R54, open question 22 decided (a)).
 # Built from the repository root as the gateway part of build/images.json.
 #

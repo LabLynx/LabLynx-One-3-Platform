@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-# Copyright (c) 2026 LabLynx, Inc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
 """The LabLynx.One Platform's version: read it, check it, or set it, in its one source. Touches no live system.
 
     python3 scripts/eln-oap-version.py              prints the Platform version (oap/oap/__init__.py)

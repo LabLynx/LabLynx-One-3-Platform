@@ -1,4 +1,5 @@
-# Copyright (c) 2026 LabLynx, Inc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
 # lablynx/lablynxone-db: the lablynxone stack's PostgreSQL, for its db and backup services (Platform 0.3.0; A+ line 6;
 # work list D.3031, route b). Built from the repository root (build/images.json), FROM the pinned official image, which it
 # changes in three ways only:

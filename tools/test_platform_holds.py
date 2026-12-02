@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-# Copyright (c) 2026 LabLynx, Inc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
 # TARGETS: none (a scratch copy of the working tree's oap/ under ~/.cache/lablynx; no database, no network, no engine)
 """Tests for deploy-repo/ci/check_platform_holds.py: a Platform release carries no held work (D.1750, D.1860, D.1862).
 

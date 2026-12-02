@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-# Copyright (c) 2026 LabLynx, Inc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
 """The Charter's API boundary, checked on LabLynx.One's code (Charter Edition 1 draft, Articles 6.1,
 6.2 and 6.4; #103 R7, A4; Status row 410).
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-# Copyright (c) 2026 LabLynx, Inc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
 """The Charter's vocabulary rule, checked on the platform's own surface and on the workspace's
 human-readable surface (Charter Edition 1 draft, Articles 4.2, 4.3, 7.1 and 7.5; Status row 410;
 project #107 R1, R2 and R12).

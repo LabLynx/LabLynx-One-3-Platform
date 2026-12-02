@@ -1,4 +1,5 @@
-# Copyright (c) 2026 LabLynx, Inc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
 # lablynx/lablynxone-host: LabLynx OAP Host under the Swarm driver (Status row 674; #111 R46). Built from the repository
 # root (build/images.json).
 #

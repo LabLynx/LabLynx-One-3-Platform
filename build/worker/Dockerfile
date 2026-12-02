@@ -1,4 +1,5 @@
-# Copyright (c) 2026 LabLynx, Inc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
 # lablynx/lablynxone-worker: LabLynx OAP's background worker (Status row 674). Built from the repository root.
 # Reproduces oap/deploy/oap-worker.service: the same code and packages as the api image, `python -m oap.cli worker`.
 # Settings come from the file OAP_ENV_FILE names (a Swarm secret in the stack); nothing secret is in the image.

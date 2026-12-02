@@ -1,4 +1,5 @@
-# Copyright (c) 2026 LabLynx, Inc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
 # lablynx/lablynxone-api: LabLynx OAP's API (Status row 674). Built from the repository root (build/images.json).
 # Reproduces oap-api.service: the code at /opt/lablynx/oap, the exact packages of oap/requirements.txt in
 # /opt/lablynx/venvs/oap, migrate before start, uvicorn on 8710 with two workers. Settings come from the file

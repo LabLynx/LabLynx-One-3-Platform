@@ -1,4 +1,5 @@
-// Copyright (c) 2026 LabLynx, Inc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 LabLynx, Inc.
 // The Node.js runner image's entry point (Status row 674; #111 R40, R42, R44). Node.js built-ins only.
 //
 // The same contract as build/runner-python/runner.py, for a package whose manifest names Node.js. The package's code is

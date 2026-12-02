@@ -1,4 +1,5 @@
-# Copyright (c) 2026 LabLynx, Inc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
 # lablynx/lablynxone-admin: LabLynx OAP Admin's screens (Status row 674). Built from the repository root.
 # LabLynx OAP Admin is static files with no server code (#110). The demonstration server serves oap/admin from
 # /opt/lablynx/oap-demo/admin/; here the same files are served by nginx on 8080, as nginx's own unprivileged user, and

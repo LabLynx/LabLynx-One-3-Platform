@@ -1,4 +1,5 @@
-# Copyright (c) 2026 LabLynx, Inc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
 """The Python runner image's entry point (Status row 674; #111 R40, R42, R44). Standard library only.
 
 One application version runs in one Swarm service started from this image. The package's code arrives read-only at

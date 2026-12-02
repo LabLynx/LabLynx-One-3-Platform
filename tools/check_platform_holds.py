@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-# Copyright (c) 2026 LabLynx, Inc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
 """Work held back from a release, taken out of and checked on the Platform's code (D.1750, D.1860, #123 R20).
 
 check_boundary.py keeps a held-back project's LabLynx.One files out of a develop refresh. The
