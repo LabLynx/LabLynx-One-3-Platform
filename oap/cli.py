@@ -20,6 +20,9 @@
                                    job's work), with the timestamp authority's RFC 3161 token over the
                                    head hash when ts_url is set, and queues the copy for the worker;
                                    exit 0 PASS, 1 FAIL, 2 INCOMPLETE
+    oap audit-copy-check           the outside audit copy's setup test: both keys do what they should, the
+                                   storage refuses everything they are barred from, and the test object is
+                                   locked for ten years; recorded in the audit log; exit 0 only on a pass
     oap sweep-files [--dry-run] [--grace-hours N]
                                    remove stored blobs no file_blobs row names, older than the grace
                                    period (the weekly worker job does the same)
@@ -137,6 +140,23 @@ def audit_verify(cfg, write_checkpoint=False):
         pool.close()
 
 
+def audit_copy_check(cfg):
+    """The outside copy's setup test (#103 R87 (9)): prints the result (the place, the time, each check, never a key),
+    records it in the audit log, and exits 0 only when every check passed."""
+    from .audit import compare, copycheck
+    place, why = compare.open_place_safely(cfg)
+    res = copycheck.run(place)
+    if place is None:
+        res["reason"] = why
+    pool = db.Pool(cfg.db_params(), size=1)
+    try:
+        copycheck.record(pool, res)
+    finally:
+        pool.close()
+    print(json.dumps(res))
+    return 0 if res["passed"] else 1
+
+
 def sign_in_binding(cfg, args):
     from .auth import binding as B
     pool = db.Pool(cfg.db_params(), size=1)
@@ -215,6 +235,7 @@ def main(argv=None):
     m.add_argument("--expect-email")
     v = sub.add_parser("audit-verify")
     v.add_argument("--checkpoint", action="store_true")
+    sub.add_parser("audit-copy-check")
     t = sub.add_parser("platform-step")
     t.add_argument("step")
     t.add_argument("--dir", required=True)
@@ -283,6 +304,8 @@ def main(argv=None):
         print(json.dumps(bootstrap(cfg, args.email, args.firstname, args.lastname, args.team, args.key_file)))
     elif args.cmd == "audit-verify":
         return audit_verify(cfg, args.checkpoint)
+    elif args.cmd == "audit-copy-check":
+        return audit_copy_check(cfg)
     elif args.cmd == "worker":
         from .worker import runner
         return runner.run(cfg, once=args.once, seconds=args.seconds)

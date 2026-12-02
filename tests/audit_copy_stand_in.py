@@ -32,6 +32,7 @@ class Storage:
         self.short_list = False
         self.clock = None
         self.calls = []
+        self.lax = set()
 
     def now(self):
         return self.clock or dt.datetime.now(dt.timezone.utc)
@@ -153,10 +154,61 @@ class VerifySide(_Side):
         return self._s.delete(self._base, self._role, name)
 
 
+class ProbeSide(_Side):
+    """The setup test's tries of barred steps (R87 (4), (5)): True when the storage refused. `storage.lax` names rules a
+    badly set-up storage would not enforce ('add_can_list', 'add_can_read', 'overwrite', 'delete', 'shorten',
+    'verify_can_add', 'elsewhere', 'restore_with_add'), so the setup test can be shown to catch each one."""
+
+    def _lax(self, what):
+        return what in self._s.lax
+
+    def list(self):
+        self._s._check(self._base, "probe")
+        return not (self._role == "verify" or self._lax("add_can_list"))
+
+    def read(self, name):
+        self._s._check(self._base, "probe")
+        return not (self._role == "verify" or self._lax("add_can_read"))
+
+    def overwrite(self, name, data):
+        self._s._check(self._base, "probe")
+        if self._lax("overwrite") and self._base + name in self._s.objects:
+            self._s.storage_new_version(self._base + name, data)
+            return False
+        return True
+
+    def delete(self, name):
+        self._s._check(self._base, "probe")
+        if self._lax("delete") and self._base + name in self._s.objects:
+            self._s.storage_delete_marker(self._base + name)
+            return False
+        return True
+
+    def shorten_lock(self, name):
+        self._s._check(self._base, "probe")
+        if self._lax("shorten") and self._base + name in self._s.objects:
+            self._s.storage_break_lock(self._base + name, mode="GOVERNANCE", until=self._s.now() + dt.timedelta(days=1))
+            return False
+        return True
+
+    def add(self, name, data):
+        self._s._check(self._base, "probe")
+        if self._role == "verify":
+            return not self._lax("verify_can_add")
+        if O.parse_name(name) and O.parse_name(name)[0] == O.RESTORE:
+            return not self._lax("restore_with_add")
+        return self._s.add(self._base, self._role, name, data, O.lock_until(self._s.now())) != 200
+
+    def add_elsewhere(self, data):
+        self._s._check(self._base, "probe")
+        return not self._lax("elsewhere")
+
+
 def place(storage, identity="test-installation-0001", prefix=""):
     base = "%s%s/" % (prefix, identity)
     return O.Place(identity=identity, adder=AddSide(storage, base, "add"), verifier=VerifySide(storage, base, "verify"),
-                   where="stand-in/%s" % base)
+                   where="stand-in/%s" % base, add_probe=ProbeSide(storage, base, "add"),
+                   verify_probe=ProbeSide(storage, base, "verify"))
 
 
 def restorer(storage, identity="test-installation-0001", prefix=""):

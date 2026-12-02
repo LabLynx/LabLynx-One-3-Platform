@@ -494,3 +494,64 @@ def test_a_run_that_fails_on_the_copy_is_recorded_as_failed(fresh):
     with fresh.pool.tx(readonly=True) as tx:
         cp = tx.one("SELECT upto_id, verified_ok FROM oap.audit_checkpoints ORDER BY id DESC LIMIT 1")
     assert cp["verified_ok"] is False and cp["upto_id"] < 0
+
+
+# ----------------------------------------------------------------------------------- R87 (9): the setup test
+from oap.audit import copycheck  # noqa: E402
+
+
+def test_the_setup_test_passes_on_storage_that_keeps_every_rule(fresh, capsys):
+    res = copycheck.run(fresh.place)
+    assert res["passed"] and set(res["checks"].values()) == {"pass"} and res["where"] == fresh.place.where
+    assert O.parse_name(res["name"])[0] == "setup-test"
+    copycheck.record(fresh.pool, res)
+    with fresh.pool.tx(readonly=True) as tx:
+        row = tx.one("SELECT new_value, detail FROM oap.audit_events WHERE category = 'audit_copy.setup_test'")
+    assert row["new_value"] == "passed" and row["detail"]["checks"] == res["checks"]
+    # the test object is never counted as a checkpoint: a whole-chain verification still passes
+    _copied(fresh)
+    assert compare.whole(fresh.pool, fresh.place)["result"] == "PASS"
+
+
+@pytest.mark.parametrize("lax,check", [
+    ("add_can_list", "add_only_key_cannot_list"), ("add_can_read", "add_only_key_cannot_read"),
+    ("overwrite", "add_only_key_cannot_overwrite"), ("delete", "add_only_key_cannot_delete"),
+    ("shorten", "add_only_key_cannot_shorten_the_lock"), ("restore_with_add", "add_only_key_cannot_add_a_restore_record"),
+    ("elsewhere", "add_only_key_cannot_add_outside_its_place"), ("verify_can_add", "verification_key_cannot_add"),
+])
+def test_the_setup_test_fails_on_storage_that_lets_a_barred_step_through(fresh, lax, check):
+    fresh.storage.lax.add(lax)
+    res = copycheck.run(fresh.place)
+    assert res["passed"] is False and res["checks"][check] == "fail" and check in res["reason"]
+
+
+def test_the_setup_test_fails_when_the_lock_is_short(fresh):
+    real = fresh.place.verifier.lock
+    fresh.place.verifier.lock = lambda name: O.Lock(mode="COMPLIANCE", until=dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=365))
+    res = copycheck.run(fresh.place)
+    fresh.place.verifier.lock = real
+    assert res["passed"] is False and res["checks"]["locked_ten_years"] == "fail"
+
+
+def test_the_setup_test_with_storage_down_or_no_place_never_passes(fresh, capsys):
+    fresh.storage.down = True
+    res = copycheck.run(fresh.place)
+    assert res["passed"] is False and "unknown" in res["checks"].values() and "reached" in res["reason"]
+    assert copycheck.run(None)["passed"] is False
+    fresh.cfg.audit_copy_place = None
+    assert cli.audit_copy_check(fresh.cfg) == 1
+    out = json.loads(capsys.readouterr().out)
+    assert out["passed"] is False and "not set up" in out["reason"]
+    fresh.storage.down = False
+    fresh.cfg.audit_copy_place = fresh.place
+    assert cli.audit_copy_check(fresh.cfg) == 0
+
+
+def test_the_s3_probe_judges_the_storages_answers(monkeypatch):
+    link = O._Link("https://copy.example.org", "b", "us-east-1", "id0000000000000a/", "AKID", "very-secret")
+    answers = iter([403, 200, 412, 204, 500])
+    monkeypatch.setattr(link, "request", lambda *a, **k: (next(answers), {}, b""))
+    p = O.Probe(link)
+    assert p.list() is True and p.read("x") is False and p.overwrite("x", b"d") is True and p.delete("x") is False
+    with pytest.raises(O.Unreachable):
+        p.shorten_lock("x")

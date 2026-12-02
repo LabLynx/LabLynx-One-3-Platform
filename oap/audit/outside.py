@@ -398,6 +398,9 @@ class Place:
     adder: object
     verifier: object
     where: str = ""
+    # What the setup test (`oap audit-copy-check`, R87 (9)) tries with each key, expecting the storage to refuse it.
+    add_probe: object = None
+    verify_probe: object = None
 
 
 def base_of(s):
@@ -417,4 +420,63 @@ def open_place(cfg):
     base = base_of(s)
     adder = AddOnly(_Link(s.endpoint, s.bucket, s.region, base, *read_key(s.add_key_file)))
     verifier = Verifier(_Link(s.endpoint, s.bucket, s.region, base, *read_key(s.verify_key_file)))
-    return Place(identity=s.identity, adder=adder, verifier=verifier, where="%s/%s/%s" % (s.endpoint, s.bucket, base))
+    add_link = _Link(s.endpoint, s.bucket, s.region, base, *read_key(s.add_key_file))
+    verify_link = _Link(s.endpoint, s.bucket, s.region, base, *read_key(s.verify_key_file))
+    return Place(identity=s.identity, adder=adder, verifier=verifier, where="%s/%s/%s" % (s.endpoint, s.bucket, base),
+                 add_probe=Probe(add_link), verify_probe=Probe(verify_link))
+
+
+class Probe:
+    """The setup test's tries of what a key must NOT be able to do (R87 (4), (5)). Each answers True when the storage
+    refused it, False when the storage let it through, and raises Unreachable when it can't tell. Only the setup test
+    uses it, and only on the setup test's own object or on names no copy uses."""
+
+    REFUSED = (400, 403, 405, 409, 412)
+
+    def __init__(self, link):
+        self._link = link
+
+    def _refused(self, status):
+        if status in self.REFUSED:
+            return True
+        if 200 <= status < 300:
+            return False
+        raise Unreachable("the storage's answer to a barred step could not be judged (%d)" % status)
+
+    def list(self):
+        return self._refused(self._link.request("GET", query={"versions": "", "prefix": self._link.base})[0])
+
+    def read(self, name):
+        return self._refused(self._link.request("GET", name)[0])
+
+    def overwrite(self, name, data):
+        """An add over a used name with no condition: the storage itself must refuse a second object (R87 (3))."""
+        return self._refused(self._link.request("PUT", name, body=data, headers={
+            "Content-Length": str(len(data)), "Content-MD5": base64.b64encode(hashlib.md5(data).digest()).decode("ascii")})[0])  # noqa: S324
+
+    def delete(self, name):
+        return self._refused(self._link.request("DELETE", name)[0])
+
+    def shorten_lock(self, name):
+        body = ("<Retention xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Mode>GOVERNANCE</Mode>"
+                "<RetainUntilDate>%s</RetainUntilDate></Retention>"
+                % (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")).encode()
+        return self._refused(self._link.request("PUT", name, query={"retention": ""}, body=body, headers={
+            "Content-Length": str(len(body)), "Content-MD5": base64.b64encode(hashlib.md5(body).digest()).decode("ascii"),  # noqa: S324
+            "x-amz-bypass-governance-retention": "true"})[0])
+
+    def add(self, name, data):
+        """An add this key may not make (a restore record, or with the verification key anything at all)."""
+        until = lock_until(dt.datetime.now(dt.timezone.utc))
+        return self._refused(self._link.request("PUT", name, body=data, headers={
+            "Content-Length": str(len(data)), "Content-MD5": base64.b64encode(hashlib.md5(data).digest()).decode("ascii"),  # noqa: S324
+            "If-None-Match": "*", "x-amz-object-lock-mode": LOCK_MODE,
+            "x-amz-object-lock-retain-until-date": until.strftime("%Y-%m-%dT%H:%M:%SZ")})[0])
+
+    def add_elsewhere(self, data):
+        """An add outside this installation's place: another identity's name."""
+        other = _Link.__new__(_Link)
+        other.__dict__.update(self._link.__dict__)
+        other.base = self._link.base.rstrip("/") + "-elsewhere/"
+        name = checkpoint_name(1, data)
+        return Probe(other).add(name, data)
