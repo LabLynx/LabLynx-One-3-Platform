@@ -1,0 +1,426 @@
+{
+ "_what": "LabLynx OAP 1.0.0: each #103 requirement in the release and the checks that prove it (made by tools/oap_traceability.py from build/oap-1.0.0-requirements.json). Licensed AGPL-3.0-only with this repository. Copyright (c) 2026 LabLynx, Inc.",
+ "requirements": [
+  {
+   "requirement": "#103 R37",
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_request_numbers.py::"
+   ],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R42",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R72",
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_audit_outside_copy.py::test_the_database_owner_removing_the_newest_checkpoint_is_found",
+    "tests/unit/test_audit_outside_copy.py::test_the_database_owner_changing_a_checkpoint_is_found",
+    "tests/unit/test_audit_outside_copy.py::test_cutting_rows_a_copied_checkpoint_covers_is_found",
+    "tests/unit/test_audit_outside_copy.py::test_a_clean_copied_chain_passes_and_says_nothing_anchors_it_without_ts_cert",
+    "tests/unit/test_review_mediums.py::test_every_way_of_asking_states_the_id_it_reaches",
+    "tests/unit/test_review_mediums.py::test_a_token_from_another_authority_is_found",
+    "tests/unit/test_review_mediums.py::test_a_checkpoint_cannot_be_changed_or_removed"
+   ],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R86",
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_audit_outside_copy.py::test_a_copy_is_the_same_bytes_every_time_and_holds_only_the_row_and_the_identity",
+    "tests/unit/test_audit_outside_copy.py::test_any_change_to_the_row_changes_the_name",
+    "tests/unit/test_audit_outside_copy.py::test_the_name_holds_the_id_and_the_sha256_of_the_bytes",
+    "tests/unit/test_audit_outside_copy.py::test_a_place_that_breaks_a_rule_is_refused",
+    "tests/unit/test_audit_outside_copy.py::test_a_good_place_is_read_from_process_settings_only",
+    "tests/unit/test_audit_outside_copy.py::test_the_two_keys_must_be_different_keys_and_not_the_file_stores",
+    "tests/unit/test_audit_outside_copy.py::test_the_link_is_https_only_and_never_shows_a_key",
+    "tests/unit/test_audit_outside_copy.py::test_a_redirect_is_never_followed_and_its_answer_is_refused"
+   ],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R87",
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_audit_outside_copy.py::test_the_add_only_side_adds_nothing_but_its_own_named_objects",
+    "tests/unit/test_audit_outside_copy.py::test_the_setup_test_passes_on_storage_that_keeps_every_rule",
+    "tests/unit/test_audit_outside_copy.py::test_the_setup_test_fails_when_the_lock_is_short",
+    "tests/unit/test_audit_outside_copy.py::test_the_setup_test_with_storage_down_or_no_place_never_passes",
+    "tests/unit/test_audit_outside_copy.py::test_the_s3_probe_judges_the_storages_answers",
+    "tests/unit/test_audit_outside_copy_s3.py::test_add_once_lock_ten_years_list_and_read_back",
+    "tests/unit/test_audit_outside_copy_s3.py::test_the_setup_test_fails_on_storage_whose_keys_can_do_everything",
+    "tests/unit/test_audit_outside_copy.py::test_the_setup_test_passes_on_storage_whose_keys_hold_exactly_what_r87_allows",
+    "tests/unit/test_audit_outside_copy.py::test_every_permission_a_key_could_hold_is_either_required_or_tried",
+    "tests/unit/test_audit_outside_copy.py::test_the_setup_test_fails_on_each_permission_a_key_must_not_hold",
+    "tests/unit/test_audit_outside_copy.py::test_a_permission_that_changes_nothing_alone_still_leaves_the_storage_safe",
+    "tests/unit/test_audit_outside_copy.py::test_overwrite_with_an_add_permission_on_the_verification_key_is_caught",
+    "tests/unit/test_audit_outside_copy.py::test_the_setup_test_fails_on_each_permission_a_key_lacks"
+   ],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R88",
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_audit_outside_copy.py::test_existing_checkpoints_are_copied_oldest_first_exactly_as_they_are",
+    "tests/unit/test_audit_outside_copy.py::test_copying_again_adds_nothing_and_a_stopped_run_is_finished_by_the_next",
+    "tests/unit/test_audit_outside_copy.py::test_when_storage_is_down_people_keep_working_and_the_checkpoint_waits",
+    "tests/unit/test_audit_outside_copy.py::test_a_copy_that_does_not_read_back_locked_does_not_count",
+    "tests/unit/test_audit_outside_copy.py::test_a_copy_job_never_raises_and_always_finishes",
+    "tests/unit/test_audit_outside_copy.py::test_the_copy_job_runs_every_fifteen_minutes",
+    "tests/unit/test_audit_outside_copy.py::test_metrics_show_the_result_the_waiting_checkpoints_the_newest_copy_and_the_last_try",
+    "tests/unit/test_audit_outside_copy.py::test_administrators_are_told_at_the_first_finding_daily_and_once_fixed",
+    "tests/unit/test_audit_outside_copy.py::test_a_mail_failure_never_fails_the_job",
+    "tests/unit/test_audit_outside_copy.py::test_x25_shows_the_copy_state_and_it_never_changes_health"
+   ],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R89",
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_audit_outside_copy.py::test_with_no_place_the_answer_is_incomplete_never_pass",
+    "tests/unit/test_audit_outside_copy.py::test_the_storage_side_tampering_is_found",
+    "tests/unit/test_audit_outside_copy.py::test_a_checkpoint_with_no_copy_yet_is_incomplete",
+    "tests/unit/test_audit_outside_copy.py::test_a_place_that_cannot_be_read_in_full_is_incomplete_never_pass",
+    "tests/unit/test_audit_outside_copy.py::test_part_failed_and_part_unchecked_is_fail",
+    "tests/unit/test_audit_outside_copy.py::test_a_checkpoint_copied_during_the_run_is_not_mistaken_for_tampering",
+    "tests/unit/test_audit_outside_copy.py::test_a_partial_walk_compares_nothing_and_never_anchors",
+    "tests/unit/test_audit_outside_copy.py::test_x03_answers_the_comparison",
+    "tests/unit/test_audit_outside_copy.py::test_the_command_exits_0_pass_1_fail_2_incomplete_and_leaves_copying_to_the_worker",
+    "tests/unit/test_audit_outside_copy.py::test_the_nightly_job_saves_and_copies_at_once_and_notes_an_incomplete_run",
+    "tests/unit/test_audit_outside_copy.py::test_a_run_that_fails_on_the_copy_is_recorded_as_failed",
+    "tests/unit/test_audit_outside_copy.py::test_five_thousand_checkpoints_add_little_to_a_verification",
+    "tests/unit/test_audit_outside_copy.py::test_every_storage_call_has_a_time_limit",
+    "tests/unit/test_audit_outside_copy_s3.py::test_copy_and_compare_over_s3",
+    "tests/unit/test_audit_outside_copy_s3.py::test_a_second_version_and_a_deletion_mark_show_in_the_list",
+    "tests/unit/test_audit_outside_copy_s3.py::test_an_unreadable_list_is_never_a_full_one",
+    "tests/unit/test_audit_outside_copy_s3.py::test_a_long_list_is_read_page_by_page"
+   ],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R90",
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_audit_outside_copy.py::test_putting_an_older_database_back_fails_until_a_restore_record_is_added",
+    "tests/unit/test_audit_outside_copy.py::test_a_restore_record_never_excuses_a_changed_checkpoint_or_a_missing_copy",
+    "tests/unit/test_audit_outside_copy.py::test_a_restore_record_that_sets_aside_a_kept_checkpoint_fails_verification",
+    "tests/unit/test_audit_outside_copy.py::test_a_restore_record_needs_two_named_people",
+    "tests/unit/test_audit_outside_copy.py::test_a_backup_check_says_backup_lists_newer_copies_and_writes_nothing",
+    "tests/unit/test_audit_outside_copy.py::test_the_restore_command_takes_the_key_for_one_use_and_never_an_installation_key",
+    "tests/unit/test_audit_outside_copy.py::test_from_an_updates_backup_until_it_ends_no_checkpoint_is_saved_or_copied"
+   ],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R91",
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_oap_promise_list.py::test_every_catalog_route_is_listed_with_its_inputs_and_answers",
+    "tests/unit/test_oap_promise_list.py::test_routes_held_out_of_the_release_are_not_covered_and_say_why",
+    "tests/unit/test_oap_promise_list.py::test_names_with_an_end_date_are_listed_and_never_covered",
+    "tests/unit/test_oap_promise_list.py::test_the_catalog_and_the_running_api_agree",
+    "tests/unit/test_oap_promise_list.py::test_withdrawn_routes_are_never_covered_and_must_not_be_served",
+    "tests/unit/test_oap_promise_list.py::test_the_release_is_refused_without_john_jones_s_recorded_approval_of_exactly_this_list",
+    "tests/unit/test_oap_promise_list.py::test_the_committed_list_is_what_the_catalog_and_api_give_now",
+    "tests/unit/test_oap_1_0_0_scope.py::test_no_public_docker_compose_download",
+    "tests/unit/test_oap_1_0_0_scope.py::test_no_administrator_recovery_command",
+    "tests/unit/test_oap_1_0_0_scope.py::test_no_built_in_sign_in_route_or_switch",
+    "tests/unit/test_oap_release_check.py::"
+   ],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R92",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R93",
+   "state": "partial",
+   "checks": [],
+   "partial": [
+    "tests/unit/test_r93_r95_provider_check.py::test_turning_on_a_provider_without_a_good_check_is_refused_and_changes_nothing",
+    "tests/unit/test_r93_r95_provider_check.py::test_a_good_check_turns_it_on_is_audited_names_it_for_first_sign_ins_and_a_new_cert_needs_a_new_check",
+    "tests/unit/test_r93_r95_provider_check.py::test_a_refresh_bringing_an_enabled_provider_unchecked_values_is_refused_whole",
+    "tests/unit/test_r93_r95_provider_check.py::test_with_a_setup_record_start_turns_no_provider_on"
+   ],
+   "owed": [],
+   "still_owed": "R93 (1), (2), (4) to (11): no built-in choice proved on release images, the setup record's contents and handover check, the first administrator's check, approval and end dates (5.9); (3) is built"
+  },
+  {
+   "requirement": "#103 R94",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R95",
+   "state": "partial",
+   "checks": [],
+   "partial": [
+    "tests/unit/test_r93_r95_provider_check.py::test_a_provider_whose_multi_factor_values_arent_listed_cant_be_turned_on",
+    "tests/unit/test_r93_r95_provider_check.py::test_the_read_says_listed_not_listed_or_unknown_and_never_the_confirmation"
+   ],
+   "owed": [],
+   "still_owed": "R95 (1) to (6): the sign-in refusal without a multi-factor value, refused tries recorded, oap provider-mfa-values under an access grant (R114) (5.9); (7) is built"
+  },
+  {
+   "requirement": "#103 R96",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R97",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R98",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R99",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R100",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R101",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R102",
+   "state": "owes",
+   "checks": [
+    "tests/unit/test_r102_steps.py::test_r102_a_finished_step_is_changed_or_undone_only_by_who_finished_it",
+    "tests/unit/test_r102_steps.py::test_r102_an_unfinished_step_is_still_changed_by_any_writer",
+    "tests/unit/test_r102_steps.py::test_r102_a_signed_records_finished_step_cannot_be_undone_even_by_who_finished_it",
+    "tests/unit/test_r102_steps.py::test_r102_a_locked_templates_steps_cannot_be_changed_or_removed",
+    "tests/unit/test_r102_formulas.py::"
+   ],
+   "partial": [],
+   "owed": [
+    "5.10: each refused undo and refused formula act recorded (R108)"
+   ],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R103",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R104",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R107",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R108",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R109",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R110",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R111",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R112",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R113",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R114",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R115",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R116",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R117",
+   "state": "partial",
+   "checks": [],
+   "partial": [
+    "tests/unit/test_r117_private_links.py::"
+   ],
+   "owed": [],
+   "still_owed": "filters and searches on extra-field values (the extended grammar's field filters; a plain q search doesn't read extra-field values today), sorting and totals on them, exports, PDFs and saved files, the structured query, recalculation from frozen copies on save (#9 R81, R82), and recording the view before showing (R107, step 5.10). Done: every JSON record answer (REC-01 full or search, REC-03, the batch read) and the history (REC-03's changelog, X-11)."
+  },
+  {
+   "requirement": "#103 R118",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R119",
+   "state": "owes",
+   "checks": [
+    "tests/unit/test_r119_r120_rights.py::test_r119_only_a_site_administrator_changes_a_right_and_a_new_account_has_neither",
+    "tests/unit/test_r119_r120_rights.py::test_r119_read_only_refuses_a_rights_change_for_everyone_write_exempt_included",
+    "tests/unit/test_r119_r120_rights.py::test_r119_read_only_refuses_the_require_setting_for_everyone",
+    "tests/unit/test_r119_r120_rights.py::test_r119_the_rights_show_only_to_who_reads_the_accounts_administration_fields",
+    "tests/unit/test_r119_r120_rights.py::test_r119_each_change_is_audited_with_who_whose_which_and_old_and_new",
+    "tests/unit/test_r119_r120_rights.py::test_r119_with_the_setting_on_the_routes_check_the_saved_right",
+    "tests/unit/test_charter_v12_gaps.py::test_a64_every_route_not_marked_refuses_an_acting_request_including_one_added_now"
+   ],
+   "partial": [],
+   "owed": [
+    "5.11: refused while the write lock is on, and marked locked (R115 (9))"
+   ],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R120",
+   "state": "owes",
+   "checks": [
+    "tests/unit/test_r119_r120_rights.py::test_r120_a_team_admin_changes_the_switch_others_cant_and_read_only_refuses_everyone",
+    "tests/unit/test_r119_r120_rights.py::test_r120_both_switches_are_on_for_a_new_team",
+    "tests/unit/test_charter_v12_gaps.py::test_a64_every_route_not_marked_refuses_an_acting_request_including_one_added_now",
+    "tests/unit/test_r119_r120_rights.py::test_r120_with_the_switch_off_a_member_creates_nothing_by_any_route_and_a_team_admin_still_can",
+    "tests/unit/test_r119_r120_rights.py::test_r120_records_are_made_only_where_the_switch_is_checked",
+    "tests/unit/test_r119_r120_rights.py::test_r120_a_site_administrator_who_is_a_regular_member_follows_the_members_rule"
+   ],
+   "partial": [],
+   "owed": [
+    "5.11: refused while the write lock is on, and marked locked (R115 (9))"
+   ],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R121",
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_rate_limit.py::test_until_a_server_sets_its_own_numbers_the_site_class_is_r42s",
+    "tests/unit/test_rate_limit.py::test_each_site_scope_key_is_counted_separately_and_its_refusals_by_its_number",
+    "tests/unit/test_rate_limit.py::test_a_site_scope_keys_refusals_are_on_metrics_by_number_never_text",
+    "tests/unit/test_rate_limit.py::test_a_site_scope_key_has_a_class_of_its_own",
+    "tests/unit/test_rate_limit.py::test_the_site_key_class_is_read_from_the_settings_and_counted_on_metrics"
+   ],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  }
+ ]
+}

@@ -128,7 +128,8 @@
     "tests/unit/test_r93_r95_provider_check.py::test_a_refresh_bringing_an_enabled_provider_unchecked_values_is_refused_whole",
     "tests/unit/test_r93_r95_provider_check.py::test_with_a_setup_record_start_turns_no_provider_on"
    ],
-   "still_owed": "R93 (1), (2), (4) to (11): no built-in choice proved on release images, the setup record's contents and handover check, the first administrator's check, approval and end dates (5.9); (3) is built"
+   "still_owed": "R93 (1), (2), (4) to (11): no built-in choice proved on release images, the setup record's contents and handover check, the first administrator's check, approval and end dates (5.9); (3) is built",
+   "decision": "SR-1 (docs/design/decisions.json): the checks of R93 (3) apply on an installation with a setup record (OAP_SETUP_RECORD_FILE); one without keeps its present rules. Accepted as Claude's decision by the main session, 2026-12-02."
   },
   "R94": {
    "checks": []

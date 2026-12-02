@@ -1,0 +1,113 @@
+{
+ "_what": "What the LabLynx OAP build decided where #103 is silent (#103 R31): each decision with why, where it is built, what proves it and what confirms it. A decision that changes the design's own text goes into the next version of #103. Decisions recorded before this repository existed stay with the earlier workspace and are not part of this public repository. Licensed AGPL-3.0-only with this repository. Copyright (c) 2026 LabLynx, Inc.",
+ "decisions": [
+  {
+   "id": "OC-1",
+   "requirement": "#103 R86 (4)",
+   "decision": "The outside copy's place, identity and key files are process settings (OAP_AUDIT_COPY_*), read only from the environment file.",
+   "why": "R86 (4) keeps them out of the database, its backups and every API route.",
+   "where": "oap/audit/outside.py",
+   "proof": "tests/unit/test_audit_outside_copy.py::test_a_good_place_is_read_from_process_settings_only",
+   "confirmed": "Claude's choice"
+  },
+  {
+   "id": "OC-2",
+   "requirement": "#103 R88 (5)",
+   "decision": "What was last emailed about the outside copy is an audit row (audit_copy.alert), so a restart neither repeats nor forgets it.",
+   "why": "No new table, and the state can't be lost.",
+   "where": "oap/audit/alerts.py",
+   "proof": "tests/unit/test_audit_outside_copy.py::test_administrators_are_told_at_the_first_finding_daily_and_once_fixed",
+   "confirmed": "Claude's choice"
+  },
+  {
+   "id": "OC-3",
+   "requirement": "#103 R90 (e)",
+   "decision": "An update's backup step holds checkpoints (site_config audit_update_hold) and read-only-off lifts the hold and queues a verification.",
+   "why": "A database put back from that backup still holds, so no checkpoint is saved or copied until the update ends.",
+   "where": "oap/platform_step.py",
+   "proof": "tests/unit/test_audit_outside_copy.py::test_from_an_updates_backup_until_it_ends_no_checkpoint_is_saved_or_copied",
+   "confirmed": "Claude's choice; #111's next version names the Host's step"
+  },
+  {
+   "id": "RN-1",
+   "requirement": "#103 R37",
+   "decision": "A repeat under a request number runs the whole create inside a savepoint and rolls it back, so every check answers exactly as for a new request; then the number is compared.",
+   "why": "The checks are spread through each create; running them for real is the only way to make them identical.",
+   "where": "oap/records/request_numbers.py",
+   "proof": "tests/unit/test_request_numbers.py::test_a_repeat_runs_every_check_first",
+   "confirmed": "Claude's choice"
+  },
+  {
+   "id": "RN-2",
+   "requirement": "#103 R37",
+   "decision": "In that check run, a 400, 404 or 409 that the first request's own item causes (a name already used, a version already replaced) doesn't stop a repeat; the comparison still refuses any request that isn't the same.",
+   "why": "Those answers come from the first request's result, not from the person's right to make the request.",
+   "where": "oap/records/request_numbers.py",
+   "proof": "tests/unit/test_request_numbers.py::test_a_team_and_a_user_take_a_number",
+   "confirmed": "Claude's choice"
+  },
+  {
+   "id": "RN-3",
+   "requirement": "#103 R37",
+   "decision": "Tags and links take no request number: adding the same one twice never makes a second.",
+   "why": "R37 covers routes that would make something again if sent twice.",
+   "where": "oap/records/subs.py (ON CONFLICT DO NOTHING)",
+   "proof": "tests/unit/test_request_numbers.py::test_every_numbered_route_makes_its_items_in_one_transaction_and_starts_no_job",
+   "confirmed": "Claude's choice"
+  },
+  {
+   "id": "SR-1",
+   "requirement": "#103 R93 (2), (3); R95 (7)",
+   "decision": "The checks of R93 (3) apply on an installation with a setup record (OAP_SETUP_RECORD_FILE); one without (a demonstration or a test) keeps its present rules and answers the multi-factor state as unknown.",
+   "why": "R93 (2): every release installation has its own setup record.",
+   "where": "oap/people/setup_record.py",
+   "proof": "tests/unit/test_r93_r95_provider_check.py::test_the_read_says_listed_not_listed_or_unknown_and_never_the_confirmation",
+   "confirmed": "Accepted as Claude's decision by the main session, 2026-12-02"
+  },
+  {
+   "id": "RL-1",
+   "requirement": "#103 R121",
+   "decision": "The site-scope class defaults to 0, which the limiter reads as R42's burst and sustained numbers.",
+   "why": "R121: until a server sets its own numbers, they are R42's.",
+   "where": "oap/settings.py, oap/ratelimit.py",
+   "proof": "tests/unit/test_rate_limit.py::test_until_a_server_sets_its_own_numbers_the_site_class_is_r42s",
+   "confirmed": "Claude's choice"
+  },
+  {
+   "id": "ST-1",
+   "requirement": "#103 R102 (2)",
+   "decision": "Who finished a step is read from the audit log (the newest step.finished change to 1).",
+   "why": "No new column; the audit log already holds it, append-only.",
+   "where": "oap/records/subs.py",
+   "proof": "tests/unit/test_r102_steps.py::test_r102_a_finished_step_is_changed_or_undone_only_by_who_finished_it",
+   "confirmed": "Claude's choice"
+  },
+  {
+   "id": "FX-1",
+   "requirement": "#103 R102 (3); #9 R10, R44",
+   "decision": "A formula is an [fx: ...] token in an extra field's description; [fx-used: ...] is not one. A create may carry formulas only as the template's, copied by the server.",
+   "why": "#9 R44 stores formulas only there; #9 R10 names what isn't refused.",
+   "where": "oap/records/formulas.py",
+   "proof": "tests/unit/test_r102_formulas.py::test_only_a_system_administrator_creates_a_record_or_template_with_a_formula",
+   "confirmed": "Claude's choice"
+  },
+  {
+   "id": "LK-1",
+   "requirement": "#103 R117; #9 R40",
+   "decision": "A link field is an extra field of type items or experiments whose value is the linked record's id; a calculated field depends on it when its formula reads 'Link > ...', or reads a field that does.",
+   "why": "#9 R38 and R56 write linked values that way.",
+   "where": "oap/records/private_links.py",
+   "proof": "tests/unit/test_r117_private_links.py::test_a_reader_who_cant_open_the_linked_record_gets_unavailable_everywhere_it_shows",
+   "confirmed": "Claude's choice"
+  },
+  {
+   "id": "MT-1",
+   "requirement": "#103 R89 (6)",
+   "decision": "/metrics prints no chain-only line; oap_audit_whole_chain_result is the whole result.",
+   "why": "A checkpoint's verified_ok covers only the database checks.",
+   "where": "oap/main.py",
+   "proof": "tests/unit/test_worker.py::test_audit_verify_job_writes_a_checkpoint_and_names_an_altered_row",
+   "confirmed": "Main session decision, 2026-12-02"
+  }
+ ]
+}

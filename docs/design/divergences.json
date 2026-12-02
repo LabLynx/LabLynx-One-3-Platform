@@ -1,0 +1,316 @@
+{
+ "_what": "LabLynx OAP's divergences from the Compatibility API's reference behavior (#103 R31 Appendix C, R41 D01-D33, S01-S02) and the behaviors it reproduces. Columns: id, where it was found, what the reference does, what LabLynx OAP does, the decision. Licensed AGPL-3.0-only with this repository. Copyright (c) 2026 LabLynx, Inc.",
+ "divergences": [
+  [
+   "D01",
+   "exp.date-clear",
+   "PATCH {date: '' | null} answers 500; a date can never be cleared",
+   "Clears the date (date is nullable); 200",
+   "approve"
+  ],
+  [
+   "D02",
+   "item.availability",
+   "PATCH {available: 0|1} answers 400 'Invalid update target'",
+   "Writes available; 200",
+   "approve"
+  ],
+  [
+   "D03",
+   "team.*-reorder",
+   "PATCH {ordering: n} on a status or category answers 400",
+   "Writes ordering; 200 (and X-01 reorders a whole list)",
+   "approve"
+  ],
+  [
+   "D04",
+   "memory note 1 (2026-08)",
+   "PATCH title or color on a status or category answered 200 and changed nothing (the 2026-10-16 probes show title working)",
+   "Writes title and color; 200",
+   "conditional: kept only if the M1 baseline still shows the ignore"
+  ],
+  [
+   "D05",
+   "memory note 1",
+   "Creating a status or category with 'title' instead of 'name' is accepted and makes 'Untitled'",
+   "Accepts name or title",
+   "approve"
+  ],
+  [
+   "D06",
+   "memory note 2",
+   "Templates are always created in the API key's team; 'team' in the body is ignored",
+   "Honors team when the caller is that team's admin; otherwise 403",
+   "approve"
+  ],
+  [
+   "D07",
+   "memory note 3",
+   "A key cannot read a record outside its bound team (403), whatever the record's permissions",
+   "Reads follow the permission engine (R36); a key's team decides where it creates, not what it may read",
+   "approve"
+  ],
+  [
+   "D08",
+   "memory note 4",
+   "metadata: '' answers 500",
+   "Clears metadata (null); 200",
+   "approve"
+  ],
+  [
+   "D09",
+   "memory note 8",
+   "metadata sent as a JSON object answers 500 and still writes a junk history row",
+   "Accepts an object or JSON text; no history row on failure",
+   "approve"
+  ],
+  [
+   "D10",
+   "memory note 11",
+   "A multi-field PATCH applies fields one by one and answers 400 after saving some of them",
+   "Atomic: validates all, applies all or none; 400 names the bad field",
+   "approve"
+  ],
+  [
+   "D11",
+   "memory note 13",
+   "date '0000-00-00' or 'not-a-date' answers 500",
+   "400 with a message",
+   "approve"
+  ],
+  [
+   "D12",
+   "memory note 13",
+   "rating '9' is stored as 9, outside 0-5",
+   "400",
+   "approve"
+  ],
+  [
+   "D13",
+   "memory note 13",
+   "rating 'abc' becomes 0 and custom_id 'abc' is cleared, silently",
+   "400",
+   "approve"
+  ],
+  [
+   "D14",
+   "a client's notes",
+   "sign without a meaning answers 500",
+   "400 'meaning is required'",
+   "approve"
+  ],
+  [
+   "D15",
+   "memory note 5",
+   "Link creation with a body {id} or {target} answered 500 (2026-09); the path form works (2026-10-16 probe)",
+   "Path form and both body forms create the link",
+   "conditional: kept only if the M1 baseline still shows the 500"
+  ],
+  [
+   "D16",
+   "memory note 7",
+   "immutable: 1 on comment create is ignored; only signing makes an immutable comment",
+   "Creates an immutable comment when asked",
+   "approve (John)"
+  ],
+  [
+   "D17",
+   "memory note 9",
+   "POST /apikeys always mints for the calling key's team",
+   "Accepts team (the caller must be a member)",
+   "approve"
+  ],
+  [
+   "D18",
+   "memory note 14",
+   "Deleting an already deleted record answers 400/422",
+   "204 (idempotent)",
+   "approve"
+  ],
+  [
+   "D19",
+   "live GET /users?limit=2 (2026-10-28)",
+   "limit is ignored on /users; every user comes back",
+   "Honors limit and offset when given; all users when not",
+   "approve"
+  ],
+  [
+   "D20",
+   "live GET /events (2026-10-28)",
+   "start/end in ISO 8601 with 'T' answer 400 'Could not understand date format!'",
+   "Accepts ISO 8601 and 'YYYY-MM-DD HH:MM:SS'",
+   "approve"
+  ],
+  [
+   "D21",
+   "memory note 10",
+   "updatemetadatafield naming a field the record lacks logs the value and never writes it",
+   "Adds the field and writes it; the history-note addition X-12 is the way to annotate history (Change Reasons moves to it in P5)",
+   "approve (John)"
+  ],
+  [
+   "D22",
+   "IDP-2 (work list D.1228, 2026-10-28)",
+   "A provider created with enabled=0 is made enabled",
+   "Honors enabled=0: the provider is stored switched off",
+   "approve (John, 2026-10-28)"
+  ],
+  [
+   "D23",
+   "BAT-2 (work list D.1227, 2026-10-28)",
+   "POST /batch with a team admin's API key answers 201 with 0 and changes nothing",
+   "Applies the batch: BAT-01's permission is team admin, whatever the credential",
+   "approve (John, 2026-10-28)"
+  ],
+  [
+   "S01",
+   "security",
+   "Site configuration answers may carry stored secret values",
+   "Secret values are never returned; <name>_is_set says whether one is stored",
+   "approve"
+  ],
+  [
+   "S02",
+   "live GET /apikeys (2026-10-28)",
+   "Each key's stored hash is returned",
+   "hash is returned as null",
+   "approve"
+  ],
+  [
+   "D24",
+   "measured against 2.x, 2026-10-30 (184 lists)",
+   "Lists follow ordering, empty first; ties fall in an order that changes with the viewing team",
+   "Lists follow ordering, empty first, then id, the same for every viewer",
+   "approve"
+  ],
+  [
+   "D25",
+   "measured against 2.x, parity run of 2026-10-29",
+   "Signing by a person: the record's read-back lists no signature archive among its uploads",
+   "Signing by a person: the record's read-back lists the signature archive, one per signature (R39)",
+   "approve (John, 2026-10-31)"
+  ],
+  [
+   "D26",
+   "measured against 2.x, parity run of 2026-10-31",
+   "A batch archive that includes a locked record answers 201 and changes nothing",
+   "A batch archive that includes a locked record answers 423 and changes nothing",
+   "approve (John, 2026-10-31)"
+  ],
+  [
+   "D27",
+   "measured against 2.x, two-sided run of R57's baseline (decision USR-1)",
+   "Archiving a person ignores the team named and archives every membership; unarchive answers 400",
+   "Archives the membership of the team named, and unarchive works",
+   "approve (John, 2026-11-02, #103 v16)"
+  ],
+  [
+   "D28",
+   "measured against 2.x, two-sided run of R57's baseline (decision USR-2)",
+   "A limit_nb of 10000 or 10001 answers 500, 0 is accepted, and a sysadmin can change someone else's preferences",
+   "limit_nb takes 1 to 255, the most 2.x's own column holds (task 713), and answers 400 outside that; only the person changes their own preferences",
+   "approve (John, 2026-11-02, #103 v16)"
+  ],
+  [
+   "D29",
+   "measured against 2.x, two-sided run of R57's baseline (decision USR-4)",
+   "A bad target or content answers 500, is_owner set to 0 is ignored, and a removed person stays in the team's groups",
+   "A bad target or content answers 400, is_owner set to 0 clears it, and a removed person is removed from the team's groups",
+   "approve (John, 2026-11-02, #103 v16)"
+  ],
+  [
+   "D30",
+   "measured against 2.x, two-sided run of R57's baseline (decision KEY-1)",
+   "A new key is put in the Location address",
+   "A new key is answered in the body under Cache-Control: no-store, which keeps a key out of a URL",
+   "approve (John, 2026-11-02, #103 v16)"
+  ],
+  [
+   "D31",
+   "measured against 2.x, reads of 2026-11-02 (GET only)",
+   "A list with an unknown order or sort, a limit that is not a number or a limit over 10000 falls back to the default list and answers 200; limit=-1 answers the default 15 rows",
+   "A list with an unknown order or sort, a limit that is not a number, or a limit below -1 or above 10000 answers 400 and changes nothing, because a mistyped list that quietly reads as another hides rows (R41). limit=-1 answers everything up to 10000 rows, the most one list answers, and a larger list comes back cut at 10000 (John Jones, 2026-11-04, #103 v25, open question 26)",
+   "approve (John, 2026-11-02, #103 v20)"
+  ],
+  [
+   "D32",
+   "measured against 2.x, two-sided run of R57's baseline (probe r57.rsp-4.stored, decision RSP-4)",
+   "A person's stored orderby and limit_nb are accepted and kept, and a list asked for with no order or limit ignores them: it answers every readable record, by last change",
+   "A list asked for with no order or limit follows the person's own stored orderby, sort and limit_nb; with nothing stored it answers every readable record, by last change, newest first, then id",
+   "approve (John, 2026-11-03, #103 v22)"
+  ],
+  [
+   "D33",
+   "measured against 2.x, 2026-11-01 (task 578: the integration account sees 2 compounds on 2.x, 1 on LabLynx OAP)",
+   "GET /api/v2/compounds (CMP-01) lists every compound on the site, whatever team made it",
+   "GET /api/v2/compounds (CMP-01) lists only the compounds of the person's own teams",
+   "approve (John, 2026-11-03, task 578, #103 v24)"
+  ]
+ ],
+ "reproduced": [
+  [
+   "Q01",
+   "canread, canwrite, canbook and metadata are returned as JSON text inside the JSON answer, not as objects."
+  ],
+  [
+   "Q02",
+   "Creation answers 201 with a Location header and an empty body; batch and import put a count in the id position."
+  ],
+  [
+   "Q03",
+   "DELETE is soft: state 3, still readable by id, gone from every list and search; a deleted record accepts only restore."
+  ],
+  [
+   "Q04",
+   "action: lock toggles; signing does not lock; a locked record can still be signed."
+  ],
+  [
+   "Q05",
+   "extended is the search parameter: extended=1 searches for '1'."
+  ],
+  [
+   "Q06",
+   "title '' renames the record 'Untitled'; rating '' sets 0; custom_id '' clears it."
+  ],
+  [
+   "Q07",
+   "Duplicate appends ' I' to the title, copies tags, body, links and steps, dates the copy today, and copies files only with copyFiles."
+  ],
+  [
+   "Q08",
+   "Team groups: membership is {userid, how}; an 'action' field is ignored."
+  ],
+  [
+   "Q09",
+   "Tags belong to a team; adding an unknown tag creates it in the record's team."
+  ],
+  [
+   "Q10",
+   "Comments may be edited and deleted by their author unless immutable; a deletion leaves the list."
+  ],
+  [
+   "Q11",
+   "Deleting a team that still has members or records answers 400 'The team is not empty! Aborting deletion!'."
+  ],
+  [
+   "Q12",
+   "POST /instance {action: test} answers 400 'Could not send email! ...' when no mail server is set."
+  ],
+  [
+   "Q13",
+   "Times are written 'YYYY-MM-DD HH:MM:SS' in the site's time zone (America/Chicago on the demo, as 2.x)."
+  ],
+  [
+   "Q14",
+   "Errors use {code, message, description}; an unknown endpoint answers 400 listing the endpoints."
+  ],
+  [
+   "Q15",
+   "GET /info reports compatibility_api_version '5.6.12' (the API revision mirrored) and adds oap_version."
+  ],
+  [
+   "Q16",
+   "A record read carries its whole changelog; rows that share a second keep arrival order (LabLynx OAP adds id to make it explicit)."
+  ]
+ ]
+}
