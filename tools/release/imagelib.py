@@ -28,7 +28,7 @@ AN IMAGE'S LIST lives in the boundary file of the repository that builds it, und
 A release image's build context is never the repository: image_context.py stages exactly the listed files, from the
 commit, into an empty folder, and the image is built from that folder alone. layer_check.py checks that folder and,
 once an image exists, every layer of it."""
-import hashlib, json, os, re
+import base64, hashlib, json, os, re
 
 IMAGE_KEYS = {"record", "dockerfile", "bases", "files", "copies", "made", "owned", "lock", "strip_holds", "inputs", "why"}
 RECORDS = ("oap", "stack", "license")
@@ -72,7 +72,6 @@ SECRET_LINK = "/run/secrets/"
 
 # Refused in any text, base layers included.
 SECRET_TEXT = [
-    (rb"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY", "a private key"),
     (rb"\bAKIA[0-9A-Z]{16}\b", "an AWS access key"),
     (rb"\bsk-ant-[A-Za-z0-9_-]{20,}", "an Anthropic key"),
     (rb"\bsk-(?:proj-)?[A-Za-z0-9]{32,}", "an API key"),
@@ -88,6 +87,28 @@ LABLYNX_TEXT = [
     (rb"eln-lablynx-one-sync|deploy-repo/", "names 2.x's refresh or deployment copy"),
 ]
 TEXT_LIMIT = 4 * 1024 * 1024
+
+# A private key is key MATERIAL: a complete armored block (BEGIN line, optional header lines, a base64 body that decodes to
+# real bytes, the matching END line), or a PuTTY key file. Text, docs or code that only mention the header are not keys.
+_KEY_BLOCK = re.compile(
+    rb"-----BEGIN ((?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?)-----[ \t]*\r?\n"
+    rb"((?:[A-Za-z][A-Za-z0-9-]*:[^\r\n]*\r?\n)*)"          # optional headers (Proc-Type:, DEK-Info:, Version:)
+    rb"[ \t]*\r?\n?"
+    rb"((?:[A-Za-z0-9+/=]{16,}[ \t]*\r?\n){1,})"             # the body
+    rb"-----END \1-----")
+_PUTTY_KEY = re.compile(rb"^PuTTY-User-Key-File-[23]: [\w-]+\r?\nEncryption: \S+\r?\nComment: [^\r\n]*\r?\nPublic-Lines: \d+\r?\n", re.M)
+
+
+def has_private_key(data):
+    for m in _KEY_BLOCK.finditer(data):
+        body = b"".join(m.group(3).split())
+        try:
+            raw = base64.b64decode(body, validate=True)
+        except ValueError:
+            continue
+        if len(raw) >= 32:
+            return True
+    return bool(_PUTTY_KEY.search(data))
 
 
 class Refused(Exception):
@@ -125,6 +146,8 @@ def text_reasons(data, owned):
     if len(data) > TEXT_LIMIT:
         data = data[:TEXT_LIMIT]
     out = [why for pat, why in SECRET_TEXT if re.search(pat, data)]
+    if has_private_key(data):
+        out.insert(0, "a private key")
     if owned:
         out += [why for pat, why in LABLYNX_TEXT if re.search(pat, data, re.M)]
     return out

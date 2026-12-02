@@ -3,7 +3,7 @@
 # lablynx/lablynxone-db: the lablynxone stack's PostgreSQL, for its db and backup services (Platform 0.3.0; A+ line 6;
 # work list D.3031, route b). Built from the context tools/release/image_context.py stages with its list in build/boundary.oap.json (build/images.json), FROM the pinned official image, which it
 # changes in three ways only:
-#   1. Debian's pending security updates are installed, and the build is refused unless zlib1g and the four krb5 libraries
+#   1. (in steps, so a failure names its step) Debian's pending security updates are installed, and the build is refused unless zlib1g and the four krb5 libraries
 #      are at least the versions Debian fixed (DSA-6613-1 and DSA-6650-1). The official postgres:18.7-trixie was still built on
 #      the 2026-11-05 debian:trixie on 2026-11-23, so it carried both (the digest re-pinned 2026-11-25, D.3380, carries both
 #      fixes but not libzstd1's). The build is also refused if any update is still pending afterwards (one apt would keep
@@ -19,16 +19,21 @@
 FROM postgres:18.7-trixie@sha256:c699303802144847d238196173655dbbecf7a96aeca1565f2b02eb671a1f0b6b
 
 ARG PLATFORM_RELEASE=
-RUN apt-mark hold $(dpkg-query -W -f='${Package}\n' 'postgresql*' 'libpq*' 2>/dev/null) \
- && apt-get update \
- && apt-get -y --no-install-recommends upgrade \
- && ! apt-get -s upgrade | grep -q '^Inst ' \
- && rm -rf /var/lib/apt/lists/* \
- && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' zlib1g)" ge "1:1.3.dfsg+really1.3.1-1+deb13u1" \
- && for p in libkrb5-3 libgssapi-krb5-2 libk5crypto3 libkrb5support0; do \
-      dpkg --compare-versions "$(dpkg-query -W -f='${Version}' "$p")" ge "1.21.3-5+deb13u2" || exit 1; done \
- && postgres -V | grep -qE "\(PostgreSQL\) 18\.7( |$)" \
- && rm -f /usr/local/bin/gosu \
+ENV DEBIAN_FRONTEND=noninteractive
+# Three steps, each traced (set -x), so a failed build names the command that failed (the first dry run on 2026-12-02 failed
+# with apt's exit code 100 inside one long step and did not say which). The versions checked in step 2 exist in Debian's
+# indexes: krb5 1.21.3-5+deb13u2 in trixie-security, PostgreSQL 18.7 (pgdg 18.7-1.pgdg13+2 in the base, +5 in the index).
+RUN set -eux; apt-mark hold $(dpkg-query -W -f='${Package}\n' 'postgresql*' 'libpq*' 2>/dev/null); \
+    apt-get -o Acquire::Retries=5 update; \
+    apt-get -y --no-install-recommends -o Dpkg::Options::=--force-confold upgrade; \
+    if apt-get -s upgrade | grep '^Inst '; then echo 'updates are still pending'; exit 1; fi; \
+    rm -rf /var/lib/apt/lists/*
+RUN set -eu; \
+    dpkg --compare-versions "$(dpkg-query -W -f='${Version}' zlib1g)" ge "1:1.3.dfsg+really1.3.1-1+deb13u1"; \
+    for p in libkrb5-3 libgssapi-krb5-2 libk5crypto3 libkrb5support0; do \
+      dpkg --compare-versions "$(dpkg-query -W -f='${Version}' "$p")" ge "1.21.3-5+deb13u2" || { echo "$p is older than 1.21.3-5+deb13u2"; exit 1; }; done; \
+    postgres -V | grep -E "\(PostgreSQL\) 18\.7( |$)"
+RUN rm -f /usr/local/bin/gosu \
  && ! command -v gosu \
  && find / -xdev -type f \( -perm -4000 -o -perm -2000 \) -exec chmod u-s,g-s {} +
 
