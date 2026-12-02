@@ -57,6 +57,18 @@ _IDENTITY_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 _NS = "{http://s3.amazonaws.com/doc/2006-03-01/}"
 
 
+def _local(tag):
+    """An element's name without its namespace: S3-compatible stores do not all write the namespace the same way."""
+    return tag.rsplit("}", 1)[-1]
+
+
+def _child(el, name):
+    for c in el:
+        if _local(c.tag) == name:
+            return c.text
+    return None
+
+
 class CopyError(Exception):
     """A storage step that did not work. Its text never holds a key."""
 
@@ -266,8 +278,9 @@ class _Link:
         path = self.path(name)
         payload_sha = hashlib.sha256(body or b"").hexdigest()
         hdrs = sign_v4(self._ak, self._sk, self.region, self._hostheader(), method, path, query, headers or {}, payload_sha)
-        url = path + ("?" + "&".join("%s=%s" % (quote(k, safe="-_.~"), quote(v, safe="-_.~"))
-                                     for k, v in sorted(query.items())) if query else "")
+        # A sub-resource with no value (?versions, ?retention) is sent bare; it is signed as "name=" either way.
+        url = path + ("?" + "&".join(("%s=%s" % (quote(k, safe="-_.~"), quote(v, safe="-_.~"))) if v != "" else
+                                     quote(k, safe="-_.~") for k, v in sorted(query.items())) if query else "")
         conn = self._conn()
         try:
             conn.request(method, url, body=body or None, headers=hdrs)
@@ -340,14 +353,14 @@ class Verifier:
             except Exception:                                       # noqa: BLE001
                 raise Unreachable("the outside audit copy's list could not be read") from None
             for el in list(root):
-                tag = el.tag.replace(_NS, "")
+                tag = _local(el.tag)
                 if tag not in ("Version", "DeleteMarker"):
                     continue
-                key = el.findtext(_NS + "Key") or ""
+                key = _child(el, "Key") or ""
                 if not key.startswith(self._link.base):
                     continue
                 name = key[len(self._link.base):]
-                at = _time(el.findtext(_NS + "LastModified"))
+                at = _time(_child(el, "LastModified"))
                 e = out.get(name)
                 if e is None:
                     e = out[name] = Entry(name=name, versions=0, received_at=at)
@@ -357,9 +370,11 @@ class Verifier:
                     e.versions += 1
                 if at is not None and (e.received_at is None or at < e.received_at):
                     e.received_at = at
-            if (root.findtext(_NS + "IsTruncated") or "").lower() != "true":
+            if _local(root.tag) != "ListVersionsResult":
+                raise Unreachable("the outside audit copy's list could not be read")
+            if (_child(root, "IsTruncated") or "").lower() != "true":
                 return out
-            km, vm = root.findtext(_NS + "NextKeyMarker"), root.findtext(_NS + "NextVersionIdMarker")
+            km, vm = _child(root, "NextKeyMarker"), _child(root, "NextVersionIdMarker")
             if not km:
                 raise Unreachable("the outside audit copy's list was cut short")
             q = {"versions": "", "prefix": self._link.base, "key-marker": km}
@@ -376,19 +391,26 @@ class Verifier:
         return data
 
     def lock(self, name):
+        """The object's lock: from the object's own headers (HEAD), or else from its retention (?retention). A lock
+        that neither shows is Lock() with nothing set, which never counts as locked."""
         from .. import xmlsafe
-        status, _h, data = self._link.request("GET", name, query={"retention": ""})
+        status, h, _d = self._link.request("HEAD", name)
         if status == 404:
             return Lock()
+        if status != 200:
+            raise Unreachable("an outside audit copy's lock could not be read (%d)" % status)
+        if h.get("x-amz-object-lock-mode"):
+            return Lock(mode=h.get("x-amz-object-lock-mode"), until=_time(h.get("x-amz-object-lock-retain-until-date")))
+        status, _h, data = self._link.request("GET", name, query={"retention": ""})
         if status != 200:
             raise Unreachable("an outside audit copy's lock could not be read (%d)" % status)
         try:
             root = xmlsafe.fromstring(data)
         except Exception:                                           # noqa: BLE001
-            raise Unreachable("an outside audit copy's lock could not be read") from None
-        mode = root.findtext(_NS + "Mode") or root.findtext("Mode")
-        until = _time(root.findtext(_NS + "RetainUntilDate") or root.findtext("RetainUntilDate"))
-        return Lock(mode=mode, until=until)
+            return Lock()
+        if _local(root.tag) != "Retention":
+            return Lock()
+        return Lock(mode=_child(root, "Mode"), until=_time(_child(root, "RetainUntilDate")))
 
 
 @dataclass
