@@ -18,7 +18,6 @@ import re
 from .. import errors, timefmt
 from ..perms import engine
 from ..records import kinds as K
-from . import verify as V
 
 
 def _int(v, name):
@@ -155,18 +154,6 @@ def _when(v, name):
         except ValueError:
             raise errors.bad("Incorrect value for %s" % name)
         return timefmt.parse_datetime(d.isoformat() + " 00:00:00")
-
-
-def verify(tx, p, q):
-    if not p.is_sysadmin:
-        raise errors.forbidden("Only a sysadmin can verify the audit log.")
-    q = q or {}
-    res = V.verify(tx, from_id=_int(q["from"], "from") if q.get("from") else None,
-                   to_id=_int(q["to"], "to") if q.get("to") else None)
-    return {"ok": res["ok"], "checked": res["checked"], "first_bad_id": res["first_bad_id"],
-            "reason": res["reason"], "last_id": res["last_id"], "anchored_upto_id": res["anchored_upto_id"],
-            "retired_upto_ids": res["retired_upto_ids"],
-            "last_checkpoint": V.last_checkpoint(tx)}
 
 
 def verify_whole(pool, settings, p, q):

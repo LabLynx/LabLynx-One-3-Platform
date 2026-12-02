@@ -54,7 +54,6 @@ SETUP_TEST = "setup-test"
 RESTORE = "restore"
 _NAME_RE = re.compile(r"^(checkpoint)/(\d{12})-([0-9a-f]{64})$|^(setup-test|restore)/(\d{8}T\d{6}Z)-([0-9a-f]{64})$")
 _IDENTITY_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
-_NS = "{http://s3.amazonaws.com/doc/2006-03-01/}"
 
 
 def _local(tag):
@@ -75,10 +74,6 @@ class CopyError(Exception):
 
 class Unreachable(CopyError):
     """The place can't be reached, refused a key, or answered something that can't be trusted as complete."""
-
-
-class NotSetUp(CopyError):
-    """No outside copy is set up for this installation."""
 
 
 # --------------------------------------------------------------------------------------------- the objects
