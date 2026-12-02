@@ -25,7 +25,7 @@
     "tests/unit/test_signin_rules.py::"
    ],
    "owed": [],
-   "still_owed": "the rest of R42 (sign-in, keys, rate limits and the other parts this map hasn't traced yet); the pages of Core and the Notebook send the activity signal (#105). Done here: the activity route and the idle clock, session limits and their two-step change, the distinct 'session ended' answer, multi-factor class and fresh sign-in (step 5.9's first pass)."
+   "still_owed": "the rest of R42 (sign-in, keys, rate limits and the other parts this map hasn't traced yet); the product's own pages send the activity signal (#105 R26). Done here: the activity route and the idle clock, session limits and their two-step change, the distinct 'session ended' answer, multi-factor class and fresh sign-in (step 5.9's first pass)."
   },
   {
    "requirement": "#103 R72",
