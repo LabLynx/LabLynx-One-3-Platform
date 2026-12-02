@@ -33,7 +33,7 @@ def test_every_catalog_route_is_listed_with_its_inputs_and_answers(built):
 
 def test_routes_held_out_of_the_release_are_not_covered_and_say_why(built):
     doc, _problems = built
-    held = {e["id"]: e for e in doc["routes"] if not e["covered"]}
+    held = {e["id"]: e for e in doc["routes"] if not e["covered"] and "#123" in (e["reason"] or "")}
     assert set(held) == {"X-%d" % n for n in range(32, 41)}
     assert all("#123" in e["reason"] for e in held.values())
 
@@ -58,11 +58,19 @@ def test_a_difference_between_the_catalog_and_the_api_is_found(built, monkeypatc
     assert any("/api/v2/oap/not-in-the-catalog" in p for p in problems)
 
 
-@pytest.mark.xfail(strict=True, reason="R10 finding: the catalog lists X-17, X-18 and X-19 (the abandoned sync routes) and "
-                   "the API doesn't serve them. The catalog change is corrected and approved before release (R91 (3)).")
 def test_the_catalog_and_the_running_api_agree(built):
     _doc, problems = built
     assert problems == []
+
+
+def test_withdrawn_routes_are_never_covered_and_must_not_be_served(built, monkeypatch):
+    doc, _problems = built
+    withdrawn = {e["id"]: e for e in doc["routes"] if e["reason"] and e["reason"].startswith("Withdrawn")}
+    assert set(withdrawn) == {"X-17", "X-18", "X-19"} and not any(e["covered"] for e in withdrawn.values())
+    served = P._routes()
+    monkeypatch.setattr(P, "_routes", lambda: served | {("GET", "/api/v2/oap/sync", None)})
+    _doc, problems = P.build()
+    assert any("X-17" in p and "withdrawn and still served" in p for p in problems)
 
 
 def test_the_release_is_refused_without_john_jones_s_recorded_approval_of_exactly_this_list(built, tmp_path):

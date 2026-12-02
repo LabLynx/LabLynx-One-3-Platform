@@ -13,7 +13,7 @@
 
 Every route of the published endpoint catalog (docs/design/endpoints.json) is listed with its inputs and answers,
 marked covered or not covered, with the reason for each one that isn't. A route is covered unless it is held out of
-this release in build/boundary.oap.json. A name with an end date (the old names of api/old_names.py, which stop on
+this release in build/boundary.oap.json or the catalog marks it withdrawn (a withdrawn route must not be served). A name with an end date (the old names of api/old_names.py, which stop on
 settings.OLD_NAMES_UNTIL) is never covered. The changes R91 (3) names are listed apart, each with whether the running
 API has it yet. In later 1.x releases covered parts may gain optional inputs and answer fields; nothing covered is
 removed, renamed or given another meaning.
@@ -131,11 +131,17 @@ def build():
     for e in catalog:
         key = (e["method"], shape(e["path"]))
         hit = [(m, p) for m, p, rx in served if m == e["method"] and matches(e["path"], (m, p, rx))]
-        catalogued.update((m, shape(p)) for m, p in hit)
-        catalogued.add(key)
-        if not hit:
-            problems.append("%s %s %s is in the catalog and not served" % (e["id"], e["method"], e["path"]))
-        reason = held.get(e["id"])
+        withdrawn = e.get("withdrawn")
+        if withdrawn:
+            # A withdrawn catalog entry must not be served: only an exact route counts, a generic one may refuse it.
+            if any(shape(p) == key[1] for _m, p in hit):
+                problems.append("%s %s %s is withdrawn and still served" % (e["id"], e["method"], e["path"]))
+        else:
+            catalogued.update((m, shape(p)) for m, p in hit)
+            catalogued.add(key)
+            if not hit:
+                problems.append("%s %s %s is in the catalog and not served" % (e["id"], e["method"], e["path"]))
+        reason = withdrawn or held.get(e["id"])
         entries.append({"id": e["id"], "method": e["method"], "path": e["path"], "params": e.get("params", ""),
                         "body": e.get("body", ""), "response": e.get("response", ""), "codes": e.get("codes", ""),
                         "covered": reason is None, "reason": reason})

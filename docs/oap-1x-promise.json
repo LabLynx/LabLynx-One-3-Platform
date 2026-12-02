@@ -1572,34 +1572,34 @@
   {
    "body": "",
    "codes": "200,401,403",
-   "covered": true,
+   "covered": false,
    "id": "X-17",
    "method": "GET",
    "params": "",
    "path": "/api/v2/oap/sync",
-   "reason": null,
+   "reason": "Withdrawn: the sync routes were abandoned and the API no longer serves them (editorial correction so the catalog matches the API, #103 R10; release step 5.1 round 2). Never part of the 1.x promise.",
    "response": "{direction, enabled, last_run, lag_p95_s, pending}"
   },
   {
    "body": "{mode: sync|reconcile}",
    "codes": "202,401,403,409",
-   "covered": true,
+   "covered": false,
    "id": "X-18",
    "method": "POST",
    "params": "",
    "path": "/api/v2/oap/sync/run",
-   "reason": null,
+   "reason": "Withdrawn: the sync routes were abandoned and the API no longer serves them (editorial correction so the catalog matches the API, #103 R10; release step 5.1 round 2). Never part of the 1.x promise.",
    "response": "202 {run_id}"
   },
   {
    "body": "{direction, enabled}",
    "codes": "200,400,401,403",
-   "covered": true,
+   "covered": false,
    "id": "X-19",
    "method": "PATCH",
    "params": "",
    "path": "/api/v2/oap/sync",
-   "reason": null,
+   "reason": "Withdrawn: the sync routes were abandoned and the API no longer serves them (editorial correction so the catalog matches the API, #103 R10; release step 5.1 round 2). Never part of the 1.x promise.",
    "response": "200"
   },
   {

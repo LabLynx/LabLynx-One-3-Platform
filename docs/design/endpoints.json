@@ -2392,7 +2392,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "withdrawn": "Withdrawn: the sync routes were abandoned and the API no longer serves them (editorial correction so the catalog matches the API, #103 R10; release step 5.1 round 2). Never part of the 1.x promise."
  },
  {
   "id": "X-18",
@@ -2409,7 +2410,8 @@
   ],
   "notes": "409 while a run is active.",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "withdrawn": "Withdrawn: the sync routes were abandoned and the API no longer serves them (editorial correction so the catalog matches the API, #103 R10; release step 5.1 round 2). Never part of the 1.x promise."
  },
  {
   "id": "X-19",
@@ -2426,7 +2428,8 @@
   ],
   "notes": "Refuses any value meaning both directions.",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "withdrawn": "Withdrawn: the sync routes were abandoned and the API no longer serves them (editorial correction so the catalog matches the API, #103 R10; release step 5.1 round 2). Never part of the 1.x promise."
  },
  {
   "id": "X-20",

@@ -228,7 +228,7 @@ def test_audit_verify_job_writes_a_checkpoint_and_names_an_altered_row(wctx, poo
         assert res["ok"] is False and res["first_bad_id"] == victim
         assert cp["verified_ok"] is False and cp["upto_id"] == -victim and ("FAILED at id %d" % victim) in cp["verify_note"]
         m = client.get("/metrics").text
-        assert "oap_audit_chain_ok 0" in m
+        assert "oap_audit_whole_chain_result 1" in m and "oap_audit_chain_ok" not in m      # #103 R89 (6)
     finally:
         with pool.tx() as tx:
             tx.run("ALTER TABLE oap.audit_events DISABLE TRIGGER audit_events_no_update")

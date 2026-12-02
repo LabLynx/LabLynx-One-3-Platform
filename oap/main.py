@@ -257,19 +257,18 @@ def create_app(cfg=None):
                 'oap_rate_limited_by_caller_total{caller="%s"} %d\n' % (c, n) for c, n in by)
         try:
             # The worker: jobs by state (a dead job is one that failed five times), the last blob check's
-            # mismatches and whether the last audit checkpoint verified.
+            # mismatches.
             from .worker import jobs as jobs_mod
             with app.state.pool.tx(readonly=True) as tx:
                 states = jobs_mod.counts(tx)
                 bad_blobs = tx.val("SELECT COALESCE((payload->'result'->>'mismatches')::int, 0) FROM oap.jobs "
                                    "WHERE kind = 'blob-verify' AND state = 'done' ORDER BY finished_at DESC LIMIT 1")
-                chain_ok = tx.val("SELECT verified_ok FROM oap.audit_checkpoints ORDER BY id DESC LIMIT 1")
             text += "# TYPE oap_jobs gauge\n" + "".join(
                 'oap_jobs{state="%s"} %d\n' % (s, n) for s, n in sorted(states.items()))
             text += "# TYPE oap_jobs_dead gauge\noap_jobs_dead %d\n" % states.get("dead", 0)
             text += "# TYPE oap_blob_mismatches gauge\noap_blob_mismatches %d\n" % int(bad_blobs or 0)
-            if chain_ok is not None:
-                text += "# TYPE oap_audit_chain_ok gauge\noap_audit_chain_ok %d\n" % (1 if chain_ok else 0)
+            # No chain-only line: a checkpoint's verified_ok covers only the database checks, and no metric may show
+            # that as the whole result (#103 R89 (6)). oap_audit_whole_chain_result is the whole one.
             from .audit import copier
             with app.state.pool.tx(readonly=True) as tx:
                 text += copier.metrics_text(tx)          # the outside copy (#103 R88 (6))
