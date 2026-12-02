@@ -1,0 +1,195 @@
+{
+ "_what": "LabLynx OAP 1.0.0's release conditions from #103 v35 R91 (2): every requirement in the release, the checks that prove it (pytest node ids or id prefixes; each must pass in every setup's run, none skipped), or its removal from the release with John Jones's recorded approval. tools/release/oap_release_check.py reads it.",
+ "version": "1.0.0",
+ "spec": "#103 v35",
+ "setups": [
+  "hosted",
+  "own-server"
+ ],
+ "in_release": {
+  "R42": {
+   "checks": []
+  },
+  "R72": {
+   "checks": [
+    "tests/unit/test_audit_outside_copy.py::test_the_database_owner_removing_the_newest_checkpoint_is_found",
+    "tests/unit/test_audit_outside_copy.py::test_the_database_owner_changing_a_checkpoint_is_found",
+    "tests/unit/test_audit_outside_copy.py::test_cutting_rows_a_copied_checkpoint_covers_is_found",
+    "tests/unit/test_audit_outside_copy.py::test_a_clean_copied_chain_passes_and_says_nothing_anchors_it_without_ts_cert",
+    "tests/unit/test_review_mediums.py::test_every_way_of_asking_states_the_id_it_reaches",
+    "tests/unit/test_review_mediums.py::test_a_token_from_another_authority_is_found",
+    "tests/unit/test_review_mediums.py::test_a_checkpoint_cannot_be_changed_or_removed"
+   ]
+  },
+  "R86": {
+   "checks": [
+    "tests/unit/test_audit_outside_copy.py::test_a_copy_is_the_same_bytes_every_time_and_holds_only_the_row_and_the_identity",
+    "tests/unit/test_audit_outside_copy.py::test_any_change_to_the_row_changes_the_name",
+    "tests/unit/test_audit_outside_copy.py::test_the_name_holds_the_id_and_the_sha256_of_the_bytes",
+    "tests/unit/test_audit_outside_copy.py::test_a_place_that_breaks_a_rule_is_refused",
+    "tests/unit/test_audit_outside_copy.py::test_a_good_place_is_read_from_process_settings_only",
+    "tests/unit/test_audit_outside_copy.py::test_the_two_keys_must_be_different_keys_and_not_the_file_stores",
+    "tests/unit/test_audit_outside_copy.py::test_the_link_is_https_only_and_never_shows_a_key",
+    "tests/unit/test_audit_outside_copy.py::test_a_redirect_is_never_followed_and_its_answer_is_refused"
+   ]
+  },
+  "R87": {
+   "checks": [
+    "tests/unit/test_audit_outside_copy.py::test_the_add_only_side_adds_nothing_but_its_own_named_objects",
+    "tests/unit/test_audit_outside_copy.py::test_the_setup_test_passes_on_storage_that_keeps_every_rule",
+    "tests/unit/test_audit_outside_copy.py::test_the_setup_test_fails_on_storage_that_lets_a_barred_step_through",
+    "tests/unit/test_audit_outside_copy.py::test_the_setup_test_fails_when_the_lock_is_short",
+    "tests/unit/test_audit_outside_copy.py::test_the_setup_test_with_storage_down_or_no_place_never_passes",
+    "tests/unit/test_audit_outside_copy.py::test_the_s3_probe_judges_the_storages_answers",
+    "tests/unit/test_audit_outside_copy_s3.py::test_add_once_lock_ten_years_list_and_read_back",
+    "tests/unit/test_audit_outside_copy_s3.py::test_the_setup_test_fails_on_storage_whose_keys_can_do_everything"
+   ]
+  },
+  "R88": {
+   "checks": [
+    "tests/unit/test_audit_outside_copy.py::test_existing_checkpoints_are_copied_oldest_first_exactly_as_they_are",
+    "tests/unit/test_audit_outside_copy.py::test_copying_again_adds_nothing_and_a_stopped_run_is_finished_by_the_next",
+    "tests/unit/test_audit_outside_copy.py::test_when_storage_is_down_people_keep_working_and_the_checkpoint_waits",
+    "tests/unit/test_audit_outside_copy.py::test_a_copy_that_does_not_read_back_locked_does_not_count",
+    "tests/unit/test_audit_outside_copy.py::test_a_copy_job_never_raises_and_always_finishes",
+    "tests/unit/test_audit_outside_copy.py::test_the_copy_job_runs_every_fifteen_minutes",
+    "tests/unit/test_audit_outside_copy.py::test_metrics_show_the_result_the_waiting_checkpoints_the_newest_copy_and_the_last_try",
+    "tests/unit/test_audit_outside_copy.py::test_administrators_are_told_at_the_first_finding_daily_and_once_fixed",
+    "tests/unit/test_audit_outside_copy.py::test_a_mail_failure_never_fails_the_job",
+    "tests/unit/test_audit_outside_copy.py::test_x25_shows_the_copy_state_and_it_never_changes_health"
+   ]
+  },
+  "R89": {
+   "checks": [
+    "tests/unit/test_audit_outside_copy.py::test_with_no_place_the_answer_is_incomplete_never_pass",
+    "tests/unit/test_audit_outside_copy.py::test_the_storage_side_tampering_is_found",
+    "tests/unit/test_audit_outside_copy.py::test_a_checkpoint_with_no_copy_yet_is_incomplete",
+    "tests/unit/test_audit_outside_copy.py::test_a_place_that_cannot_be_read_in_full_is_incomplete_never_pass",
+    "tests/unit/test_audit_outside_copy.py::test_part_failed_and_part_unchecked_is_fail",
+    "tests/unit/test_audit_outside_copy.py::test_a_checkpoint_copied_during_the_run_is_not_mistaken_for_tampering",
+    "tests/unit/test_audit_outside_copy.py::test_a_partial_walk_compares_nothing_and_never_anchors",
+    "tests/unit/test_audit_outside_copy.py::test_x03_answers_the_comparison",
+    "tests/unit/test_audit_outside_copy.py::test_the_command_exits_0_pass_1_fail_2_incomplete_and_leaves_copying_to_the_worker",
+    "tests/unit/test_audit_outside_copy.py::test_the_nightly_job_saves_and_copies_at_once_and_notes_an_incomplete_run",
+    "tests/unit/test_audit_outside_copy.py::test_a_run_that_fails_on_the_copy_is_recorded_as_failed",
+    "tests/unit/test_audit_outside_copy.py::test_five_thousand_checkpoints_add_little_to_a_verification",
+    "tests/unit/test_audit_outside_copy.py::test_every_storage_call_has_a_time_limit",
+    "tests/unit/test_audit_outside_copy_s3.py::test_copy_and_compare_over_s3",
+    "tests/unit/test_audit_outside_copy_s3.py::test_a_second_version_and_a_deletion_mark_show_in_the_list",
+    "tests/unit/test_audit_outside_copy_s3.py::test_an_unreadable_list_is_never_a_full_one",
+    "tests/unit/test_audit_outside_copy_s3.py::test_a_long_list_is_read_page_by_page"
+   ]
+  },
+  "R90": {
+   "checks": [
+    "tests/unit/test_audit_outside_copy.py::test_putting_an_older_database_back_fails_until_a_restore_record_is_added",
+    "tests/unit/test_audit_outside_copy.py::test_a_restore_record_never_excuses_a_changed_checkpoint_or_a_missing_copy",
+    "tests/unit/test_audit_outside_copy.py::test_a_restore_record_that_sets_aside_a_kept_checkpoint_fails_verification",
+    "tests/unit/test_audit_outside_copy.py::test_a_restore_record_needs_two_named_people",
+    "tests/unit/test_audit_outside_copy.py::test_a_backup_check_says_backup_lists_newer_copies_and_writes_nothing",
+    "tests/unit/test_audit_outside_copy.py::test_the_restore_command_takes_the_key_for_one_use_and_never_an_installation_key",
+    "tests/unit/test_audit_outside_copy.py::test_from_an_updates_backup_until_it_ends_no_checkpoint_is_saved_or_copied"
+   ]
+  },
+  "R91": {
+   "checks": [
+    "tests/unit/test_oap_promise_list.py::test_every_catalog_route_is_listed_with_its_inputs_and_answers",
+    "tests/unit/test_oap_promise_list.py::test_routes_held_out_of_the_release_are_not_covered_and_say_why",
+    "tests/unit/test_oap_promise_list.py::test_names_with_an_end_date_are_listed_and_never_covered",
+    "tests/unit/test_oap_promise_list.py::test_the_catalog_and_the_running_api_agree",
+    "tests/unit/test_oap_promise_list.py::test_withdrawn_routes_are_never_covered_and_must_not_be_served",
+    "tests/unit/test_oap_promise_list.py::test_the_release_is_refused_without_john_jones_s_recorded_approval_of_exactly_this_list",
+    "tests/unit/test_oap_promise_list.py::test_the_committed_list_is_what_the_catalog_and_api_give_now",
+    "tests/unit/test_oap_1_0_0_scope.py::test_no_public_docker_compose_download",
+    "tests/unit/test_oap_1_0_0_scope.py::test_no_administrator_recovery_command",
+    "tests/unit/test_oap_1_0_0_scope.py::test_no_built_in_sign_in_route_or_switch",
+    "tests/unit/test_oap_release_check.py::"
+   ]
+  },
+  "R92": {
+   "checks": []
+  },
+  "R93": {
+   "checks": []
+  },
+  "R94": {
+   "checks": []
+  },
+  "R95": {
+   "checks": []
+  },
+  "R96": {
+   "checks": []
+  },
+  "R97": {
+   "checks": []
+  },
+  "R98": {
+   "checks": []
+  },
+  "R99": {
+   "checks": []
+  },
+  "R100": {
+   "checks": []
+  },
+  "R101": {
+   "checks": []
+  },
+  "R102": {
+   "checks": []
+  },
+  "R103": {
+   "checks": []
+  },
+  "R104": {
+   "checks": []
+  },
+  "R107": {
+   "checks": []
+  },
+  "R108": {
+   "checks": []
+  },
+  "R109": {
+   "checks": []
+  },
+  "R110": {
+   "checks": []
+  },
+  "R111": {
+   "checks": []
+  },
+  "R112": {
+   "checks": []
+  },
+  "R113": {
+   "checks": []
+  },
+  "R114": {
+   "checks": []
+  },
+  "R115": {
+   "checks": []
+  },
+  "R116": {
+   "checks": []
+  },
+  "R117": {
+   "checks": []
+  },
+  "R118": {
+   "checks": []
+  },
+  "R119": {
+   "checks": []
+  },
+  "R120": {
+   "checks": []
+  },
+  "R121": {
+   "checks": []
+  }
+ },
+ "left_out": {}
+}
