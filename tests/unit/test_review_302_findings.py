@@ -122,10 +122,10 @@ def test_f009_a_required_authentication_context_is_asked_for_and_checked(cfg, id
     req = start(b, idp=idp.id)
     ctx = req.find(saml.SAMLP, "RequestedAuthnContext")
     assert ctx is not None and [r.text() for r in ctx.find_all(saml.SAML, "AuthnContextClassRef")] == [MFA]
-    r = finish(b, idp, req.get("ID"))                       # the test provider says it used a password only
+    r = finish(b, idp, req.get("ID"), authn_class=PASSWORD_CLASS)     # the provider says it used a password only
     assert r.status_code == 403, r.text
     assert b.get("/api/v2/oap/session").status_code == 401
-    ok = _app_requiring(cfg, MFA + " " + PASSWORD_CLASS)
+    ok = _app_requiring(cfg, MFA + " " + saml.MFA_DEFAULT[0])
     b = browser(ok)
     req = start(b, idp=idp.id)
     assert finish(b, idp, req.get("ID")).status_code == 302

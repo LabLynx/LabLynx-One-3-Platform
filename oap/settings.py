@@ -57,7 +57,10 @@ class Settings:
     saml_sp_key: str = "/etc/oap/saml/sp.key"
     saml_sp_crt: str = "/etc/oap/saml/sp.crt"
     saml_sp_entity_id: str = ""     # empty: the metadata URL, <base_url><root_path>/auth/saml/metadata
-    saml_authn_context: str = ""    # space-separated AuthnContextClassRef values a sign-in must carry
+    saml_authn_context: str = ""    # space-separated AuthnContextClassRef values the sign-in request names
+    # space-separated AuthnContextClassRef values that prove a multi-factor sign-in; every sign-in must carry one.
+    # Empty means the default (auth/saml.MFA_DEFAULT): the check itself cannot be turned off (#103 R95 (5)).
+    saml_mfa_classes: str = ""
     pool_size: int = 10
     db_wait_seconds: int = 120      # how long a start waits for the database before it fails
     log_level: str = "INFO"
@@ -200,6 +203,7 @@ _MAP = {
     "OAP_SAML_SP_CRT": "saml_sp_crt",
     "OAP_SAML_SP_ENTITY_ID": "saml_sp_entity_id",
     "OAP_SAML_AUTHN_CONTEXT": "saml_authn_context",
+    "OAP_SAML_MFA_CLASSES": "saml_mfa_classes",
     "OAP_POOL_SIZE": "pool_size",
     "OAP_DB_WAIT_SECONDS": "db_wait_seconds",
     "OAP_LOG_LEVEL": "log_level",

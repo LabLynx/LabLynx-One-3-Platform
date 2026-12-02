@@ -10,17 +10,16 @@ The flow (service-provider initiated only):
    posts the request (HTTP-POST binding). The request is signed with LabLynx OAP's own key. The
    request id, where to return and whether it was passive are kept in a short-lived signed
    cookie bound to this browser, so a response can only finish a sign-in this browser started.
-   With passive=1 the request carries IsPassive="true": the provider must answer without showing
-   a sign-in page, signing the person straight in when its own session is live and answering
-   NoPassive when it is not. That is what lets a screen that already signed in through the same
-   provider gain a LabLynx OAP session without asking for a credential again.
+   Every request asks for a fresh sign-in (ForceAuthn="true"); none is passive (#103 R42).
 2. /auth/saml/acs receives the provider's Response and accepts it only when all of these hold:
    it answers the request this browser started (InResponseTo and the cookie), it carries exactly
    one assertion (encrypted assertions are refused), the assertion or the whole response is
    signed by a certificate recorded for the issuing provider (xmldsig.verify), the audience is
    this service provider, the bearer confirmation names this ACS URL and has not expired, the
    conditions' time window holds (three minutes' clock allowance), and the assertion has not
-   been accepted before (oap.saml_replay). The person is then matched by email address, without
+   been accepted before (oap.saml_replay), it carries an AuthnContextClassRef that proves a
+   multi-factor sign-in (#103 R95), and its AuthnInstant is no more than 60 seconds ahead (sso.py
+   also checks it is not before the request). The person is then matched by email address, without
    regard to case; no account is created here, because accounts come from the 2.x sync.
 3. /auth/saml/sls ends sessions on the provider's request and finishes a sign-out LabLynx OAP began.
 """
@@ -57,6 +56,14 @@ BEARER = "urn:oasis:names:tc:SAML:2.0:cm:bearer"
 SUCCESS = "urn:oasis:names:tc:SAML:2.0:status:Success"
 NO_PASSIVE = "urn:oasis:names:tc:SAML:2.0:status:NoPassive"
 EMAIL_FORMAT = "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress"
+# MULTI-FACTOR SIGN-IN (#103 R95). A sign-in counts only when the provider's assertion says, in an
+# AuthnContextClassRef, that more than one factor was used. The values that mean that are the setting
+# saml_mfa_classes (OAP_SAML_MFA_CLASSES); left empty, this one, which a provider following NIST SP 800-63
+# sends after a multi-factor sign-in. No setting turns the check off: an empty list is the default, never "any".
+MFA_DEFAULT = ("urn:oasis:names:tc:SAML:2.0:post:ac:classes:nist-800-63:3",)
+# FRESH SIGN-IN (#103 R42). The provider's AuthnInstant may be at most this many seconds after the server's clock (a
+# provider clock that is ahead), and never before the time the request was sent. Fixed: no setting changes it.
+AUTHN_AHEAD = 60
 
 SKEW = 180                    # seconds of clock difference allowed with the identity provider
 REQUEST_TTL = 600             # a sign-in must finish within ten minutes of starting
@@ -118,7 +125,8 @@ class SP:
     metadata_url: str
     key: object
     cert: object
-    authn_context: tuple = ()      # AuthnContextClassRef values a sign-in must carry; empty: whatever the provider did
+    authn_context: tuple = ()      # AuthnContextClassRef values the request names; empty: none named
+    mfa_classes: tuple = MFA_DEFAULT  # values that prove multi-factor; a sign-in without one of them is refused
 
     @property
     def cert_b64(self):
@@ -154,7 +162,13 @@ def sp_from_settings(cfg):
     key, cert = _read_keypair(cfg.saml_sp_key, cfg.saml_sp_crt)
     return SP(entity_id=cfg.saml_sp_entity_id or base + "/metadata", acs_url=base + "/acs", sls_url=base + "/sls",
               metadata_url=base + "/metadata", key=key, cert=cert,
-              authn_context=tuple((getattr(cfg, "saml_authn_context", "") or "").split()))
+              authn_context=tuple((getattr(cfg, "saml_authn_context", "") or "").split()),
+              mfa_classes=mfa_classes(cfg))
+
+
+def mfa_classes(cfg):
+    """The AuthnContextClassRef values that prove a multi-factor sign-in at this install: the setting, else MFA_DEFAULT."""
+    return tuple((getattr(cfg, "saml_mfa_classes", "") or "").split()) or MFA_DEFAULT
 
 
 @dataclass
@@ -336,6 +350,10 @@ def unpack_pending(pepper, value):
 
 # ----------------------------------------------------------------------- outgoing messages
 def authn_request(sp, idp, rid, passive=False):
+    """Every request asks for a fresh sign-in (ForceAuthn="true") and is never passive (#103 R42): a request
+    for a passive one is refused here, so no code path can send IsPassive."""
+    if passive:
+        raise SamlError(400, "A sign-in is never started without the person: press Sign in.")
     # With OAP_SAML_AUTHN_CONTEXT set, the request names the authentication the site requires (multi-factor, say), and
     # read_response refuses an assertion that does not say it was done that way
     ctx = ""
@@ -343,10 +361,10 @@ def authn_request(sp, idp, rid, passive=False):
         ctx = ('<samlp:RequestedAuthnContext Comparison="exact">%s</samlp:RequestedAuthnContext>'
                % "".join("<saml:AuthnContextClassRef>%s</saml:AuthnContextClassRef>" % _esc(c) for c in sp.authn_context))
     return ('<samlp:AuthnRequest xmlns:samlp="%s" xmlns:saml="%s" ID="%s" Version="2.0" IssueInstant="%s" '
-            'Destination="%s" AssertionConsumerServiceURL="%s" ProtocolBinding="%s"%s>'
+            'Destination="%s" AssertionConsumerServiceURL="%s" ProtocolBinding="%s" ForceAuthn="true">'
             '<saml:Issuer>%s</saml:Issuer>%s</samlp:AuthnRequest>'
             % (SAMLP, SAML, rid, instant(), _esc(idp.sso[1]), _esc(sp.acs_url), BINDING_POST,
-               ' IsPassive="true"' if passive else "", _esc(sp.entity_id), ctx))
+               _esc(sp.entity_id), ctx))
 
 
 def logout_request(sp, idp, name_id, session_index=None, name_id_format=None):
@@ -444,6 +462,7 @@ class Login:
     attributes: dict
     expires: dt.datetime
     in_response_to: str
+    authn_instant: dt.datetime = None
 
 
 def _status(root):
@@ -567,7 +586,9 @@ def read_response(sp, saml_response_b64, load_provider, pending_ids, now=None):
         expires = min(expires, ok_conf) if expires else ok_conf
         session_index = None
         done_as = set()
+        authn_at = []
         for st in a.find_all(SAML, "AuthnStatement"):
+            authn_at.append(parse_instant(st.get("AuthnInstant")))
             sno = parse_instant(st.get("SessionNotOnOrAfter"))
             if sno is not None and now - skew >= sno:
                 raise SamlError(403, "The identity provider's session has ended.")
@@ -579,6 +600,14 @@ def read_response(sp, saml_response_b64, load_provider, pending_ids, now=None):
         if required and not done_as & set(required):
             raise SamlError(403, "The identity provider did not sign you in the way this site requires (%s). Sign in "
                                  "again with it." % ", ".join(required))
+        if not done_as & set(getattr(sp, "mfa_classes", None) or MFA_DEFAULT):
+            raise SamlError(403, "This site needs a multi-factor sign-in, and the identity provider did not say it "
+                                 "used one. Sign in again with your second factor.")
+        if not authn_at or any(t is None for t in authn_at):
+            raise SamlError(403, "The identity provider did not say when you signed in: sign in again.")
+        authn_instant = max(authn_at)
+        if authn_instant > now + dt.timedelta(seconds=AUTHN_AHEAD):
+            raise SamlError(403, "The identity provider's sign-in time is ahead of this server's clock: sign in again.")
         attrs = {}
         for ast in a.find_all(SAML, "AttributeStatement"):
             for at in ast.find_all(SAML, "Attribute"):
@@ -592,9 +621,18 @@ def read_response(sp, saml_response_b64, load_provider, pending_ids, now=None):
             raise SamlError(403, "The identity provider sent no email address (attribute %s)." % idp.email_attr)
         return Login(idp_id=idp.id, entity_id=idp.entityid, assertion_id=a.get("ID"), name_id=nid.text().strip(),
                      name_id_format=nid.get("Format"), session_index=session_index, email=email.strip(),
-                     attributes=attrs, expires=expires, in_response_to=irt)
+                     attributes=attrs, expires=expires, in_response_to=irt, authn_instant=authn_instant)
     except xmldsig.XMLError as e:
         raise SamlError(400, "The SAML response cannot be read: %s." % e) from None
+
+
+def fresh_enough(login, sent_at):
+    """True when the sign-in the provider reports happened no earlier than the request (sent_at, whole seconds since
+    the epoch, rounded down because SAML instants are usually to the second). An earlier one is the provider's old
+    session, which never counts (#103 R42, R95 (3))."""
+    if login.authn_instant is None or sent_at is None:
+        return False
+    return login.authn_instant.timestamp() >= int(sent_at)
 
 
 def replay_key(entity_id, assertion_id):

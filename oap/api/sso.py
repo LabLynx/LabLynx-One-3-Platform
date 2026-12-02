@@ -4,13 +4,13 @@
 service provider's metadata, and single logout. The SAML work is in auth/saml.py; this file is
 the HTTP side: cookies, redirects and the database rows a sign-in writes.
 
-Signing in without being asked again. A screen that needs a LabLynx OAP session and has none sends the
-browser (a top-level navigation, not a background request) to
-    <root>/auth/saml/login?passive=1&next=<the page it is on>
-The identity provider is asked not to show a sign-in page. If its own session is live it signs
-the person straight back in; LabLynx OAP sets its cookie and returns to next. If it is not live the
-browser still returns to next, with oap_sso=none added, and the screen can offer a normal sign-in
-(the same URL without passive=1).
+Every sign-in is fresh and started by the person (#103 R42). Each request asks the provider for a
+fresh sign-in (ForceAuthn="true") and none is passive: /auth/saml/login?passive=1 is refused, and so
+is any answer to a request this browser did not start or that was passive. A response is accepted
+only when the provider's AuthnInstant is no earlier than the request (whole seconds) and no more than
+60 seconds ahead of this server's clock, and only when it carries a value that proves a multi-factor
+sign-in (#103 R95; auth/saml.MFA_DEFAULT, setting saml_mfa_classes). A screen with no live session
+shows its notice with a Sign in button; nothing sends the browser to the provider by itself.
 """
 import logging
 import secrets
@@ -82,6 +82,9 @@ def _send(sp, request, binding, location, param, xml_text, relay_state, sign_id,
 def login(request: Request, idp: int = Query(None), next: str = Query(""), passive: int = Query(0), team: int = Query(None),
           bind: str = Query("")):
     cfg = request.app.state.settings
+    if passive:
+        # a sign-in is never started without the person (#103 R42): there is no passive sign-in
+        raise _err(saml.SamlError(400, "A sign-in is never started without the person: press Sign in."))
     if handoff.on_site(cfg, request):
         return _to_platform(request, cfg, idp, next, passive, team)
     sp = _sp(request)
@@ -105,12 +108,13 @@ def login(request: Request, idp: int = Query(None), next: str = Query(""), passi
                                    "sign-in address.")
     rid = saml.new_id()
     pending = saml.unpack_pending(pepper, request.cookies.get(saml.req_cookie_name(request.app.state.settings)))
-    item = {"rid": rid, "next": dest, "passive": 1 if passive else 0, "idp": provider.id,
-            "exp": int(time.time()) + saml.REQUEST_TTL, "team": int(team) if team else None}
+    sent_at = int(time.time())
+    item = {"rid": rid, "next": dest, "passive": 0, "idp": provider.id, "at": sent_at,
+            "exp": sent_at + saml.REQUEST_TTL, "team": int(team) if team else None}
     if page is not None:
         item["handoff"] = bind
     pending.append(item)
-    xml_text = saml.authn_request(sp, provider, rid, passive=bool(passive))
+    xml_text = saml.authn_request(sp, provider, rid)
     resp = _send(sp, request, provider.sso[0], provider.sso[1], "SAMLRequest", xml_text, rid, sign_id=rid)
     _set_pending(request, resp, pending[-saml.MAX_PENDING:])
     return resp
@@ -125,8 +129,6 @@ def _to_platform(request, cfg, idp, next, passive, team):
         raise _err(e)
     value = handoff.bind_value(request, cfg)
     q = {"next": handoff.site_url(cfg, page), "bind": handoff.bind_hash(value)}
-    if passive:
-        q["passive"] = 1
     if team:
         q["team"] = int(team)
     if idp is not None:
@@ -178,17 +180,20 @@ def acs(request: Request, SAMLResponse: str = Form(""), RelayState: str = Form("
     try:
         login_ = saml.read_response(sp, SAMLResponse, provider, ids)
     except saml.ProviderStatus as e:
-        p = by_rid.get(e.rid)
-        if p and p.get("passive"):
-            # Asked not to prompt, and the provider has no live session: back to the page, marked.
-            resp = RedirectResponse(saml._with_marker(p["next"], "oap_sso", "none"), status_code=302)
-            _set_pending(request, resp, [x for x in pending if x["rid"] != e.rid])
-            return resp
         raise _err(e)
     except saml.SamlError as e:
         logs.security_event(request, "auth.signin.refused", e)
         raise _err(e)
     p = by_rid[login_.in_response_to]
+    # FRESH SIGN-IN (#103 R42): never an answer to a passive request (one made before this rule, still in a cookie),
+    # and never the provider's earlier session: its sign-in time must not be before this request was sent
+    if p.get("passive"):
+        logs.security_event(request, "auth.signin.refused", "answer to a passive request")
+        raise errors.forbidden("A sign-in is never started without the person: sign in again.")
+    if not saml.fresh_enough(login_, p.get("at")):
+        logs.security_event(request, "auth.signin.refused", "not a fresh sign-in")
+        raise errors.forbidden("The identity provider used an earlier sign-in. This site needs a fresh one: sign in "
+                               "again.")
     if p.get("idp") is not None and str(p.get("idp")) != str(login_.idp_id):
         logs.security_event(request, "auth.signin.refused", "answered by another identity provider")
         # The answer must come from the provider the sign-in was started at, or a person of one
@@ -212,7 +217,7 @@ def acs(request: Request, SAMLResponse: str = Form(""), RelayState: str = Form("
                                      session_index=login_.session_index, user_agent=request.headers.get("user-agent"))
             actor = audit.Actor(kind="user", user_id=user_id, team_id=team, request_id=rid_)
             audit.write(tx, actor, "auth.signin", team_id=team, target="session",
-                        detail={"idp": login_.idp_id, "passive": bool(p.get("passive")), "identifier": bool(ident)})
+                        detail={"idp": login_.idp_id, "passive": False, "identifier": bool(ident)})
     except signup.Refused as refusal:      # nothing was created: the transaction rolled back
         raise errors.forbidden(refusal.message, refusal.hint or "")
     except binding.Refused as refusal:

@@ -244,18 +244,11 @@ def test_after_the_assertion_the_code_is_posted_to_the_site_and_opens_a_session_
     assert len(rows) == 2 and rows[0] == rows[1] and rows[0]["saml_session_index"]       # the same identity-provider session
 
 
-def test_a_passive_sign_in_that_finds_nobody_returns_to_the_page_on_the_site(app, idp):
+def test_a_passive_sign_in_started_on_the_site_is_refused(app, idp):
+    """#103 R42: no sign-in starts without the person, on the site either; nothing goes on to the provider."""
     b = browser(app)
-    r = b.get(start_on_site(b, "/one", passive=1).headers["location"])
-    req = xmldsig.parse(saml.inflate(parse_qs(urlparse(r.headers["location"]).query)["SAMLRequest"][0]))
-    assert req.get("IsPassive") == "true"
-    r = b.post(ACS, data={"SAMLResponse": idp.response(sp_entity=SP_ENTITY, acs_url=ACS, in_response_to=req.get("ID"),
-                                                       status="urn:oasis:names:tc:SAML:2.0:status:Responder",
-                                                       sub_status=saml.NO_PASSIVE),
-                          "RelayState": req.get("ID")})
-    assert r.status_code == 302, r.text
-    assert r.headers["location"] == SITE + "/one?oap_sso=none"
-    assert not cookies_set(r, SESSION)
+    r = start_on_site(b, "/one", passive=1)
+    assert r.status_code == 400 and "location" not in r.headers, r.text
 
 
 # ---------------------------------------------------------------------------------------------------- refusals

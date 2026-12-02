@@ -285,7 +285,7 @@ def test_replayed_assertion_is_refused(app, idp):
     assert b.post("/auth/saml/acs", data={"SAMLResponse": b64, "RelayState": req.get("ID")}).status_code == 302
     # the same assertion again, from a browser that started the same sign-in (an attacker who copied both)
     forged_state = saml.pack_pending(app.state.pepper(), [
-        {"rid": req.get("ID"), "next": "/", "passive": 0, "idp": idp.id, "exp": 4102444800}])
+        {"rid": req.get("ID"), "next": "/", "passive": 0, "idp": idp.id, "at": 0, "exp": 4102444800}])
     r = browser(app).post("/auth/saml/acs", data={"SAMLResponse": b64, "RelayState": req.get("ID")},
                           headers={"Cookie": "%s=%s" % (saml.REQ_COOKIE, forged_state)})
     assert r.status_code == 403 and "already been used" in r.json()["message"]
@@ -318,26 +318,23 @@ def test_open_redirects_are_refused(app):
     assert b.get("/auth/saml/login", params={"next": BASE + "/ok?x=1"}).status_code == 302
 
 
-# ------------------------------------------------------------ no second sign-in (passive)
-def test_passive_sign_in_with_a_live_provider_session(app, idp, world):
-    """The flip to LabLynx OAP: no credential prompt. The request says IsPassive, the provider (whose
-    session is live) answers with an assertion, and the browser lands back on the page."""
+# ------------------------------------------------------------ no passive sign-in (#103 R42)
+def test_a_passive_sign_in_is_refused_and_nothing_is_sent_to_the_provider(app, idp):
+    """Every sign-in is fresh and started by the person: passive=1 is refused, and no request is made."""
     b = browser(app)
-    _r, _l, _q, req = start(b, passive=1, next="/new-ui/#/experiments")
-    assert req.get("IsPassive") == "true"
-    r = finish(b, idp, req.get("ID"))
-    assert r.status_code == 302 and r.headers["location"] == "/new-ui/#/experiments"
-    assert b.get("/api/v2/oap/session").json()["userid"] == world.users["alice"]
-
-
-def test_passive_sign_in_without_a_provider_session_returns_marked(app, idp):
-    b = browser(app)
-    _r, _l, _q, req = start(b, passive=1, next="/new-ui/?tab=2")
-    r = finish(b, idp, req.get("ID"), status="urn:oasis:names:tc:SAML:2.0:status:Responder",
-               sub_status=saml.NO_PASSIVE)
-    assert r.status_code == 302 and r.headers["location"] == "/new-ui/?tab=2&oap_sso=none"
-    assert not set_cookie_header(r, "oap_session")
+    r = b.get("/auth/saml/login", params={"passive": 1, "next": "/new-ui/#/experiments"})
+    assert r.status_code == 400 and "location" not in r.headers, r.text
+    assert not set_cookie_header(r, saml.REQ_COOKIE)
     assert b.get("/api/v2/oap/session").status_code == 401
+
+
+def test_every_sign_in_request_forces_a_fresh_sign_in_and_is_never_passive(app, idp):
+    b = browser(app)
+    _r, _l, _q, req = start(b, next="/new-ui/?tab=2")
+    assert req.get("ForceAuthn") == "true" and req.get("IsPassive") is None
+    with pytest.raises(saml.SamlError):
+        saml.authn_request(saml.sp_from_settings(app.state.settings),
+                           types.SimpleNamespace(sso=(saml.BINDING_REDIRECT, "https://x.invalid/")), "_r", passive=True)
 
 
 def test_several_tabs_can_sign_in_at_once(app, idp, world):
@@ -543,8 +540,10 @@ def test_assertion_signed_by_another_implementation_verifies():
     cert = xmldsig.load_cert(saml_vectors.CERT)
     root = xmldsig.parse(saml_vectors.RESPONSE)
     xmldsig.verify(root.find(saml.SAML, "Assertion"), [cert])
+    # this vector's provider sent the Password class; the test is about its signature, so that class is accepted here
     sp = types.SimpleNamespace(entity_id="https://sp.interop.invalid/auth/saml/metadata",
-                               acs_url="https://sp.interop.invalid/auth/saml/acs")
+                               acs_url="https://sp.interop.invalid/auth/saml/acs",
+                               mfa_classes=("urn:oasis:names:tc:SAML:2.0:ac:classes:Password",))
     provider = saml.IdP(id=1, name="interop", entityid="https://idp.interop.invalid/metadata", email_attr="email",
                         certs=[cert])
     login = saml.read_response(sp, base64.b64encode(saml_vectors.RESPONSE.encode()).decode(), lambda e: provider,

@@ -79,7 +79,9 @@ class LocalIdP:
     # -- the response a provider posts back to the ACS ---------------------------------------
     def assertion_xml(self, *, sp_entity, acs_url, in_response_to, email, name_id=None, assertion_id=None,
                       now=None, lifetime=300, audience=None, recipient=None, issuer=None, session_index=None,
-                      not_before=None, attributes=None):
+                      not_before=None, attributes=None, authn_class=saml.MFA_DEFAULT[0], authn_instant=None):
+        # authn_class: the AuthnContextClassRef sent, by default the multi-factor one (#103 R95); authn_instant: the
+        # sign-in time sent, by default the assertion's own time, or False for none
         now = now or dt.datetime.now(dt.timezone.utc)
         extra = "".join('<saml:Attribute Name="%s"><saml:AttributeValue xsi:type="xs:string">%s</saml:AttributeValue>'
                         '</saml:Attribute>' % (k, v) for k, v in (attributes or {}).items())
@@ -98,15 +100,16 @@ class LocalIdP:
             '</saml:SubjectConfirmation></saml:Subject>'
             '<saml:Conditions NotBefore="%(nb)s" NotOnOrAfter="%(until)s"><saml:AudienceRestriction>'
             '<saml:Audience>%(aud)s</saml:Audience></saml:AudienceRestriction></saml:Conditions>'
-            '<saml:AuthnStatement AuthnInstant="%(now)s"%(si)s>'
-            '<saml:AuthnContext><saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:Password'
+            '<saml:AuthnStatement%(ai)s%(si)s>'
+            '<saml:AuthnContext><saml:AuthnContextClassRef>%(ac)s'
             '</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement>'
             '<saml:AttributeStatement>'
             '<saml:Attribute Name="email" NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:basic">'
             '<saml:AttributeValue xsi:type="xs:string">%(email)s</saml:AttributeValue></saml:Attribute>'
             '<saml:Attribute Name="firstname"><saml:AttributeValue xsi:type="xs:string">Test</saml:AttributeValue>'
             '</saml:Attribute>%(extra)s</saml:AttributeStatement></saml:Assertion>'
-        ) % {"extra": extra, "aid": aid, "now": _t(now), "iss": issuer or self.entityid, "sp": sp_entity,
+        ) % {"ac": authn_class,
+             "ai": "" if authn_instant is False else ' AuthnInstant="%s"' % _t(authn_instant or now), "extra": extra, "aid": aid, "now": _t(now), "iss": issuer or self.entityid, "sp": sp_entity,
              "nid": name_id or ("_n" + secrets.token_hex(8)), "until": _t(until), "rcpt": recipient or acs_url,
              "irt": irt, "nb": _t(nb), "aud": audience or sp_entity, "si": "" if session_index is False else ' SessionIndex="%s"' % (session_index or ("_s" + secrets.token_hex(8))),
              "email": email}
