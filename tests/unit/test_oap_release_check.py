@@ -125,3 +125,9 @@ def test_today_the_real_release_check_refuses_and_names_every_requirement_withou
     rmap = json.load(open(C.MAP, encoding="utf-8"))
     empty = [r for r, s in rmap["in_release"].items() if not s["checks"]]
     assert empty and all("%s has no checks" % r in out for r in empty)
+
+
+def test_a_requirement_owing_part_to_another_step_is_refused_and_names_it(tmp_path):
+    rmap = json.loads(json.dumps(MAP))
+    rmap["in_release"]["R86"]["owed_to_steps"] = ["5.11: the write lock"]
+    assert C.check(**_files(tmp_path, rmap=rmap)) == ["R86 still owes 5.11: the write lock"]

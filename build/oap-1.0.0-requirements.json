@@ -200,18 +200,21 @@
    "checks": []
   },
   "R119": {
-   "checks": [],
-   "partial": [
+   "checks": [
     "tests/unit/test_r119_r120_rights.py::test_r119_only_a_site_administrator_changes_a_right_and_a_new_account_has_neither",
     "tests/unit/test_r119_r120_rights.py::test_r119_read_only_refuses_a_rights_change_for_everyone_write_exempt_included",
     "tests/unit/test_r119_r120_rights.py::test_r119_read_only_refuses_the_require_setting_for_everyone",
+    "tests/unit/test_r119_r120_rights.py::test_r119_the_rights_show_only_to_who_reads_the_accounts_administration_fields",
+    "tests/unit/test_r119_r120_rights.py::test_r119_each_change_is_audited_with_who_whose_which_and_old_and_new",
+    "tests/unit/test_r119_r120_rights.py::test_r119_with_the_setting_on_the_routes_check_the_saved_right",
     "tests/unit/test_charter_v12_gaps.py::test_a64_every_route_not_marked_refuses_an_acting_request_including_one_added_now"
    ],
-   "still_owed": "USR-01/USR-02 show the rights only to people who can read the account's administration fields; the write lock (R115); every inventory and compound route's check proved route by route"
+   "owed_to_steps": [
+    "5.11: refused while the write lock is on, and marked locked (R115 (9))"
+   ]
   },
   "R120": {
-   "checks": [],
-   "partial": [
+   "checks": [
     "tests/unit/test_r119_r120_rights.py::test_r120_a_team_admin_changes_the_switch_others_cant_and_read_only_refuses_everyone",
     "tests/unit/test_r119_r120_rights.py::test_r120_both_switches_are_on_for_a_new_team",
     "tests/unit/test_charter_v12_gaps.py::test_a64_every_route_not_marked_refuses_an_acting_request_including_one_added_now",
@@ -219,7 +222,9 @@
     "tests/unit/test_r119_r120_rights.py::test_r120_records_are_made_only_where_the_switch_is_checked",
     "tests/unit/test_r119_r120_rights.py::test_r120_a_site_administrator_who_is_a_regular_member_follows_the_members_rule"
    ],
-   "still_owed": "the write lock (R115, step 5.11); an application acting for a member, proved route by route; the audit entry's fields for a switch change"
+   "owed_to_steps": [
+    "5.11: refused while the write lock is on, and marked locked (R115 (9))"
+   ]
   },
   "R121": {
    "checks": [

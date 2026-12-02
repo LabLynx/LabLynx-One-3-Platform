@@ -20,7 +20,8 @@ Inputs:
                             setup the map names. A check is a pytest node id, or a prefix of one (a file and test name
                             covers every parameter; a file name with '::' alone covers the file). Each check must match
                             at least one test case, and every matched case must have passed: failed, errored, skipped
-                            or missing all refuse.
+                            or missing all refuse. A requirement whose map entry names owed_to_steps (part of it is
+                            another release step's) is refused, naming each, until that part is built and moved in.
   --qualification-cases     the #115 set's case list: JSON with platform.cases[].id (or a plain list of ids)
   --qualification-result    {"version": "1.0.0", "cases": {id: "pass" | "fail" | ...}}: every case of the set passed
   --charter-evidence        {"release": "1.0.0", "conditions": [{"item": "10.6 (n)", "evidence": "<path or id>"}]}:
@@ -76,6 +77,8 @@ def requirement_refusals(rmap, runs):
         if not checks:
             out.append("%s has no checks" % req)
             continue
+        for owed in spec.get("owed_to_steps") or []:
+            out.append("%s still owes %s" % (req, owed))
         for setup, results in sorted(runs.items()):
             for check in checks:
                 found = matched(check, results)

@@ -165,3 +165,52 @@ def test_r120_a_site_administrator_who_is_a_regular_member_follows_the_members_r
         with pool.tx() as tx:
             tx.run("DELETE FROM oap.memberships WHERE user_id = :u AND team_id = :t", u=world.users["sys"],
                    t=world.teams["A"])
+
+
+# ---------------------------------------------------------------- R119: who sees the rights on USR-01 and USR-02
+RIGHTS = ("can_manage_compounds", "can_manage_inventory_locations")
+
+
+def _row(rows, uid):
+    return next(r for r in rows if r["userid"] == uid)
+
+
+def test_r119_the_rights_show_only_to_who_reads_the_accounts_administration_fields(client, world):
+    bob = world.users["bob"]
+    # a co-member who doesn't administer bob: his row in USR-01 is a name only, and USR-02 refuses
+    row = _row(client.get("/api/v2/users", headers=world.h("alice")).json(), bob)
+    assert not set(RIGHTS) & set(row) and "email" not in row
+    assert client.get(USERS % bob, headers=world.h("alice")).status_code == 403
+    # his team's administrator, a site administrator and bob himself read them on both
+    for who in ("admin", "sys", "bob"):
+        listed = _row(client.get("/api/v2/users", headers=world.h(who)).json(), bob)
+        one = client.get(USERS % bob if who != "bob" else "/api/v2/users/me", headers=world.h(who)).json()
+        assert set(RIGHTS) <= set(listed) and set(RIGHTS) <= set(one), who
+
+
+@pytest.mark.parametrize("field", RIGHTS)
+def test_r119_each_change_is_audited_with_who_whose_which_and_old_and_new(client, world, pool, field):
+    bob = world.users["bob"]
+    assert client.patch(USERS % bob, json={field: 1}, headers=world.h("sys")).status_code == 200
+    with pool.tx(readonly=True) as tx:
+        row = tx.one("SELECT actor_user_id, target, old_value, new_value, detail, at FROM oap.audit_events "
+                     "WHERE target LIKE :t ORDER BY id DESC LIMIT 1", t="%" + field + "%")
+    assert row is not None and row["actor_user_id"] == world.users["sys"] and row["at"] is not None
+    assert (row["old_value"], row["new_value"]) in (("0", "1"), ("false", "true")), row
+    assert row["target"] == field and (row["detail"] or {}).get("userid") == bob         # which right, whose
+    client.patch(USERS % bob, json={field: 0}, headers=world.h("sys"))
+
+
+@pytest.mark.parametrize("setting,right,path,body", [
+    ("inventory_require_edit_rights", "can_manage_inventory_locations", "/api/v2/storage_units", {"name": "R119 shelf"}),
+    ("compounds_require_edit_rights", "can_manage_compounds", "/api/v2/compounds", {"name": "R119 compound"})])
+def test_r119_with_the_setting_on_the_routes_check_the_saved_right(client, world, pool, setting, right, path, body):
+    bob = world.users["bob"]
+    assert client.patch(CONFIG, json={setting: "1"}, headers=world.h("sys")).status_code == 200
+    try:
+        assert client.post(path, json=body, headers=world.h("bob")).status_code == 403
+        assert client.patch(USERS % bob, json={right: 1}, headers=world.h("sys")).status_code == 200
+        assert client.post(path, json=body, headers=world.h("bob")).status_code == 201
+    finally:
+        client.patch(CONFIG, json={setting: "0"}, headers=world.h("sys"))
+        client.patch(USERS % bob, json={right: 0}, headers=world.h("sys"))
