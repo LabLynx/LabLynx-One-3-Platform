@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
 # lablynx/lablynxone-runner-python: the standard Python runner image (Status row 674; #111 R40, R42, R44).
-# Built from the repository root (build/images.json).
+# Built from the context tools/release/image_context.py stages with its list in build/boundary.oap.json (build/images.json).
 #
 # Holds Python 3.14.10 (the same 3.14 line as the demonstration server's application template, /usr/bin/python3) and its standard
 # library, one user that is not root (10001, #111's default app_user), the forwarder and health check of

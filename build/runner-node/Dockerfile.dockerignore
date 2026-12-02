@@ -1,3 +1,3 @@
-# Only what the runner image copies. The build context is the repository root (build/images.json).
+# Only what the runner image copies. Its release context is staged by tools/release/image_context.py.
 *
 !build/runner-node/runner.js

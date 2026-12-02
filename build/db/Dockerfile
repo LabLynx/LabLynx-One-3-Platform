@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
 # lablynx/lablynxone-db: the lablynxone stack's PostgreSQL, for its db and backup services (Platform 0.3.0; A+ line 6;
-# work list D.3031, route b). Built from the repository root (build/images.json), FROM the pinned official image, which it
+# work list D.3031, route b). Built from the context tools/release/image_context.py stages with its list in build/boundary.oap.json (build/images.json), FROM the pinned official image, which it
 # changes in three ways only:
 #   1. Debian's pending security updates are installed, and the build is refused unless zlib1g and the four krb5 libraries
 #      are at least the versions Debian fixed (DSA-6613-1 and DSA-6650-1). The official postgres:18.7-trixie was still built on

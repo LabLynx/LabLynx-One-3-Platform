@@ -1,5 +1,5 @@
 {
- "_what": "LabLynx OAP's images (#114 R48 (3)): the API, worker, Admin and Host, which belong to LabLynx OAP's release record and are built from this repository alone. Each one's exact file list is under \"images\" in build/boundary.oap.json. A release build never uses the repository as the build context: tools/release/image_context.py stages the part's listed files from the commit into an empty folder (with --release <version>, held work is taken out there, before any layer exists), the build engine is pointed at that folder (`build --no-cache --pull -f <dockerfile> <folder>`), and tools/release/layer_check.py checks the folder and every layer of the image. Upstream base images are pinned by digest in build/base-images.json. The Host takes the runner images' digests as a recorded input (build/host/runner-digests.json, image_context.py --input). The front, runners, gateway and database are LabLynx.One 3's stack images (R48 (3)) and are built from LabLynx-One-3-Products; their build files here are not on any image list of this repository.",
+ "_what": "LabLynx OAP's images (#114 R48 (3)): the API, worker, Admin, Host, Python and Node.js runners, gateway and database, which belong to LabLynx OAP's release record and are built from this repository alone. Each one's exact file list is under \"images\" in build/boundary.oap.json. A release build never uses the repository as the build context: tools/release/image_context.py stages the part's listed files from the commit into an empty folder (with --release <version>, held work is taken out there, before any layer exists), the build engine is pointed at that folder (`build --no-cache --pull -f <dockerfile> <folder>`), and tools/release/layer_check.py checks the folder and every layer of the image. Upstream base images are pinned by digest in build/base-images.json. The Host takes the runner images' digests as a recorded input (build/host/runner-digests.json, image_context.py --input). The front is LabLynx.One 3's stack image and is built from LabLynx-One-3-Products; the license server's image is built from LabLynx-One-3-Products too (#114 v29 R48 (3)). The runners' digests, which the Host image holds, come from this repository's own release record (build/host/runner-digests.json).",
  "parts": {
   "api": {
    "dockerfile": "build/api/Dockerfile",
@@ -15,6 +15,22 @@
   },
   "host": {
    "dockerfile": "build/host/Dockerfile",
+   "boundary": "build/boundary.oap.json"
+  },
+  "runner-python": {
+   "dockerfile": "build/runner-python/Dockerfile",
+   "boundary": "build/boundary.oap.json"
+  },
+  "runner-node": {
+   "dockerfile": "build/runner-node/Dockerfile",
+   "boundary": "build/boundary.oap.json"
+  },
+  "gateway": {
+   "dockerfile": "build/gateway/Dockerfile",
+   "boundary": "build/boundary.oap.json"
+  },
+  "db": {
+   "dockerfile": "build/db/Dockerfile",
    "boundary": "build/boundary.oap.json"
   }
  }

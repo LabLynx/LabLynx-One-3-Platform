@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
 # lablynx/lablynxone-gateway: a unit's gateway (Task 751; #111 v19 R54, open question 22 decided (a)).
-# Built from the repository root as the gateway part of build/images.json.
+# Built from the context tools/release/image_context.py stages with its list in build/boundary.oap.json.
 #
 # One gateway service per unit, made by the provisioning service on the unit's own network and the application's. It
 # holds Python's standard library and build/gateway/gateway.py, and nothing an application could install or compile with.

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
 # lablynx/lablynxone-runner-node: the standard Node.js runner image (Status row 674; #111 R40, R42, R44).
-# Built from the repository root (build/images.json).
+# Built from the context tools/release/image_context.py stages with its list in build/boundary.oap.json (build/images.json).
 #
 # Holds Node.js 22.23.5 (the same Node.js 22 major as the demonstration server's application template, /usr/bin/node) and its
 # built-in modules, one user that is not root (10001, #111's default app_user), the forwarder and health check of

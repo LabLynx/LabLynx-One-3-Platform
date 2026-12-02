@@ -500,6 +500,81 @@
     "/opt/lablynx/oap-host-env/",
     "/srv/oap-host/"
    ]
+  },
+  "runner-python": {
+   "record": "oap",
+   "dockerfile": "build/runner-python/Dockerfile",
+   "bases": [
+    "python-platform"
+   ],
+   "files": [
+    "build/runner-python/Dockerfile",
+    "build/runner-python/runner.py"
+   ],
+   "copies": [
+    {
+     "from": "build/runner-python/runner.py",
+     "to": "/usr/local/lib/lablynx-runner/runner.py"
+    }
+   ],
+   "made": [
+    "/opt/lablynx/app/",
+    "/opt/lablynx/data/",
+    "/data/"
+   ]
+  },
+  "runner-node": {
+   "record": "oap",
+   "dockerfile": "build/runner-node/Dockerfile",
+   "bases": [
+    "node-platform"
+   ],
+   "files": [
+    "build/runner-node/Dockerfile",
+    "build/runner-node/runner.js"
+   ],
+   "copies": [
+    {
+     "from": "build/runner-node/runner.js",
+     "to": "/usr/local/lib/lablynx-runner/runner.js"
+    }
+   ],
+   "made": [
+    "/opt/lablynx/app/",
+    "/opt/lablynx/data/",
+    "/data/"
+   ]
+  },
+  "gateway": {
+   "record": "oap",
+   "dockerfile": "build/gateway/Dockerfile",
+   "bases": [
+    "python-platform"
+   ],
+   "files": [
+    "build/gateway/Dockerfile",
+    "build/gateway/gateway.py"
+   ],
+   "copies": [
+    {
+     "from": "build/gateway/gateway.py",
+     "to": "/usr/local/lib/lablynx-gateway/gateway.py"
+    }
+   ],
+   "made": []
+  },
+  "db": {
+   "record": "oap",
+   "dockerfile": "build/db/Dockerfile",
+   "bases": [
+    "postgres"
+   ],
+   "why": "The pinned official PostgreSQL with Debian's security updates; no repository file goes into it.",
+   "files": [
+    "build/db/Dockerfile"
+   ],
+   "copies": [],
+   "made": []
   }
  }
 }
