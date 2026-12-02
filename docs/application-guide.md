@@ -361,6 +361,18 @@ for each ticket.
 Each read you make for a person leaves a row in the audit log that they can see, naming your application.
 
 <!-- lxnum-123: begin (Entry Numbering's record identifiers, held from a Platform release) -->
+## Making something once
+
+A create can be sent again safely. Send `X-OAP-Request-Number` with a random UUID you make for that one create. A
+repeat of the same request with the same number makes nothing and answers the first answer (its address), as long as
+you can still open what it made; otherwise it answers as for an item that doesn't exist. The same number with a
+different route, team or content answers 409 and makes nothing, and so does a repeat while the first is still
+running past a short wait. Every check (sign-in, team, permission, read-only) runs first, as for a new request. A
+number belongs to the person (and the application the request comes through); the same number from someone else is a
+separate number. Numbers are kept for good and never appear in an answer or a log. Today the record, copy, step,
+comment, booking, to-do, group, compound, team and user creates take one (each catalog entry says so); a request
+without one works as before.
+
 ## How fast you may call
 
 Every key and session has the same limits: at most 60 requests in any one second, refilled at 20 a second, and 200
