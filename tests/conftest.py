@@ -17,6 +17,15 @@ if OAP_ROOT not in sys.path:
     sys.path.insert(0, OAP_ROOT)
 os.environ["OAP_NO_AUTOAPP"] = "1"
 
+# THE TEST SAFETY GUARD GOES IN FIRST (release step 5.4): before anything of ours is imported, so no test reaches a live
+# system, a shared database or a real key folder without a recorded permission. See tests/safety_guard.py.
+sys.path.insert(0, HERE)
+from safety_guard import pytest_configure as _guard_configure, pytest_terminal_summary  # noqa: E402,F401
+import safety_guard  # noqa: E402
+safety_guard.install()
+import scratch_pg  # noqa: E402
+scratch_pg.redirect_shared_socket()      # the scratch databases live on a server this run makes, never the shared one
+
 from oap import db, settings as settings_mod  # noqa: E402
 from oap.auth import apikeys  # noqa: E402
 from oap.db import scratch  # noqa: E402
@@ -29,6 +38,7 @@ def pytest_configure(config):
     """With OAP_TEST_LOG_CAPTURE=<file> (the conformance run): every log line of the whole run goes
     to <file>, and every key and session cookie the run mints, and the signing tests' passphrase, is
     remembered, so the end of the run can say that none of them reached a log line."""
+    _guard_configure(config)
     if not LOG_CAPTURE:
         return
     import atexit
