@@ -152,3 +152,28 @@ def test_where_found_never_says_a_word_is_in_a_field_the_reader_cant_see(client,
     assert r.status_code == 200, r.text
     found = {int(k): v for k, v in r.json()["found"].items()}
     assert found.get(shown) == ["a field"] and hidden not in found, found
+
+
+# ------------------------------------------------------------------------------------- exports and printable copies
+def test_exports_and_printable_copies_leave_the_copied_value_out(client, world, pool):
+    import io
+    import zipfile
+    from pypdf import PdfReader
+    secret = _id(client.post("/api/v2/items", json={"title": "R117 export", "canread": json.dumps({"base": 10})},
+                             headers=world.h("bea")))
+    rid = _experiment(client, world, pool, secret)
+    m = _meta(secret)
+    m["extra_fields"]["Strength"]["value"] = "4826"
+    m["extra_fields"]["Strength"]["description"] = m["extra_fields"]["Strength"]["description"].replace("250", "4826")
+    assert client.patch("/api/v2/experiments/%d" % rid, json={"metadata": json.dumps(m)},
+                        headers=world.h("sys")).status_code == 200
+    csv = client.get("/api/v2/experiments/%d" % rid, params={"format": "csv"}, headers=world.h("alice"))
+    assert csv.status_code == 200 and "4826" not in csv.text
+    pdf = client.get("/api/v2/experiments/%d" % rid, params={"format": "pdf"}, headers=world.h("alice"))
+    assert pdf.status_code == 200
+    text = "".join(pg.extract_text() or "" for pg in PdfReader(io.BytesIO(pdf.content)).pages)
+    assert "4826" not in text and "R117 test" in text
+    eln = client.get("/api/v2/experiments/%d" % rid, params={"format": "eln"}, headers=world.h("alice"))
+    assert eln.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(eln.content)) as z:
+        assert not any(b"4826" in z.read(n) for n in z.namelist())
