@@ -42,10 +42,22 @@ def audit_verify(ctx, job):
     if ans["result"] == compare.FAIL:
         ctx.log.error("audit chain broken", extra={"oap": {"event": "audit chain broken",
                                                            "detail": {"first_bad_id": ans["first_bad_id"]}}})
-    return {"ok": ans["ok"], "result": ans["result"], "checked": ans["checked"], "first_bad_id": ans["first_bad_id"],
-            "checkpoint_id": ans.get("checkpoint_id"), "timestamped": ans.get("timestamped", False),
-            "anchored_upto_id": ans["anchored_upto_id"], "retired_upto_ids": ans["retired_upto_ids"],
-            "checks": ans["checks"], "reason": ans["reason"], "copy": _copy_summary(ans.get("copy"))}
+    out = {"ok": ans["ok"], "result": ans["result"], "checked": ans["checked"], "first_bad_id": ans["first_bad_id"],
+           "checkpoint_id": ans.get("checkpoint_id"), "timestamped": ans.get("timestamped", False),
+           "anchored_upto_id": ans["anchored_upto_id"], "retired_upto_ids": ans["retired_upto_ids"],
+           "checks": ans["checks"], "reason": ans["reason"], "copy": _copy_summary(ans.get("copy"))}
+    _tell_admins(ctx, verify_result=out, copy_result=out["copy"])
+    return out
+
+
+def _tell_admins(ctx, **results):
+    """Email the site administrators what is due (#103 R88 (5)). A failure here never fails the job."""
+    from ..audit import alerts
+    try:
+        alerts.check(ctx.pool, ctx.log, **results)
+    except Exception as ex:                       # noqa: BLE001 - the state is still in the log, /metrics and Overview
+        ctx.log.error("audit copy alert not sent", extra={"oap": {"event": "audit copy alert not sent",
+                                                                  "detail": {"error": type(ex).__name__}}})
 
 
 def _copy_summary(c):
@@ -62,12 +74,15 @@ def audit_copy(ctx, job):
     from ..audit import compare, copier
     place, why = compare.open_place_safely(ctx.settings)
     if place is None:
-        return {"worked": False, "reason": why, "copied": 0, "pending": None, "newest_copy_at": None}
-    try:
-        return _copy_summary(copier.copy_pending(ctx.pool, place))
-    except Exception as ex:                       # noqa: BLE001 - recorded, never retried into a dead job
-        return {"worked": False, "reason": "copying stopped: %s" % type(ex).__name__, "copied": 0, "pending": None,
-                "newest_copy_at": None}
+        out = {"worked": False, "reason": why, "copied": 0, "pending": None, "newest_copy_at": None}
+    else:
+        try:
+            out = _copy_summary(copier.copy_pending(ctx.pool, place))
+        except Exception as ex:                   # noqa: BLE001 - recorded, never retried into a dead job
+            out = {"worked": False, "reason": "copying stopped: %s" % type(ex).__name__, "copied": 0, "pending": None,
+                   "newest_copy_at": None}
+    _tell_admins(ctx, copy_result=out)
+    return out
 
 
 def _checkpoint_token(ctx, res):

@@ -706,3 +706,62 @@ def test_the_restore_command_takes_the_key_for_one_use_and_never_an_installation
         restore.adder_from_key_file(fresh.cfg, str(tmp_path / "x"))
     side = restore.adder_from_key_file(fresh.cfg, str(tmp_path / "r"))
     assert isinstance(side, O.RestoreAdder) and "sr" not in repr(side._link)
+
+
+# ----------------------------------------------------------------------------- R88 (5): telling administrators
+from oap.audit import alerts  # noqa: E402
+
+
+def _admins_and_ctx(fresh):
+    with fresh.pool.tx() as tx:
+        for who, sysadmin, validated in (("one", True, True), ("two", True, True), ("plain", False, True),
+                                         ("unvalidated", True, False)):
+            tx.run("INSERT INTO oap.users (email, firstname, lastname, validated, is_sysadmin) "
+                   "VALUES (:e, 'X', 'Y', :v, :s)", e=who + "@example.com", v=validated, s=sysadmin)
+    return runner.WorkerCtx(pool=fresh.pool, settings=fresh.cfg, store=None, log=logging.getLogger("t"))
+
+
+def _outbox(fresh):
+    with fresh.pool.tx(readonly=True) as tx:
+        return [(r["to_address"], r["subject"]) for r in tx.all("SELECT to_address, subject FROM oap.email_outbox ORDER BY id")]
+
+
+def _job(fresh, ctx, kind):
+    with fresh.pool.tx() as tx:
+        jid = jobs.enqueue(tx, kind, {})
+    assert jobs.run_one(ctx, "w", [kind]) == (jid, "done")
+    with fresh.pool.tx(readonly=True) as tx:
+        return tx.val("SELECT payload->'result' FROM oap.jobs WHERE id = :i", i=jid)
+
+
+def test_administrators_are_told_at_the_first_finding_daily_and_once_fixed(fresh):
+    ctx = _admins_and_ctx(fresh)
+    fresh.cfg.audit_copy_place = fresh.place
+    fresh.events(2)
+    fresh.storage.down = True
+    assert _job(fresh, ctx, "audit-verify")["result"] == "INCOMPLETE"
+    first = _outbox(fresh)
+    assert sorted(t for t, _s in first) == ["one@example.com", "two@example.com"]
+    assert all(s == alerts.SUBJECT_PROBLEM for _t, s in first)
+    _job(fresh, ctx, "audit-copy")                                        # 15 minutes later, still down: no repeat
+    assert _outbox(fresh) == first
+    later = dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=25)
+    assert alerts.check(fresh.pool, ctx.log, now=later) == "problem"      # a day later: again
+    assert len(_outbox(fresh)) == 4
+    fresh.storage.down = False
+    assert _job(fresh, ctx, "audit-copy")["worked"] is True
+    assert len(_outbox(fresh)) == 4                     # copies made, but the last whole-chain run wasn't a PASS yet
+    assert _job(fresh, ctx, "audit-verify")["result"] == "PASS"
+    fixed = _outbox(fresh)[4:]
+    assert len(fixed) == 2 and all(s == alerts.SUBJECT_FIXED for _t, s in fixed)
+    _job(fresh, ctx, "audit-verify")
+    assert len(_outbox(fresh)) == 6                                       # fixed is said once
+
+
+def test_a_mail_failure_never_fails_the_job(fresh, monkeypatch):
+    ctx = _admins_and_ctx(fresh)
+    fresh.events(1)
+    monkeypatch.setattr(alerts, "check", lambda *a, **k: 1 / 0)
+    r = handlers.audit_verify(ctx, {})
+    assert r["result"] == "INCOMPLETE"
+    assert handlers.audit_copy(ctx, {})["worked"] is False
