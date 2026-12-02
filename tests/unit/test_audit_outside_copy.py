@@ -603,3 +603,106 @@ def test_metrics_show_the_result_the_waiting_checkpoints_the_newest_copy_and_the
 def test_metrics_route_carries_the_outside_copy_lines(client):
     text = client.get("/metrics").text
     assert "oap_audit_checkpoints_uncopied " in text
+
+
+# ------------------------------------------------------------------- R90 (c), (d): backups and restore records
+from audit_copy_stand_in import restorer  # noqa: E402
+from oap.audit import restore  # noqa: E402
+
+
+def _older_database(fresh):
+    """What restoring an older database leaves: the newest checkpoints (and the rows after the kept one) gone."""
+    fresh.owner("DELETE FROM oap.audit_checkpoints WHERE id > 1")
+
+
+def test_putting_an_older_database_back_fails_until_a_restore_record_is_added(fresh):
+    _copied(fresh)
+    for _ in range(2):
+        fresh.events(1)
+        fresh.checkpoint()
+    copier.copy_pending(fresh.pool, fresh.place)
+    assert compare.whole(fresh.pool, fresh.place)["result"] == "PASS"
+    _older_database(fresh)
+    ans = compare.whole(fresh.pool, fresh.place)
+    assert ans["result"] == "FAIL"                                        # an older database looks like tampering
+    name, data, rec = restore.prepare(fresh.pool, fresh.place, "disk failure; change CR-12", "Approver A", "Operator B")
+    assert rec["kept_checkpoint_id"] == 1 and len(rec["set_aside"]) == 2
+    with pytest.raises((ValueError, O.CopyError)):
+        fresh.place.adder.add(name, data)                                 # the add-only key never adds one
+    assert restore.add(fresh.pool, restorer(fresh.storage), name, data, rec) == "added"
+    ans = compare.whole(fresh.pool, fresh.place)
+    assert ans["result"] in ("PASS", "INCOMPLETE") and ans["result"] != "FAIL", ans["reason"]
+    rr = ans["outside_copy"]["restore_records"]
+    assert len(rr) == 1 and rr[0]["set_aside"] == 2 and rr[0]["approved_by"] == "Approver A"
+    with fresh.pool.tx(readonly=True) as tx:
+        assert tx.val("SELECT count(*) FROM oap.audit_events WHERE category = 'audit_copy.restore_record'") == 1
+
+
+def test_a_restore_record_never_excuses_a_changed_checkpoint_or_a_missing_copy(fresh):
+    _copied(fresh)
+    fresh.events(1)
+    fresh.checkpoint()
+    copier.copy_pending(fresh.pool, fresh.place)
+    _older_database(fresh)
+    name, data, rec = restore.prepare(fresh.pool, fresh.place, "r", "A", "B")
+    restore.add(fresh.pool, restorer(fresh.storage), name, data, rec)
+    fresh.owner("UPDATE oap.audit_checkpoints SET upto_hash = :h WHERE id = 1", h=bytes(32))
+    assert compare.whole(fresh.pool, fresh.place)["result"] == "FAIL"
+
+
+def test_a_restore_record_that_sets_aside_a_kept_checkpoint_fails_verification(fresh):
+    _copied(fresh)
+    fresh.events(1)
+    fresh.checkpoint()
+    copier.copy_pending(fresh.pool, fresh.place)
+    listing = fresh.place.verifier.listing()
+    first = sorted(n for n in listing if n.startswith("checkpoint/"))[0]
+    now = dt.datetime.now(dt.timezone.utc)
+    data = O.restore_record_bytes(fresh.place.identity, now, "r", "A", "B", 1, [first])     # names checkpoint 1 itself
+    restorer(fresh.storage).add(O.stamped_name(O.RESTORE, data, now), data)
+    ans = compare.whole(fresh.pool, fresh.place)
+    assert ans["result"] == "FAIL" and "may not set aside" in ans["reason"]
+
+
+def test_a_restore_record_needs_two_named_people():
+    with pytest.raises(ValueError):
+        restore.prepare(None, None, "r", "Same Person", "same person")
+    with pytest.raises(ValueError):
+        restore.prepare(None, None, "", "A", "B")
+
+
+def test_a_backup_check_says_backup_lists_newer_copies_and_writes_nothing(fresh, capsys):
+    _copied(fresh)
+    for _ in range(2):
+        fresh.events(1)
+        fresh.checkpoint()
+    copier.copy_pending(fresh.pool, fresh.place)
+    _older_database(fresh)                                               # the backup holds checkpoint 1 only
+    with fresh.pool.tx(readonly=True) as tx:
+        before = (tx.val("SELECT count(*) FROM oap.audit_events"), tx.val("SELECT count(*) FROM oap.audit_checkpoints"))
+    ans = compare.whole(fresh.pool, fresh.place, backup=True)
+    assert ans["result"] == "BACKUP" and ans["backup_result"] == "MATCH" and ans["ok"] is False
+    assert ans["outside_copy"]["newer_copies"] == [2, 3] and ans["anchored_upto_id"] is None
+    assert "not the running installation" in ans["backup_note"]
+    fresh.cfg.audit_copy_place = fresh.place
+    assert cli.audit_verify_backup(fresh.cfg) == 0
+    with fresh.pool.tx(readonly=True) as tx:
+        assert (tx.val("SELECT count(*) FROM oap.audit_events"), tx.val("SELECT count(*) FROM oap.audit_checkpoints")) == before
+    fresh.owner("UPDATE oap.audit_checkpoints SET upto_hash = :h WHERE id = 1", h=bytes(32))
+    ans = compare.whole(fresh.pool, fresh.place, backup=True)
+    assert ans["result"] == "BACKUP" and ans["backup_result"] == "FAIL" and compare.exit_code(ans) == 1
+    assert cli.main(["--database", fresh.name, "audit-verify", "--backup", "--checkpoint"]) == 1
+
+
+def test_the_restore_command_takes_the_key_for_one_use_and_never_an_installation_key(fresh, tmp_path, capsys):
+    for f, text in (("a", "AKADD\nsa\n"), ("v", "AKVER\nsv\n"), ("r", "AKRESTORE\nsr\n")):
+        (tmp_path / f).write_text(text)
+    fresh.cfg.extra.update(dict(GOOD, OAP_AUDIT_COPY_ADD_KEY_FILE=str(tmp_path / "a"),
+                                OAP_AUDIT_COPY_VERIFY_KEY_FILE=str(tmp_path / "v")))
+    with pytest.raises(ValueError, match="never one of the installation's own keys"):
+        restore.adder_from_key_file(fresh.cfg, str(tmp_path / "a"))
+    (tmp_path / "x").write_text("AKVER\nother\n")
+    with pytest.raises(ValueError, match="never one of the installation's own keys"):
+        restore.adder_from_key_file(fresh.cfg, str(tmp_path / "x"))
+    side = restore.adder_from_key_file(fresh.cfg, str(tmp_path / "r"))
+    assert isinstance(side, O.RestoreAdder) and "sr" not in repr(side._link)

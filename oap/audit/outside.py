@@ -128,6 +128,15 @@ def setup_test_bytes(identity, at):
                   "at": at.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")})
 
 
+def restore_record_bytes(identity, at, reason, approved_by, done_by, kept_checkpoint_id, set_aside):
+    """A restore record (R90 (d)): who approved and did the restore of an older database, why, the newest checkpoint
+    kept (or None), and every copy it sets aside by exact name."""
+    return _dump({"format": FORMAT, "copy_identity": identity, "restore": True,
+                  "at": at.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "reason": reason,
+                  "approved_by": approved_by, "done_by": done_by, "kept_checkpoint_id": kept_checkpoint_id,
+                  "set_aside": sorted(set_aside)})
+
+
 def lock_until(at):
     """When a lock that starts at `at` ends: ten years on, the same day and time (Feb 29 becomes Feb 28)."""
     try:

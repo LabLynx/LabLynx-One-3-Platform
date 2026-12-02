@@ -20,6 +20,12 @@
                                    job's work), with the timestamp authority's RFC 3161 token over the
                                    head hash when ts_url is set, and queues the copy for the worker;
                                    exit 0 PASS, 1 FAIL, 2 INCOMPLETE
+    oap audit-verify --backup      on a restored copy that isn't in use: every check up to its newest checkpoint;
+                                   answers BACKUP, never PASS, lists newer copies, writes nothing
+    oap audit-restore-record --reason R --approved-by A --done-by D [--restore-key-file F | --prepare-only]
+                                   after an approved restore of an older database: the record that sets aside
+                                   the copies of the checkpoints it lost, added with the restore key given
+                                   for this one use, and put in the audit log
     oap audit-copy-check           the outside audit copy's setup test: both keys do what they should, the
                                    storage refuses everything they are barred from, and the test object is
                                    locked for ten years; recorded in the audit log; exit 0 only on a pass
@@ -140,6 +146,55 @@ def audit_verify(cfg, write_checkpoint=False):
         pool.close()
 
 
+def audit_verify_backup(cfg):
+    """`oap audit-verify --backup` (#103 R90 (c)): every check up to the newest checkpoint in a restored copy that isn't
+    in use, with the verification key. Answers BACKUP, never PASS; lists newer copies without failing on them; writes
+    nothing and anchors nothing. Exit 0 when the backup matches, 1 FAIL, 2 INCOMPLETE."""
+    from .audit import compare
+    place, _why = compare.open_place_safely(cfg)
+    pool = db.Pool(cfg.db_params(), size=1)
+    try:
+        res = compare.whole(pool, place, backup=True)
+    finally:
+        pool.close()
+    print(json.dumps(res))
+    return compare.exit_code(res)
+
+
+def audit_restore_record(cfg, args):
+    """`oap audit-restore-record` (#103 R90 (d)): prepare the record for the database as it is now and, with the
+    restore key given for this one use, add it and put the act in the audit log. --prepare-only prints it and adds
+    nothing."""
+    from .audit import compare, outside, restore
+    place, why = compare.open_place_safely(cfg)
+    if place is None:
+        print(json.dumps({"added": False, "reason": why}))
+        return 1
+    pool = db.Pool(cfg.db_params(), size=1)
+    try:
+        try:
+            name, data, record = restore.prepare(pool, place, args.reason, args.approved_by, args.done_by)
+        except (ValueError, outside.CopyError) as ex:
+            print(json.dumps({"added": False, "reason": str(ex)}))
+            return 1
+        if args.prepare_only:
+            print(json.dumps(dict(record, added=False, prepared=True)))
+            return 0
+        if not args.restore_key_file:
+            print(json.dumps({"added": False, "reason": "--restore-key-file names the restore key, given for this one use"}))
+            return 1
+        try:
+            adder = restore.adder_from_key_file(cfg, args.restore_key_file)
+            outcome = restore.add(pool, adder, name, data, record)
+        except (ValueError, outside.CopyError) as ex:
+            print(json.dumps({"added": False, "reason": str(ex)}))
+            return 1
+        print(json.dumps(dict(record, added=outcome == "added", outcome=outcome)))
+        return 0 if outcome == "added" else 1
+    finally:
+        pool.close()
+
+
 def audit_copy_check(cfg):
     """The outside copy's setup test (#103 R87 (9)): prints the result (the place, the time, each check, never a key),
     records it in the audit log, and exits 0 only when every check passed."""
@@ -235,7 +290,13 @@ def main(argv=None):
     m.add_argument("--expect-email")
     v = sub.add_parser("audit-verify")
     v.add_argument("--checkpoint", action="store_true")
+    v.add_argument("--backup", action="store_true")
     sub.add_parser("audit-copy-check")
+    rr = sub.add_parser("audit-restore-record")
+    for a in ("--reason", "--approved-by", "--done-by"):
+        rr.add_argument(a, required=True)
+    rr.add_argument("--restore-key-file")
+    rr.add_argument("--prepare-only", action="store_true")
     t = sub.add_parser("platform-step")
     t.add_argument("step")
     t.add_argument("--dir", required=True)
@@ -303,7 +364,12 @@ def main(argv=None):
     elif args.cmd == "bootstrap":
         print(json.dumps(bootstrap(cfg, args.email, args.firstname, args.lastname, args.team, args.key_file)))
     elif args.cmd == "audit-verify":
-        return audit_verify(cfg, args.checkpoint)
+        if args.backup and args.checkpoint:
+            print("--backup writes nothing: it can't save a checkpoint")
+            return 1
+        return audit_verify_backup(cfg) if args.backup else audit_verify(cfg, args.checkpoint)
+    elif args.cmd == "audit-restore-record":
+        return audit_restore_record(cfg, args)
     elif args.cmd == "audit-copy-check":
         return audit_copy_check(cfg)
     elif args.cmd == "worker":

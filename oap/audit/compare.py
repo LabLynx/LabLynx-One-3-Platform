@@ -73,7 +73,7 @@ def _restore_records(place, listing, f):
         ok = rec.get("copy_identity") == place.identity and rec.get("restore") is True and isinstance(names, list)
         for n in names if ok else []:
             p = O.parse_name(n) if isinstance(n, str) else None
-            if p is None or p[0] != O.CHECKPOINT or (kept is not None and p[1] <= int(kept)):
+            if p is None or p[0] != O.CHECKPOINT or (kept is not None and p[1] <= int(kept)) or n not in listing:
                 ok = False
         if not ok:
             f.fail("copies_clean", "a restore record names a copy it may not set aside: %s" % name)
@@ -172,23 +172,29 @@ def whole(pool, place, from_id=None, to_id=None, backup=False, now=None, with_db
             if uncopied:
                 f.incomplete("copies_match", "%d checkpoint(s) have no outside copy yet" % len(uncopied))
         oc["uncopied_checkpoint_ids"] = uncopied
+        newer = []
         for cid, names in sorted(copies.items()):
             for name in names:
-                if cid not in by_row and name not in aside and not backup:
-                    f.fail("copies_match", "the database no longer holds checkpoint %d, which has an outside copy" % cid)
-                elif cid not in by_row and name not in aside and backup and not _older_than_backup(cid, by_row):
+                if cid in by_row or name in aside:
+                    continue
+                if backup and _older_than_backup(cid, by_row):
+                    newer.append(cid)                 # made after this backup: listed, never failed (R90 (c))
+                elif backup:
                     f.fail("copies_match", "the backup no longer holds checkpoint %d, which has an outside copy" % cid)
+                else:
+                    f.fail("copies_match", "the database no longer holds checkpoint %d, which has an outside copy" % cid)
+        if backup:
+            oc["newer_copies"] = sorted(set(newer))
         cp_times = [listing[n].received_at for n in listing if (O.parse_name(n) or ("",))[0] == O.CHECKPOINT
                     and listing[n].received_at is not None]
         oc["copying_began_at"] = min(cp_times).isoformat() if cp_times else None
-        _read_back(place, listing, by_row, res, f, oc, now)
+        _read_back(place, listing, by_row, res, f, oc, now, upto=max(by_row) if backup and by_row else None)
 
     result = f.result()
-    if backup and result != FAIL:
-        result_word = BACKUP
-    else:
-        result_word = result
-    base["result"] = result_word
+    base["result"] = BACKUP if backup else result
+    if backup:
+        # The checks' outcome on the backup, in words that can't be read as the running installation's PASS.
+        base["backup_result"] = {PASS: "MATCH", FAIL: "FAIL", INCOMPLETE: "INCOMPLETE"}[result]
     base["checks"] = f.checks
     base["outside_copy"] = oc
     base["ok"] = result == PASS and not backup
@@ -221,9 +227,11 @@ def _covered(by_row, listing, res):
     return best
 
 
-def _read_back(place, listing, by_row, res, f, oc, now):
-    """(f): the newest copy and the anchoring checkpoint's copy read back right and are still locked."""
-    cps = sorted((O.parse_name(n)[1], n) for n in listing if (O.parse_name(n) or ("",))[0] == O.CHECKPOINT)
+def _read_back(place, listing, by_row, res, f, oc, now, upto=None):
+    """(f): the newest copy and the anchoring checkpoint's copy read back right and are still locked. upto: a backup's
+    newest checkpoint; copies newer than it are not this check's."""
+    cps = sorted((O.parse_name(n)[1], n) for n in listing if (O.parse_name(n) or ("",))[0] == O.CHECKPOINT
+                 and (upto is None or O.parse_name(n)[1] <= upto))
     targets = []
     if cps:
         targets.append(cps[-1])
@@ -272,6 +280,8 @@ def _ts_cert(tx):
 def exit_code(answer):
     """`oap audit-verify`'s exit: 0 PASS, 1 FAIL, 2 INCOMPLETE (and BACKUP, PARTIAL: 0 when nothing failed)."""
     r = answer.get("result")
+    if r == BACKUP:
+        r = {"MATCH": PASS}.get(answer.get("backup_result"), answer.get("backup_result"))
     if r == PASS:
         return 0
     if r == FAIL:
