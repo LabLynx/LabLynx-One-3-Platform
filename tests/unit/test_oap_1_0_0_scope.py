@@ -47,7 +47,10 @@ def test_no_built_in_sign_in_route_or_switch(client):
             yield from (walk(inner.routes) if inner is not None else [r])
     paths = {getattr(r, "path", "") for r in walk(client.app.routes)}
     assert "/api/v2/oap/audit/verify" in paths                       # the walk reaches the routers' own routes
-    assert not [p for p in paths if re.search(r"/(login|password|local-sign-in|signin/local)\b", p)]
+    # Sign-in is only through a SAML identity provider (R22, R42): /auth/saml/login is that, and nothing else signs in.
+    assert "/auth/saml/login" in paths
+    assert not [p for p in paths if re.search(r"/(login|password|local-sign-in|signin/local)\b", p)
+                and not p.startswith("/auth/saml/")]
     # The 2.x setting names local_login and local_auth_enabled are stored names only: no platform code reads them.
     readers = []
     for f in _files():
