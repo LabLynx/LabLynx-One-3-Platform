@@ -1,5 +1,5 @@
 {
- "_what": "LabLynx OAP 1.0.0's release conditions from #103 v35 R91 (2): every requirement in the release, the checks that prove it (pytest node ids or id prefixes; each must pass in every setup's run, none skipped), or its removal from the release with John Jones's recorded approval. tools/release/oap_release_check.py reads it.",
+ "_what": "LabLynx OAP 1.0.0's release conditions from #103 v35 R91 (2): every requirement in the release, the checks that prove it (pytest node ids or id prefixes; each must pass in every setup's run, none skipped), or its removal from the release with John Jones's recorded approval. tools/release/oap_release_check.py reads it. 'partial' lists checks written so far for a requirement that isn't fully proved; they don't count until moved to 'checks'.",
  "version": "1.0.0",
  "spec": "#103 v35",
  "setups": [
@@ -187,10 +187,23 @@
    "checks": []
   },
   "R119": {
-   "checks": []
+   "checks": [],
+   "partial": [
+    "tests/unit/test_r119_r120_rights.py::test_r119_only_a_site_administrator_changes_a_right_and_a_new_account_has_neither",
+    "tests/unit/test_r119_r120_rights.py::test_r119_read_only_refuses_a_rights_change_for_everyone_write_exempt_included",
+    "tests/unit/test_r119_r120_rights.py::test_r119_read_only_refuses_the_require_setting_for_everyone",
+    "tests/unit/test_charter_v12_gaps.py::test_a64_every_route_not_marked_refuses_an_acting_request_including_one_added_now"
+   ],
+   "still_owed": "USR-01/USR-02 show the rights only to people who can read the account's administration fields; the write lock (R115); every inventory and compound route's check proved route by route"
   },
   "R120": {
-   "checks": []
+   "checks": [],
+   "partial": [
+    "tests/unit/test_r119_r120_rights.py::test_r120_a_team_admin_changes_the_switch_others_cant_and_read_only_refuses_everyone",
+    "tests/unit/test_r119_r120_rights.py::test_r120_both_switches_are_on_for_a_new_team",
+    "tests/unit/test_charter_v12_gaps.py::test_a64_every_route_not_marked_refuses_an_acting_request_including_one_added_now"
+   ],
+   "still_owed": "every create path (template, copy, import, /batch, Data Import, application, job) checked against the switch, a site administrator who is a regular member, the write lock (R115)"
   },
   "R121": {
    "checks": [

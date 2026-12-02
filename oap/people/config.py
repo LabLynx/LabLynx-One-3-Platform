@@ -223,6 +223,9 @@ def _text(name, v):
     raise errors.bad("Incorrect value for %s" % name)
 
 
+LOCKED_SETTINGS = frozenset(("inventory_require_edit_rights", "compounds_require_edit_rights"))
+
+
 def patch_config(tx, p, actor, cfg, body):
     _sysadmin(p)
     _writer(p)
@@ -234,6 +237,10 @@ def patch_config(tx, p, actor, cfg, body):
     fixed = sorted(k for k in body if k in READ_ONLY_NAMES)
     if fixed:
         raise errors.bad("This setting cannot be changed: %s" % ", ".join(fixed))
+    if LOCKED_SETTINGS & set(body):                # #103 R119: locked; read-only refuses them for everyone
+        from . import site as site_mod
+        if site_mod.read_only_on(tx):
+            raise errors.forbidden(errors.READ_ONLY_MESSAGE)
     values = {k: _text(k, v) for k, v in body.items()}          # validate everything first
     for k in WHOLE_NUMBERS & set(values):
         if values[k] is not None and not str(values[k]).strip().isdecimal():

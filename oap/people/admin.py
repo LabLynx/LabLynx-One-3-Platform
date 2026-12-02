@@ -40,6 +40,17 @@ USER_BOOL = frozenset(("is_sysadmin", "can_manage_users2teams", "can_manage_comp
                        "can_manage_inventory_locations", "write_exempt", "validated"))
 # oap-vocabulary: end
 USER_COLUMNS = USER_SELF | USER_SYSADMIN
+# Fields #103 R119 and R120 lock: while read_only is on, a change to any of them is refused for everyone, write_exempt
+# accounts included, even beside another change (R115 (9) marks them locked; the write lock itself is step 5.11's).
+LOCKED_USER_FIELDS = frozenset(("can_manage_compounds", "can_manage_inventory_locations"))
+LOCKED_TEAM_FIELDS = frozenset(("users_canwrite_experiments", "users_canwrite_resources"))
+
+
+def _locked_refused(tx, body, locked):
+    if locked & set(body or {}):
+        from . import site as site_mod
+        if site_mod.read_only_on(tx):
+            raise errors.forbidden(errors.READ_ONLY_MESSAGE)
 MEMBERSHIP_TARGETS = frozenset(("is_admin", "is_owner", "is_archived"))
 # Personal preferences kept whole in users.prefs (limit_nb, orderby, sort, lang, scope_*, sc_*,
 # notif_*, pdf_* ...). A name is accepted when it is one of these or of their
@@ -102,6 +113,7 @@ def patch_team(tx, p, actor, team, body):
     if not p.is_sysadmin and team_id not in p.admin_teams:
         raise errors.forbidden("Only an admin of that team can change its settings.")
     body = body or {}
+    _locked_refused(tx, body, LOCKED_TEAM_FIELDS)
     changes = []
     for k, v in body.items():
         if k == "id":
@@ -338,6 +350,7 @@ def patch_user(tx, p, actor, user, body):
     if action not in (None, ""):
         _user_action(tx, p, actor, uid, row, str(action), body)
         return _answer(tx, p, uid, is_self)
+    _locked_refused(tx, body, LOCKED_USER_FIELDS)
 
     cols, prefs, reads, cleared = [], {}, {}, set()
     for k, v in body.items():
