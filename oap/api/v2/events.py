@@ -9,6 +9,7 @@ from ...records import events as E
 from ...records import kinds as K
 from ...records import requests as RQ
 from .. import convertors  # noqa: F401  (registers {kind})
+from ...records import request_numbers as RN
 from ..deps import Ctx, acts_for, ctx, query_dict
 
 router = APIRouter(prefix="/api/v2", tags=["events"])
@@ -25,8 +26,11 @@ def list_events(request: Request, c: Ctx = Depends(ctx)):
 
 @router.post("/events/{item_id}", status_code=201, summary="Book a resource")
 def create_event(item_id: int, c: Ctx = Depends(ctx), body: Any = Body(None)):
+    body = body or {}
     with c.pool.tx() as tx:
-        eid = E.create(tx, c.principal, c.actor, item_id, body or {})
+        eid = RN.create_once(c, tx, "POST /api/v2/events/{item_id} %d" % item_id, c.principal.team_id, body,
+                             lambda: E.create(tx, c.principal, c.actor, item_id, body),
+                             lambda i: E.read(tx, c.principal, i))
     return Response(status_code=201, headers={"Location": c.location("event/%d" % eid)})
 
 

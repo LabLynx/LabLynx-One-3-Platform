@@ -12,6 +12,7 @@ from ... import errors
 from ...people import admin as A
 from ...people import me as M
 from ...people import site as S
+from ...records import request_numbers as RN
 from ..deps import Ctx, acts_for, ctx
 
 router = APIRouter(prefix="/api/v2", tags=["administration and the person's own lists"])
@@ -40,9 +41,18 @@ def list_groups(team: str, c: Ctx = Depends(ctx)):
 
 @router.post("/teams/{team}/teamgroups", status_code=201, summary="Create a group (team admin)")
 def create_group(team: str, c: Ctx = Depends(ctx), body: Any = Body(None)):
+    body = body or {}
     with c.pool.tx() as tx:
-        gid = A.create_group(tx, c.principal, c.actor, team, body or {})
+        gid = RN.create_once(c, tx, "POST /api/v2/teams/{team}/teamgroups %s" % team, c.principal.team_id, body,
+                             lambda: A.create_group(tx, c.principal, c.actor, team, body),
+                             lambda i: _group_exists(tx, c, team, i))
     return Response(status_code=201, headers={"Location": c.location("teams/%s/teamgroups/%d" % (team, gid))})
+
+
+def _group_exists(tx, c, team, group_id):
+    groups = A.list_groups(tx, c.principal, team)              # 2.x's shape: {id: group}, or [] when there is none
+    if str(group_id) not in (groups or {}):
+        raise errors.not_found()
 
 
 @router.patch("/teams/{team}/teamgroups/{group_id}", summary="Rename a group or add/remove a member")
@@ -195,9 +205,17 @@ def list_todo(c: Ctx = Depends(ctx)):
 
 @router.post("/todolist", status_code=201, summary="Add a to-do item")
 def create_todo(c: Ctx = Depends(ctx), body: Any = Body(None)):
+    body = body or {}
     with c.pool.tx() as tx:
-        tid = M.create_todo(tx, c.principal, c.actor, body or {})
+        tid = RN.create_once(c, tx, "POST /api/v2/todolist", c.principal.team_id, body,
+                             lambda: M.create_todo(tx, c.principal, c.actor, body),
+                             lambda i: _todo_exists(tx, c, i))
     return Response(status_code=201, headers={"Location": c.location("todolist/%d" % tid)})
+
+
+def _todo_exists(tx, c, todo_id):
+    if not any(int(t["id"]) == todo_id for t in M.list_todo(tx, c.principal)):
+        raise errors.not_found()
 
 
 @router.patch("/todolist/{todo_id}", summary="Change or reorder a to-do item")

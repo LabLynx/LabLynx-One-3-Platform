@@ -574,7 +574,7 @@
    "covered": true,
    "id": "EVT-02",
    "method": "POST",
-   "params": "",
+   "params": "; header X-OAP-Request-Number (optional, a UUID made for this one create: a repeat makes nothing and answers the first result; another request under the same number answers 409; #103 R37)",
    "path": "/api/v2/events/{item_id}",
    "reason": null,
    "response": "201"
@@ -735,11 +735,11 @@
   },
   {
    "body": "name",
-   "codes": "C",
+   "codes": "C,409",
    "covered": true,
    "id": "GRP-02",
    "method": "POST",
-   "params": "",
+   "params": "; header X-OAP-Request-Number (optional, a UUID made for this one create: a repeat makes nothing and answers the first result; another request under the same number answers 409; #103 R37)",
    "path": "/api/v2/teams/{team_id}/teamgroups",
    "reason": null,
    "response": "201"
@@ -988,11 +988,11 @@
   },
   {
    "body": "content",
-   "codes": "C",
+   "codes": "C,409",
    "covered": true,
    "id": "TODO-02",
    "method": "POST",
-   "params": "",
+   "params": "; header X-OAP-Request-Number (optional, a UUID made for this one create: a repeat makes nothing and answers the first result; another request under the same number answers 409; #103 R37)",
    "path": "/api/v2/todolist",
    "reason": null,
    "response": "201"
@@ -1131,11 +1131,11 @@
   },
   {
    "body": "name, cas_number, smiles, ... (any compound field)",
-   "codes": "C",
+   "codes": "C,409",
    "covered": true,
    "id": "CMP-03",
    "method": "POST",
-   "params": "",
+   "params": "; header X-OAP-Request-Number (optional, a UUID made for this one create: a repeat makes nothing and answers the first result; another request under the same number answers 409; #103 R37)",
    "path": "/api/v2/compounds",
    "reason": null,
    "response": "201"

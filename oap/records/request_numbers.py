@@ -126,3 +126,17 @@ def run(tx, p, settings, header_value, route, team_id, content, make, still_open
     if result is None or not still_opens(result):
         raise errors.not_found()
     return result, True
+
+
+def create_once(c, tx, route, team_id, body, make_id, read_one):
+    """A route that makes one item with an id: make_id() makes it; read_one(id) reads it as the person may (raising when
+    they can't). Returns the id of the item, made now or by the first request with this number."""
+    def still_opens(result):
+        try:
+            read_one(int(result["id"]))
+        except errors.OAPError:
+            return False
+        return True
+    result, _again = run(tx, c.principal, c.settings, c.request.headers.get(HEADER), route, team_id, body,
+                         lambda: {"status": 201, "id": make_id()}, still_opens)
+    return int(result["id"])

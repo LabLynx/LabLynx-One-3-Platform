@@ -15,6 +15,8 @@ from ...people import siteops as OPS
 from ...records import batch as B
 from ...records import team_archive as TA
 from .. import old_names
+from ...people import site as SITE
+from ...records import request_numbers as RN
 from ..deps import Ctx, ctx, query_dict
 
 router = APIRouter(tags=["site_admin"])
@@ -74,7 +76,9 @@ def delete_unit(unit_id: int, c: Ctx = Depends(ctx)):
 @router.post("/api/v2/compounds", status_code=201, summary="Add a compound")
 def create_compound(c: Ctx = Depends(ctx), body: Any = Body(None)):
     with c.pool.tx() as tx:
-        cid = OPS.create_compound(tx, c.principal, c.actor, body)
+        cid = RN.create_once(c, tx, "POST /api/v2/compounds", c.principal.team_id, body,
+                             lambda: OPS.create_compound(tx, c.principal, c.actor, body),
+                             lambda i: SITE.get_compound(tx, c.principal, i))
     return Response(status_code=201, headers={"Location": c.location("compounds/%d" % cid)})
 
 

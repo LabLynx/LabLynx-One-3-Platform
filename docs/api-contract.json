@@ -736,7 +736,7 @@
   "method": "POST",
   "path": "/api/v2/events/{item_id}",
   "summary": "Book a resource",
-  "params": "",
+  "params": "; header X-OAP-Request-Number (optional, a UUID made for this one create: a repeat makes nothing and answers the first result; another request under the same number answers 409; #103 R37)",
   "body": "start, end, title?",
   "response": "201",
   "codes": "201,400,401,403,409",
@@ -991,10 +991,10 @@
   "method": "POST",
   "path": "/api/v2/teams/{team_id}/teamgroups",
   "summary": "Create a group",
-  "params": "",
+  "params": "; header X-OAP-Request-Number (optional, a UUID made for this one create: a repeat makes nothing and answers the first result; another request under the same number answers 409; #103 R37)",
   "body": "name",
   "response": "201",
-  "codes": "C",
+  "codes": "C,409",
   "perm": "team admin",
   "probes": [
    "team.group-create"
@@ -1368,10 +1368,10 @@
   "method": "POST",
   "path": "/api/v2/todolist",
   "summary": "Add a to-do",
-  "params": "",
+  "params": "; header X-OAP-Request-Number (optional, a UUID made for this one create: a repeat makes nothing and answers the first result; another request under the same number answers 409; #103 R37)",
   "body": "content",
   "response": "201",
-  "codes": "C",
+  "codes": "C,409",
   "perm": "self",
   "probes": [
    "me.todo"
@@ -1576,10 +1576,10 @@
   "method": "POST",
   "path": "/api/v2/compounds",
   "summary": "Add a compound",
-  "params": "",
+  "params": "; header X-OAP-Request-Number (optional, a UUID made for this one create: a repeat makes nothing and answers the first result; another request under the same number answers 409; #103 R37)",
   "body": "name, cas_number, smiles, ... (any compound field)",
   "response": "201",
-  "codes": "C",
+  "codes": "C,409",
   "perm": "member; can_manage_compounds when compounds_require_edit_rights",
   "probes": [
    "oap.compound"

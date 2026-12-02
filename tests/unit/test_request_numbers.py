@@ -171,3 +171,51 @@ def test_a_step_or_comment_takes_a_number(client, world, pool, sub, body):
     assert client.delete("/api/v2/experiments/%d/%s/%d" % (rid, sub, sid), headers=_h(world, "alice")).status_code == 204
     assert client.post("/api/v2/experiments/%d/%s" % (rid, sub), json=body,
                        headers=_h(world, "alice", n)).status_code == 404               # it can't be opened any more
+
+
+# ------------------------------------------------------------------------- other create routes (#103 R37)
+import datetime as dt  # noqa: E402
+
+
+def _twice(client, world, path, body, who="alice"):
+    n = str(uuid.uuid4())
+    a = client.post(path, json=body, headers=_h(world, who, n))
+    b = client.post(path, json=body, headers=_h(world, who, n))
+    assert a.status_code == b.status_code == 201, (a.text, b.text)
+    assert a.headers["location"] == b.headers["location"]
+    c = client.post(path, json=dict(body, **{"x_other": 1}) if "content" not in body else dict(body, content="other"),
+                    headers=_h(world, who, n))
+    assert c.status_code in (400, 409)                               # never makes a second one under the number
+    return a.headers["location"]
+
+
+def test_a_todo_takes_a_number(client, world, pool):
+    _twice(client, world, "/api/v2/todolist", {"content": "RN todo"})
+    with pool.tx(readonly=True) as tx:
+        assert tx.val("SELECT count(*) FROM oap.todo_items WHERE body = 'RN todo'") == 1
+
+
+def test_a_compound_takes_a_number(client, world, pool):
+    _twice(client, world, "/api/v2/compounds", {"name": "RN compound"})
+    with pool.tx(readonly=True) as tx:
+        assert tx.val("SELECT count(*) FROM oap.compounds WHERE name = 'RN compound'") == 1
+
+
+def test_a_group_takes_a_number(client, world, pool):
+    _twice(client, world, "/api/v2/teams/%d/teamgroups" % world.teams["A"], {"name": "RN group"}, who="admin")
+    with pool.tx(readonly=True) as tx:
+        assert tx.val("SELECT count(*) FROM oap.team_groups WHERE name = 'RN group'") == 1
+
+
+def test_a_booking_takes_a_number(client, world, pool):
+    r = client.post("/api/v2/items", json={"title": "RN bookable"}, headers=_h(world, "admin"))
+    iid = int(r.headers["location"].rsplit("/", 1)[1])
+    assert client.patch("/api/v2/items/%d" % iid, json={"is_bookable": 1}, headers=_h(world, "admin")).status_code == 200
+    d = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=3)).replace(minute=0, second=0, microsecond=0)
+    body = {"start": d.replace(hour=10).isoformat(), "end": d.replace(hour=11).isoformat(), "title": "RN booking"}
+    n = str(uuid.uuid4())
+    a = client.post("/api/v2/events/%d" % iid, json=body, headers=_h(world, "alice", n))
+    b = client.post("/api/v2/events/%d" % iid, json=body, headers=_h(world, "alice", n))
+    assert a.status_code == b.status_code == 201, (a.text, b.text) and a.headers["location"] == b.headers["location"]
+    with pool.tx(readonly=True) as tx:
+        assert tx.val("SELECT count(*) FROM oap.events WHERE title = 'RN booking'") == 1
