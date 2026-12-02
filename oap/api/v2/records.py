@@ -15,6 +15,7 @@ from ... import errors
 from ...records import kinds as K
 from ...records import service as S
 from ...exports import render
+from ...records import request_numbers as RN
 from ...records import subs
 from . import files
 from .. import convertors  # noqa: F401  (registers {kind}, {links}, {lookup})
@@ -62,9 +63,30 @@ def list_records(kind: KindName, request: Request, c: Ctx = Depends(ctx)):
 @router.post("/{kind:kind}", status_code=201, summary="Create a record")
 @acts_for
 def create_record(kind: KindName, c: Ctx = Depends(ctx), body: Any = Body(None)):
+    body = body if body is not None else {}
     with c.pool.tx() as tx:
-        new_id = S.create(tx, c.principal, c.actor, K.get(kind), body if body is not None else {})
-    return _created(c, "%s/%d" % (kind, new_id))
+        result, _again = RN.run(tx, c.principal, c.settings, c.request.headers.get(RN.HEADER), "POST /api/v2/{kind} " + kind,
+                                _team_of(c, body), body,
+                                lambda: {"status": 201, "kind": kind,
+                                         "id": S.create(tx, c.principal, c.actor, K.get(kind), body)},
+                                lambda r: _still_opens(tx, c, r))
+    return _created(c, "%s/%d" % (kind, result["id"]))
+
+
+def _team_of(c, body):
+    t = body.get("team") if isinstance(body, dict) else None
+    try:
+        return int(t) if t not in (None, "") else c.principal.team_id
+    except (TypeError, ValueError):
+        return c.principal.team_id
+
+
+def _still_opens(tx, c, result):
+    """Whether the person can still open what a request number's first request made (#103 R37)."""
+    from ...perms import engine
+    row = S.fetch(tx, c.principal, K.get(result["kind"]), int(result["id"]), full=False, for_update=False)
+    return row is not None and row["state"] != 3 and not engine.out_of_reach(c.principal, row) \
+        and engine.check(c.principal, row, engine.READ)
 
 
 @router.get("/{kind:kind}/{rec_id}", summary="Read one record")
@@ -98,9 +120,14 @@ def patch_record(kind: KindName, rec_id: int, c: Ctx = Depends(ctx), body: Any =
 
 @router.post("/{kind:kind}/{rec_id}", status_code=201, summary="Duplicate a record")
 def duplicate_record(kind: KindName, rec_id: int, c: Ctx = Depends(ctx), body: Any = Body(None)):
+    body = body or {}
     with c.pool.tx() as tx:
-        new_id = S.duplicate(tx, c.principal, c.actor, K.get(kind), rec_id, body or {})
-    return _created(c, "%s/%d" % (kind, new_id))
+        result, _again = RN.run(tx, c.principal, c.settings, c.request.headers.get(RN.HEADER),
+                                "POST /api/v2/{kind}/{id} %s %d" % (kind, rec_id), c.principal.team_id, body,
+                                lambda: {"status": 201, "kind": kind,
+                                         "id": S.duplicate(tx, c.principal, c.actor, K.get(kind), rec_id, body)},
+                                lambda r: _still_opens(tx, c, r))
+    return _created(c, "%s/%d" % (kind, result["id"]))
 
 
 @router.delete("/{kind:kind}/{rec_id}", status_code=204, summary="Delete (soft)")

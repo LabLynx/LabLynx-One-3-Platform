@@ -119,11 +119,11 @@
   },
   {
    "body": "title?, template? (template id of the matching template kind), category?, status?, tags[]?, body?, date?, metadata? (object or JSON text), canread?/canwrite?",
-   "codes": "201,400,401,403",
+   "codes": "201,400,401,403,409",
    "covered": true,
    "id": "REC-02",
    "method": "POST",
-   "params": "",
+   "params": "; header X-OAP-Request-Number (optional, a UUID made for this one create: a repeat makes nothing and answers the first result; another request under the same number answers 409; #103 R37)",
    "path": "/api/v2/{kind}",
    "reason": null,
    "response": "201, Location: /api/v2/{kind}/{id}"
@@ -152,11 +152,11 @@
   },
   {
    "body": "action: duplicate, copyFiles?: bool",
-   "codes": "201,400,401,403,404",
+   "codes": "201,400,401,403,404,409",
    "covered": true,
    "id": "REC-05",
    "method": "POST",
-   "params": "",
+   "params": "; header X-OAP-Request-Number (optional, a UUID made for this one create: a repeat makes nothing and answers the first result; another request under the same number answers 409; #103 R37)",
    "path": "/api/v2/{kind}/{id}",
    "reason": null,
    "response": "201, Location of the copy"

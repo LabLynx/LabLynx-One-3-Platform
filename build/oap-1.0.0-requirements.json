@@ -7,6 +7,13 @@
   "own-server"
  ],
  "in_release": {
+  "R37": {
+   "checks": [],
+   "partial": [
+    "tests/unit/test_request_numbers.py::"
+   ],
+   "still_owed": "every other create route (tags, steps, comments, links, uploads, events, teams, users, groups, procurement, imports, application data, the Core and Notebook's creates); several-item requests and jobs; backup and restore of numbers proved"
+  },
   "R42": {
    "checks": []
   },
