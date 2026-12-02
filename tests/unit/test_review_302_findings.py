@@ -289,9 +289,10 @@ def session_settings(pool):
 def test_f008_a_session_in_constant_use_still_ends(client, pool, cfg, world, session_settings):
     from oap.auth import sessions
     session_settings()
-    old = _session(pool, cfg, world, created_ago="8 days")         # used every hour, so never idle
+    # the starting total limit is 12 hours (#103 R42)
+    old = _session(pool, cfg, world, created_ago="13 hours")       # used all the time, so never idle
     assert client.get("/api/v2/oap/session", cookies={sessions.COOKIE: old}).status_code == 401
-    new = _session(pool, cfg, world, created_ago="1 day")
+    new = _session(pool, cfg, world, created_ago="11 hours")
     assert client.get("/api/v2/oap/session", cookies={sessions.COOKIE: new}).status_code == 200
 
 

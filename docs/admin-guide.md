@@ -17,6 +17,26 @@ Each screen has an address of its own, so another program can open it directly. 
 `#security`, `#storage`, `#jobs` or `#other` to the program's address. If you are not signed in yet, you land
 on that screen after you sign in.
 
+## Sign-in rules and session limits
+
+Every sign-in is fresh. The platform asks the identity provider to sign the person in again (`ForceAuthn`),
+never silently, and refuses an answer whose sign-in time is before the request or more than 60 seconds ahead
+of the server's clock.
+
+Every sign-in must prove multi-factor. The identity provider's assertion must carry one of the
+`AuthnContextClassRef` values in the server setting `OAP_SAML_MFA_CLASSES` (space-separated). Left empty, the
+value is `urn:oasis:names:tc:SAML:2.0:post:ac:classes:nist-800-63:3`. List the values your own provider sends
+after a multi-factor sign-in. No setting turns the check off. A sign-in without one of the values is refused and
+opens no session.
+
+A session ends after the idle limit (`autologout_time`) or the total limit (`cookie_validity_time`),
+whichever comes first. Both are whole minutes, set through `PATCH /api/v2/config` (no screen offers them yet).
+The starting settings are 15 minutes idle and 720 minutes (12 hours) in total. Choose shorter or longer
+times under your own policies; there is no maximum. The idle limit must be at least 5 minutes, the total limit
+at least 30, and the idle limit no longer than the total. Anything else is refused and changes nothing. An empty
+value goes back to the starting setting. A change applies to open sessions at their next request, and the audit
+log records who made it with the old and new values.
+
 ## A person with no account who signs in
 
 Two site settings decide what happens when someone signs in through the identity provider with an email

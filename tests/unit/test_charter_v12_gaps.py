@@ -96,7 +96,7 @@ def _person(pool, cfg, name, teams, *, is_sysadmin=False, validated=True, admin=
     return {"id": uid, "h": {"Authorization": key}}
 
 
-def _sign_in(pool, cfg, uid, team, hours=sessions.IDLE_HOURS):
+def _sign_in(pool, cfg, uid, team, hours=12):
     with pool.tx() as tx:
         return sessions.create(tx, apikeys.read_pepper(cfg.api_key_pepper_file), uid, team, hours=hours)
 

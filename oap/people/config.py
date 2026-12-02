@@ -60,7 +60,7 @@ SECRETS = frozenset(("smtp_password", "ldap_password", "dspace_password", "ts_pa
                      "s3_access_key", "s3_secret_key"))
 # Not settable through the API: the schema version is LabLynx OAP's own (only migrations change it).
 READ_ONLY_NAMES = frozenset(("schema",))
-DEFAULTS = {"read_only": "0", "allow_purge": "0", "api_key_max_days": "365", "min_delta_revisions": "100", "max_revisions": "10",
+DEFAULTS = {"read_only": "0", "autologout_time": "15", "cookie_validity_time": "720", "allow_purge": "0", "api_key_max_days": "365", "min_delta_revisions": "100", "max_revisions": "10",
             "min_days_revisions": "23", "upload_max_size": str(100 * 1024 * 1024),
             "inventory_require_edit_rights": "0", "compounds_require_edit_rights": "0", "ts_hash": "sha256",  # Compatibility API setting names
             "smtp_port": "25", "min_password_length": "12", "admins_create_users_remote_dir": "0",
@@ -223,6 +223,44 @@ def _text(name, v):
     raise errors.bad("Incorrect value for %s" % name)
 
 
+SESSION_LIMITS = ("autologout_time", "cookie_validity_time")
+
+
+def _check_session_limits(tx, values):
+    """#103 R42: the idle limit (autologout_time) and the total limit (cookie_validity_time) are whole numbers of minutes,
+    the idle limit at least 5 and the total at least 30, and the idle limit no more than the total. There is no maximum.
+    An empty value goes back to the starting setting (15 and 720). Anything else is refused and nothing changes."""
+    from ..auth import sessions as _s
+    if not set(SESSION_LIMITS) & set(values):
+        return
+    names = {"autologout_time": "the idle limit", "cookie_validity_time": "the total limit"}
+    floors = {"autologout_time": _s.MIN_IDLE_MINUTES, "cookie_validity_time": _s.MIN_TOTAL_MINUTES}
+    starting = {"autologout_time": _s.IDLE_MINUTES, "cookie_validity_time": _s.ABSOLUTE_MINUTES}
+    after = {}
+    for k in SESSION_LIMITS:
+        if k in values:
+            v = values[k]
+        else:
+            v = tx.val("SELECT value FROM oap.site_config WHERE name = :n", n=k)
+        text = str(v).strip() if v is not None else ""
+        if text == "":
+            after[k] = starting[k]
+            if k in values:
+                values[k] = None
+            continue
+        if not text.isdecimal():
+            raise errors.bad("Incorrect value for %s: give %s as a whole number of minutes" % (k, names[k]))
+        n = int(text)
+        if k in values and n < floors[k]:
+            raise errors.bad("Incorrect value for %s: %s must be at least %d minutes" % (k, names[k], floors[k]))
+        after[k] = max(n, floors[k])
+        if k in values:
+            values[k] = str(n)
+    if after["autologout_time"] > after["cookie_validity_time"]:
+        raise errors.bad("Incorrect value for autologout_time: the idle limit (%d minutes) cannot be longer than the "
+                         "total limit (%d minutes)" % (after["autologout_time"], after["cookie_validity_time"]))
+
+
 LOCKED_SETTINGS = frozenset(("inventory_require_edit_rights", "compounds_require_edit_rights"))
 
 
@@ -245,6 +283,7 @@ def patch_config(tx, p, actor, cfg, body):
     for k in WHOLE_NUMBERS & set(values):
         if values[k] is not None and not str(values[k]).strip().isdecimal():
             raise errors.bad("Incorrect value for %s: give a whole number of days, 0 or more" % k)
+    _check_session_limits(tx, values)
     sealed = {}
     for k, v in values.items():
         if k in SECRETS and v not in (None, ""):

@@ -52,8 +52,8 @@ def resolve(tx, cookie_value):
                  h=hash_cookie(cookie_value), life=life)
     if row is None:
         return None
-    # Idle time (12 hours unless the site says): each use (at most once a minute) moves the expiry on, never past the
-    # session's absolute end.
+    # Idle time (15 minutes unless the site says): each use (at most once a minute) moves the expiry on, never past the
+    # session's total limit.
     tx.run("UPDATE oap.sessions SET last_seen_at = now(), expires_at = LEAST(now() + make_interval(mins => :idle), "
            "created_at + make_interval(mins => :life)) "
            "WHERE id_hash = :h AND last_seen_at < now() - interval '1 minute'", h=hash_cookie(cookie_value),
@@ -61,12 +61,17 @@ def resolve(tx, cookie_value):
     return _principal.load(tx, row["user_id"], row["team_id"], via="session")
 
 
-# HOW LONG A SESSION LASTS. A session slid 12 hours on at every use and had no end, so a cookie used
-# twice a day, by its owner or by whoever took it, never expired; and the two settings the administrator's screen
-# offers for it were stored and never read. Both are read now: autologout_time, minutes without use before a session
-# ends (0 or unset: 12 hours, as before), and cookie_validity_time, minutes from sign-in after which it ends however
-# much it is used (unset: ABSOLUTE_MINUTES). Read at most once a minute per process.
-ABSOLUTE_MINUTES = 7 * 24 * 60
+# HOW LONG A SESSION LASTS (#103 R42). A session ends when it has been idle for the idle limit or open for the total
+# limit, whichever comes first. The starting settings are 15 minutes idle and 12 hours in total; each installation's
+# site administrators set both (autologout_time and cookie_validity_time, whole minutes), shorter or longer, and the
+# platform sets no maximum. The only floors are technical: at least MIN_IDLE_MINUTES idle and MIN_TOTAL_MINUTES in total,
+# so a mistake cannot lock everyone out and there is time to warn a person and save work (people/config.py refuses a
+# lower value; a lower value already stored is read as the floor). Read at most once a minute per process, so a changed
+# limit applies to open sessions at their next request.
+IDLE_MINUTES = 15
+ABSOLUTE_MINUTES = 12 * 60
+MIN_IDLE_MINUTES = 5
+MIN_TOTAL_MINUTES = 30
 _LIMITS = {"at": 0.0, "v": None}
 
 
@@ -79,13 +84,14 @@ def limits(tx):
         "SELECT name, value FROM oap.site_config WHERE name IN ('autologout_time', 'cookie_validity_time') "
         "AND NOT is_secret")}
 
-    def minutes(name, default):
+    def minutes(name, default, floor):
         try:
             n = int(str(rows.get(name) or "").strip())
         except ValueError:
             return default
-        return n if n > 0 else default
-    v = (minutes("autologout_time", IDLE_HOURS * 60), minutes("cookie_validity_time", ABSOLUTE_MINUTES))
+        return max(n, floor) if n > 0 else default
+    v = (minutes("autologout_time", IDLE_MINUTES, MIN_IDLE_MINUTES),
+         minutes("cookie_validity_time", ABSOLUTE_MINUTES, MIN_TOTAL_MINUTES))
     _LIMITS.update(at=time.monotonic(), v=v)
     return v
 
@@ -95,16 +101,12 @@ def csrf_token_for(pepper, cookie_value):
     return base64.urlsafe_b64encode(mac).rstrip(b"=").decode("ascii")
 
 
-IDLE_HOURS = 12      # 12 hours idle, as 2.x's cookie_validity_time
-
-
 def create(tx, pepper, user_id, team_id, hours=None, idp_id=None, name_id=None, session_index=None,
            user_agent=None, signed_in_at=None):
     """A new session row; returns the cookie value (shown to the browser once, never stored). signed_in_at is for a
     session one sign-in opens at a second address (auth/handoff.py): it carries the first session's created_at, which is
     what ties the two together for signing out, so another sign-in of the same person is never ended with them."""
-    # the first idle period is the site's, as every later one is: a new session used once and left ended after 12 hours
-    # whatever autologout_time said (security code review of the 0.3.0 test copy, F-015)
+    # the first idle period is the site's, as every later one is (security code review of the 0.3.0 test copy, F-015)
     if hours is None:
         idle, life = limits(tx)
         minutes = min(idle, life)
