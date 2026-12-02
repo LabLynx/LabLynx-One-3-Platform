@@ -59,3 +59,29 @@ def test_a_linked_record_that_no_longer_exists_is_unavailable(client, world, poo
     rid = _experiment(client, world, pool, 987654)
     f = json.loads(client.get("/api/v2/experiments/%d" % rid, headers=world.h("alice")).json()["metadata"])["extra_fields"]
     assert f["Strength"]["state"] == "unavailable" and f["Ratio"]["state"] == "unavailable"
+
+
+def test_the_history_leaves_the_copied_value_out_too(client, world, pool):
+    secret = _id(client.post("/api/v2/items", json={"title": "R117 hist", "canread": json.dumps({"base": 10})},
+                             headers=world.h("bea")))
+    rid = _experiment(client, world, pool, secret)
+    m = _meta(secret)
+    m["extra_fields"]["Strength"]["value"] = "260"
+    m["extra_fields"]["Strength"]["description"] = m["extra_fields"]["Strength"]["description"].replace("250", "260")
+    assert client.patch("/api/v2/experiments/%d" % rid, json={"metadata": json.dumps(m)},
+                        headers=world.h("sys")).status_code == 200
+    for entries in (client.get("/api/v2/experiments/%d" % rid, headers=world.h("alice")).json()["changelog"],
+                    client.get("/api/v2/oap/entries/%d/changelog" % rid, headers=world.h("alice")).json()):
+        entries = entries["entries"] if isinstance(entries, dict) else entries
+        strength = [e for e in entries if e["target"] == "metadata_Strength"]
+        assert strength and all(e["content"] is None and e["state"] == "unavailable" for e in strength)
+        assert "260" not in json.dumps(entries) and "250 MPa" not in json.dumps(entries)
+    # with a linked record the reader can open, the same history shows the values
+    mine = _id(client.post("/api/v2/items", json={"title": "R117 hist open"}, headers=world.h("alice")))
+    rid2 = _experiment(client, world, pool, mine)
+    m2 = _meta(mine)
+    m2["extra_fields"]["Strength"]["value"] = "260"
+    assert client.patch("/api/v2/experiments/%d" % rid2, json={"metadata": json.dumps(m2)},
+                        headers=world.h("sys")).status_code == 200
+    seen = client.get("/api/v2/experiments/%d" % rid2, headers=world.h("alice")).json()["changelog"]
+    assert any(e["target"] == "metadata_Strength" and e["content"] for e in seen)

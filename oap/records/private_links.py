@@ -11,9 +11,10 @@ leaves out the copied value, in the fx-used token too, and every result that dep
 calculated field: each such field answers value null and state 'unavailable'. Nothing else changes, and the saved
 values never change because of who is looking. This module makes the reader's view; it never writes.
 
-Covered here: every record answer that carries metadata (REC-01 with full or a search, REC-03, the batch read).
-Still to cover under R117 (see build/oap-1.0.0-requirements.json): history, search and filters on those values,
-sorting and totals, exports, PDFs and files, the structured query, and recalculation from frozen copies on save.
+Covered here: every record answer that carries metadata (REC-01 with full or a search, REC-03, the batch read) and
+the record's history (REC-03's changelog, X-11). Still to cover under R117 (see build/oap-1.0.0-requirements.json):
+search and filters on those values, sorting and totals, exports, PDFs and files, the structured query, and
+recalculation from frozen copies on save.
 """
 import copy
 import json
@@ -107,8 +108,38 @@ def reader_view(tx, p, meta, cache=None):
     return out
 
 
+def redact_history(tx, p, meta, entries, cache=None):
+    """History entries as this reader may see them: a change of a field whose value they can't see, or whose text
+    holds a value copied from a record they can't open, answers null with state 'unavailable'; a whole-metadata entry
+    is shown through the reader's view."""
+    closed, hidden = hidden_fields(tx, p, meta if isinstance(meta, dict) else {}, cache)
+    if not closed:
+        return entries
+    out = []
+    for e in entries:
+        target = str(e.get("target") or "")
+        texts = " ".join(str(e.get(k) or "") for k in ("content", "old_value"))
+        copied = any(re.search(r"fx-used:\s*%s\s*>" % re.escape(c), texts) for c in closed)
+        if target.startswith("metadata_") and (target[len("metadata_"):] in hidden or copied):
+            e = dict(e, content=None, old_value=None, state=UNAVAILABLE)
+        elif target == "metadata":
+            e = dict(e)
+            for k in ("content", "old_value"):
+                try:
+                    v = json.loads(e[k]) if e.get(k) else None
+                except ValueError:
+                    v = None
+                if isinstance(v, dict):
+                    e[k] = json.dumps(reader_view(tx, p, v, cache))
+                elif copied:
+                    e[k] = None
+                    e["state"] = UNAVAILABLE
+        out.append(e)
+    return out
+
+
 def redact_answer(tx, p, out, cache=None):
-    """A record answer's metadata and metadata_decoded, as this reader may see them."""
+    """A record answer's metadata and metadata_decoded, as this reader may see them, and its history."""
     if out.get("metadata") is None and out.get("metadata_decoded") is None:
         return out
     meta = out.get("metadata_decoded")
@@ -117,6 +148,8 @@ def redact_answer(tx, p, out, cache=None):
             meta = json.loads(out["metadata"])
         except (TypeError, ValueError):
             return out
+    if out.get("changelog"):
+        out["changelog"] = redact_history(tx, p, meta, out["changelog"], cache)
     view = reader_view(tx, p, meta, cache)
     if view is meta:
         return out

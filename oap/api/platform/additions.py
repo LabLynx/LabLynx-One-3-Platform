@@ -71,6 +71,9 @@ def changelog(kind: str, rec_id: int, request: Request, c: Ctx = Depends(ctx)):
         row = S.fetch(tx, c.principal, K.own(kind), rec_id, full=False)
         engine.readable_or_raise(c.principal, row, errors)
         entries = S.changelog(tx, row["rid"])
+        from ...records import private_links        # #103 R117: copied values the reader can't see stay out
+        entries = private_links.redact_history(tx, c.principal, tx.val("SELECT metadata FROM oap.records WHERE rid = :r",
+                                                                         r=row["rid"]), entries)
         if cursor is not None:
             # the cursor is the id of the entry a page starts at; the history is ordered by time, not by id
             at = next((i for i, e in enumerate(entries) if e["id"] == cursor), None)
