@@ -223,7 +223,7 @@ def last_checkpoint(tx):
 NO_TSA_NOTE = "no timestamp authority configured: tsa_token not set"
 
 
-def checkpoint(tx, result, note_suffix=NO_TSA_NOTE, tsa_token=None):
+def checkpoint(tx, result, note_suffix=NO_TSA_NOTE, tsa_token=None, extra_note=None):
     """Record a whole-chain verification (the nightly job, `oap audit-verify --checkpoint`).
     A passing run records the last row's id and hash. A failing one records the first bad id as a
     NEGATIVE upto_id: upto_id is unique, and a row that verified once and is
@@ -243,6 +243,8 @@ def checkpoint(tx, result, note_suffix=NO_TSA_NOTE, tsa_token=None):
         note += "; timestamped (RFC 3161)"
     elif note_suffix:
         note += "; " + note_suffix
+    if extra_note:
+        note += "; " + extra_note           # #103 R89 (6): the outside comparison wasn't complete
     return tx.val("INSERT INTO oap.audit_checkpoints (upto_id, upto_hash, verified_ok, verify_note, tsa_token) "
                   "VALUES (:u, :h, :ok, :n, :t) ON CONFLICT (upto_id) DO NOTHING RETURNING id",
                   u=upto, h=h, ok=bool(result["ok"]), n=note, t=tsa_token)

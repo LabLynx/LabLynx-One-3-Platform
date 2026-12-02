@@ -35,17 +35,39 @@ def _site(tx, name, default):
 # ----------------------------------------------------------------------------- audit-verify
 @jobs.register("audit-verify")
 def audit_verify(ctx, job):
-    """The whole chain, every night, and a checkpoint of the head, so tampering is found within a day."""
-    with ctx.pool.tx(readonly=True) as tx:
-        res = V.verify(tx)
-    token, why = _checkpoint_token(ctx, res)
-    with ctx.pool.tx() as tx:
-        cid = V.checkpoint(tx, res, note_suffix=why, tsa_token=token)
-    if not res["ok"]:
+    """The whole chain and its outside copy, every night, and a checkpoint of the head, copied outside at once, so
+    tampering is found within a day (#103 R72, R88 (1), R89)."""
+    from ..audit import compare
+    ans = compare.run_and_checkpoint(ctx.pool, ctx.settings, write_checkpoint=True, copy_now=True)
+    if ans["result"] == compare.FAIL:
         ctx.log.error("audit chain broken", extra={"oap": {"event": "audit chain broken",
-                                                           "detail": {"first_bad_id": res["first_bad_id"]}}})
-    return {"ok": res["ok"], "checked": res["checked"], "first_bad_id": res["first_bad_id"], "checkpoint_id": cid,
-            "timestamped": bool(token), "anchored_upto_id": res["anchored_upto_id"], "retired_upto_ids": res["retired_upto_ids"]}
+                                                           "detail": {"first_bad_id": ans["first_bad_id"]}}})
+    return {"ok": ans["ok"], "result": ans["result"], "checked": ans["checked"], "first_bad_id": ans["first_bad_id"],
+            "checkpoint_id": ans.get("checkpoint_id"), "timestamped": ans.get("timestamped", False),
+            "anchored_upto_id": ans["anchored_upto_id"], "retired_upto_ids": ans["retired_upto_ids"],
+            "checks": ans["checks"], "reason": ans["reason"], "copy": _copy_summary(ans.get("copy"))}
+
+
+def _copy_summary(c):
+    if c is None:
+        return None
+    return {"worked": c["worked"], "reason": c["reason"], "copied": c["copied"], "pending": c["pending"],
+            "newest_copy_at": c["newest_copy_at"]}
+
+
+@jobs.register("audit-copy")
+def audit_copy(ctx, job):
+    """Copy every checkpoint that has no outside copy (#103 R88). Never raises: each try ends as a finished job that
+    records what happened, so failures never stop the next try."""
+    from ..audit import compare, copier
+    place, why = compare.open_place_safely(ctx.settings)
+    if place is None:
+        return {"worked": False, "reason": why, "copied": 0, "pending": None, "newest_copy_at": None}
+    try:
+        return _copy_summary(copier.copy_pending(ctx.pool, place))
+    except Exception as ex:                       # noqa: BLE001 - recorded, never retried into a dead job
+        return {"worked": False, "reason": "copying stopped: %s" % type(ex).__name__, "copied": 0, "pending": None,
+                "newest_copy_at": None}
 
 
 def _checkpoint_token(ctx, res):

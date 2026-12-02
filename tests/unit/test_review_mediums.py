@@ -186,6 +186,9 @@ class Chain:
         apikeys.make_pepper_file(pepper_file)
         self.cfg = settings_mod.Settings(database_url="postgresql:///%s" % name, api_key_pepper_file=pepper_file,
                                          files_root=str(folder / "files"), base_url="http://testserver", pool_size=2, rate_burst=0)
+        from audit_copy_stand_in import Storage, place
+        self.storage = Storage()
+        self.cfg.audit_copy_place = place(self.storage)      # the outside copy is set up (#103 R72, R87)
         self.con.run("BEGIN")
         uid = self.tx.val("INSERT INTO oap.users (email, firstname, lastname, validated, is_sysadmin) "
                           "VALUES ('sys@example.com', 'Sys', 'Admin', true, true) RETURNING id")

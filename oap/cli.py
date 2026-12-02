@@ -15,10 +15,11 @@
                                    --expect-email refuses unless user N has that address, so a wrong id
                                    cannot give a person's name to a service's key
     oap audit-verify [--checkpoint]
-                                   walk the whole audit chain; --checkpoint records the result
-                                   in oap.audit_checkpoints (the nightly job's work), with the timestamp
-                                   authority's RFC 3161 token over the head hash when ts_url is set;
-                                   exit 1 on a break
+                                   walk the whole audit chain and compare it with its outside copy;
+                                   --checkpoint records the result in oap.audit_checkpoints (the nightly
+                                   job's work), with the timestamp authority's RFC 3161 token over the
+                                   head hash when ts_url is set, and queues the copy for the worker;
+                                   exit 0 PASS, 1 FAIL, 2 INCOMPLETE
     oap sweep-files [--dry-run] [--grace-hours N]
                                    remove stored blobs no file_blobs row names, older than the grace
                                    period (the weekly worker job does the same)
@@ -120,21 +121,18 @@ def mint_key(cfg, user, team, name, key_file, read_only=False, site_scope=False,
 
 
 def audit_verify(cfg, write_checkpoint=False):
-    from .audit import verify as V
-    from .signing import service as SG
+    """The whole chain with its outside copy (#103 R89). Exit 0 PASS, 1 FAIL, 2 INCOMPLETE. --checkpoint saves the
+    checkpoint row and leaves copying it to the worker (R88 (1)), by queueing the audit-copy job."""
+    from .audit import compare
+    from .worker import jobs
     pool = db.Pool(cfg.db_params(), size=1)
     try:
-        with pool.tx(readonly=True) as tx:
-            res = V.verify(tx)
-            auth = SG.authority_or_none(tx, cfg) if write_checkpoint else None
+        res = compare.run_and_checkpoint(pool, cfg, write_checkpoint=write_checkpoint, copy_now=False)
         if write_checkpoint:
-            h = V.head_hash(res)
-            token, why = SG.checkpoint_token(auth, h) if h is not None else (None, None)
             with pool.tx() as tx:
-                res["checkpoint_id"] = V.checkpoint(tx, res, note_suffix=why, tsa_token=token)
-            res["timestamped"] = bool(token)
+                res["copy_job_id"] = jobs.enqueue(tx, "audit-copy", {}, dedupe_key="audit-copy")
         print(json.dumps(res))
-        return 0 if res["ok"] else 1
+        return compare.exit_code(res)
     finally:
         pool.close()
 

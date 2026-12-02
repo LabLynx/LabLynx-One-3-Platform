@@ -113,6 +113,10 @@ class Settings:
     # timestamping authority): addresses or networks, comma-separated. Empty refuses every one (oap/outbound.py).
     outbound_allow: str = ""
     extra: dict = field(default_factory=dict)
+    # The outside audit copy's place, when the process that made these settings already holds one (a test's storage
+    # stand-in). Never read from a settings file: a running installation opens its place from OAP_AUDIT_COPY_*
+    # (oap/audit/outside.py, #103 R86 (4)).
+    audit_copy_place: object = field(default=None, repr=False, compare=False)
 
     # -- database connection parameters, from a postgresql:// URL with no password --------------
     def db_params(self):

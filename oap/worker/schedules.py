@@ -24,6 +24,7 @@ SCHEDULES = (
     ("sessions-cleanup", "0 * * * *", "sessions-cleanup"),
     ("revisions-prune", "10 2 * * *", "revisions-prune"),
     ("audit-verify", "30 2 * * *", "audit-verify"),
+    ("audit-copy", "*/15 * * * *", "audit-copy"),        # checkpoints with no outside copy (#103 R88 (1))
     ("blob-verify", "0 3 * * 0", "blob-verify"),
     ("idp-refresh", "0 4 * * *", "idp-refresh"),
     ("files-sweep", "30 3 * * 0", "files-sweep"),         # weekly, after blob-verify has run

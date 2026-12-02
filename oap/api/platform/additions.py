@@ -188,10 +188,10 @@ def audit_log(request: Request, c: Ctx = Depends(ctx)):
         return audit_read.list_events(tx, c.principal, _old_kinds(request))
 
 
-@router.get("/audit/verify", summary="Verify the audit chain (sysadmin)")
+@router.get("/audit/verify", summary="Verify the audit chain with its outside copy (sysadmin): PASS, FAIL, INCOMPLETE or PARTIAL")
 def audit_verify(request: Request, c: Ctx = Depends(ctx)):
-    with c.pool.tx(readonly=True) as tx:
-        return audit_read.verify(tx, c.principal, query_dict(request))
+    # The place's list is read before the database (#103 R89 (1)), so the check and the database read are not one tx.
+    return audit_read.verify_whole(c.pool, c.settings, c.principal, query_dict(request))
 
 
 # ---------------------------------------------------------------- for a site administrator

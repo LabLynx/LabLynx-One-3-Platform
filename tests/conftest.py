@@ -119,6 +119,10 @@ def cfg(scratchdb, tmp_path_factory):
                               files_root=str(t / "files"), base_url="http://testserver", timezone="America/Chicago",
                               pool_size=4, rate_burst=0)
     apikeys.make_pepper_file(c.api_key_pepper_file)
+    # Every installation of a release has its outside audit copy set up (#103 R72, R87): the tests' installation has the
+    # in-process storage stand-in, never a cloud account. A test that needs no place sets audit_copy_place to None.
+    from audit_copy_stand_in import Storage, place
+    c.audit_copy_place = place(Storage())
     return c
 
 

@@ -1,0 +1,496 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
+"""The outside copy of audit checkpoints (#103 R72, R86 to R89), against the in-process storage stand-in.
+
+Each test gets its own scratch database, so the checkpoints one test makes or tampers with are not another's."""
+import base64
+import datetime as dt
+import hashlib
+import json
+import logging
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from audit_copy_stand_in import Storage, place as stand_in_place  # noqa: E402
+from oap import cli, db, settings as settings_mod  # noqa: E402
+from oap.audit import compare, copier, outside as O, verify as V  # noqa: E402
+from oap.auth import apikeys  # noqa: E402
+from oap.db import scratch  # noqa: E402
+from oap.worker import handlers, jobs, runner, schedules  # noqa: E402
+
+_N = iter(range(1, 10 ** 6))
+
+
+class Fresh:
+    def __init__(self, base_params, tmp_path):
+        self.name = None
+        self._cm = scratch.scratch(base_params, suffix="oc%d_%d" % (os.getpid(), next(_N)))
+        self.name = self._cm.__enter__()
+        self.cfg = settings_mod.Settings(database_url="postgresql:///%s" % self.name,
+                                         api_key_pepper_file=str(tmp_path / "pepper"), files_root=str(tmp_path / "files"),
+                                         base_url="http://testserver", pool_size=2, rate_burst=0)
+        self.pool = db.Pool(self.cfg.db_params(), size=2)
+        self.storage = Storage()
+        self.place = stand_in_place(self.storage)
+
+    def events(self, n):
+        with self.pool.tx() as tx:
+            for i in range(n):
+                tx.val("SELECT oap.audit_append(CAST(:p AS jsonb))", p=db.jsonb({
+                    "actor_kind": "system", "category": "test.event", "target": "t", "new_value": str(i)}))
+
+    def checkpoint(self, token=None):
+        with self.pool.tx(readonly=True) as tx:
+            res = V.verify(tx)
+        with self.pool.tx() as tx:
+            return V.checkpoint(tx, res, tsa_token=token)
+
+    def owner(self, sql, **kw):
+        """The database owner, past the append-only triggers."""
+        with self.pool.tx() as tx:
+            tx.run("ALTER TABLE oap.audit_checkpoints DISABLE TRIGGER USER")
+            tx.run(sql, **kw)
+            tx.run("ALTER TABLE oap.audit_checkpoints ENABLE TRIGGER USER")
+
+    def close(self):
+        self.pool.close()
+        self._cm.__exit__(None, None, None)
+
+
+@pytest.fixture
+def fresh(base_params, tmp_path):
+    f = Fresh(base_params, tmp_path)
+    try:
+        yield f
+    finally:
+        f.close()
+
+
+def _base(f):
+    return "%s/" % f.place.identity
+
+
+# ----------------------------------------------------------------------------------------- R86: the object
+ROW = {"id": 7, "upto_id": 1234, "upto_hash": bytes(range(32)), "verified_ok": True, "tsa_token": b"\x30\x03\x02\x01\x00"}
+
+
+def test_a_copy_is_the_same_bytes_every_time_and_holds_only_the_row_and_the_identity():
+    a = O.copy_bytes("abcdefghijklmnop", ROW)
+    assert a == O.copy_bytes("abcdefghijklmnop", dict(ROW))
+    assert json.loads(a) == {"format": 1, "copy_identity": "abcdefghijklmnop", "checkpoint_id": 7, "upto_id": 1234,
+                             "hash": bytes(range(32)).hex(), "passed": True,
+                             "tsa_token": base64.b64encode(ROW["tsa_token"]).decode()}
+    failed = O.copy_bytes("abcdefghijklmnop", dict(ROW, upto_id=-55, verified_ok=False, tsa_token=None))
+    assert json.loads(failed)["upto_id"] == -55 and json.loads(failed)["tsa_token"] is None
+    assert json.loads(failed)["passed"] is False
+
+
+@pytest.mark.parametrize("change", [{"upto_id": 1235}, {"upto_hash": bytes(32)}, {"verified_ok": False},
+                                    {"tsa_token": None}, {"id": 8}])
+def test_any_change_to_the_row_changes_the_name(change):
+    a = O.copy_bytes("abcdefghijklmnop", ROW)
+    b = O.copy_bytes("abcdefghijklmnop", dict(ROW, **change))
+    assert O.checkpoint_name(ROW["id"], a) != O.checkpoint_name(dict(ROW, **change)["id"], b)
+
+
+def test_the_name_holds_the_id_and_the_sha256_of_the_bytes():
+    data = O.copy_bytes("abcdefghijklmnop", ROW)
+    name = O.checkpoint_name(7, data)
+    assert name == "checkpoint/000000000007-" + hashlib.sha256(data).hexdigest()
+    assert O.parse_name(name) == ("checkpoint", 7, hashlib.sha256(data).hexdigest())
+    for bad in ("checkpoint/7-" + "0" * 64, "checkpoint/000000000007-" + "0" * 63, "other/x", "../checkpoint/1"):
+        assert O.parse_name(bad) is None
+
+
+# --------------------------------------------------------------------------------------- R86: the settings
+GOOD = {"OAP_AUDIT_COPY_ENDPOINT": "https://copy.example.org", "OAP_AUDIT_COPY_BUCKET": "audit-copies",
+        "OAP_AUDIT_COPY_IDENTITY": "Zq3k9V0b2mXy7Lw1", "OAP_AUDIT_COPY_ADD_KEY_FILE": "/etc/oap/a",
+        "OAP_AUDIT_COPY_VERIFY_KEY_FILE": "/etc/oap/v"}
+
+
+class _Cfg:
+    def __init__(self, extra):
+        self.extra = extra
+
+
+def test_no_place_set_means_no_outside_copy():
+    assert O.settings_from(_Cfg({})) is None and O.open_place(_Cfg({})) is None
+
+
+@pytest.mark.parametrize("change,word", [
+    ({"OAP_AUDIT_COPY_ENDPOINT": "http://copy.example.org"}, "https"),
+    ({"OAP_AUDIT_COPY_ENDPOINT": "https://u:p@copy.example.org"}, "https"),
+    ({"OAP_AUDIT_COPY_IDENTITY": "acme-labs"}, "random"),
+    ({"OAP_AUDIT_COPY_VERIFY_KEY_FILE": "/etc/oap/a"}, "different"),
+    ({"OAP_S3_CREDENTIALS_FILE": "/etc/oap/a"}, "file store"),
+    ({"OAP_S3_ENDPOINT": "https://copy.example.org", "OAP_S3_BUCKET": "audit-copies"}, "file store"),
+    ({"OAP_AUDIT_COPY_BUCKET": ""}, "needs"),
+])
+def test_a_place_that_breaks_a_rule_is_refused(change, word):
+    with pytest.raises(ValueError) as e:
+        O.settings_from(_Cfg(dict(GOOD, **change)))
+    assert word in str(e.value)
+
+
+def test_a_good_place_is_read_from_process_settings_only():
+    s = O.settings_from(_Cfg(dict(GOOD)))
+    assert s.endpoint == "https://copy.example.org" and O.base_of(s) == "Zq3k9V0b2mXy7Lw1/"
+
+
+def test_the_two_keys_must_be_different_keys_and_not_the_file_stores(tmp_path):
+    a, v, fs = tmp_path / "a", tmp_path / "v", tmp_path / "fs"
+    a.write_text("AKADD\nsecret-add-value\n")
+    v.write_text("AKADD\nsecret-verify-value\n")
+    fs.write_text("AKFILES\nsecret-files\n")
+    s = O.settings_from(_Cfg(dict(GOOD, OAP_AUDIT_COPY_ADD_KEY_FILE=str(a), OAP_AUDIT_COPY_VERIFY_KEY_FILE=str(v))))
+    with pytest.raises(ValueError, match="different keys"):
+        O.check_keys_apart(s, {})
+    v.write_text("AKFILES\nsecret-verify-value\n")
+    with pytest.raises(ValueError, match="file store"):
+        O.check_keys_apart(s, {"OAP_S3_CREDENTIALS_FILE": str(fs)})
+    v.write_text("AKVER\nsecret-verify-value\n")
+    O.check_keys_apart(s, {"OAP_S3_CREDENTIALS_FILE": str(fs)})
+
+
+def test_the_link_is_https_only_and_never_shows_a_key():
+    with pytest.raises(ValueError):
+        O._Link("http://copy.example.org", "b", "us-east-1", "x/", "AKID", "very-secret")
+    link = O._Link("https://copy.example.org", "b", "us-east-1", "x/", "AKID", "very-secret")
+    assert "very-secret" not in repr(link) and "AKID" not in repr(link)
+    assert link._conn().__class__.__name__ == "HTTPSConnection"
+    import ssl
+    ctx = link._conn()._context
+    assert ctx.verify_mode == ssl.CERT_REQUIRED and ctx.check_hostname
+
+
+def test_a_redirect_is_never_followed_and_its_answer_is_refused():
+    """R86 (6): a 3xx from the place is refused, not followed, and the error holds no key."""
+    import http.server
+    import threading
+
+    hits = []
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            hits.append(self.path)
+            self.send_response(301)
+            self.send_header("Location", "http://127.0.0.1:1/elsewhere")
+            self.end_headers()
+        do_PUT = do_GET
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        link = O._Link("http://127.0.0.1:%d" % srv.server_port, "b", "us-east-1", "id0000000000000a/", "AKID", "very-secret",
+                       _plain_http_for_tests=True)
+        with pytest.raises(O.Unreachable) as e:
+            O.Verifier(link).listing()
+        assert "301" in str(e.value) and "very-secret" not in str(e.value)
+        data = O.copy_bytes("id0000000000000a", ROW)
+        with pytest.raises(O.Unreachable):
+            O.AddOnly(link).add(O.checkpoint_name(7, data), data)
+        assert all("elsewhere" not in h for h in hits) and len(hits) == 2
+    finally:
+        srv.shutdown()
+
+
+def test_the_add_only_side_adds_nothing_but_its_own_named_objects():
+    link = O._Link("https://copy.example.org", "b", "us-east-1", "x/", "AKID", "s")
+    side = O.AddOnly(link)
+    assert not hasattr(side, "listing") and not hasattr(side, "read") and not hasattr(side, "delete")
+    data = O.copy_bytes("abcdefghijklmnop", ROW)
+    with pytest.raises(ValueError):
+        side.add(O.checkpoint_name(8, data).replace("-", "-0", 1)[:-1], data)
+    with pytest.raises(ValueError):
+        side.add("restore/20260101T000000Z-" + hashlib.sha256(data).hexdigest(), data)
+    v = O.Verifier(link)
+    assert not hasattr(v, "add") and not hasattr(v, "delete")
+
+
+# ----------------------------------------------------------------------------------------- R88: copying
+def test_existing_checkpoints_are_copied_oldest_first_exactly_as_they_are(fresh):
+    fresh.events(3)
+    fresh.checkpoint()
+    fresh.events(2)
+    fresh.checkpoint()
+    fresh.owner("INSERT INTO oap.audit_checkpoints (upto_id, upto_hash, verified_ok, verify_note) "
+                "VALUES (-2, :h, false, 'FAILED at id 2: test')", h=bytes(32))
+    out = copier.copy_pending(fresh.pool, fresh.place)
+    assert out["worked"] and out["copied"] == 3
+    with fresh.pool.tx(readonly=True) as tx:
+        rows = tx.all("SELECT id, upto_id, upto_hash, verified_ok, tsa_token FROM oap.audit_checkpoints ORDER BY id")
+    adds = [k for k in fresh.storage.objects]
+    assert adds == [_base(fresh) + O.checkpoint_name(r["id"], O.copy_bytes(fresh.place.identity, r)) for r in rows]
+    stored = [json.loads(v[0]["data"]) for v in fresh.storage.objects.values()]
+    assert [s["passed"] for s in stored] == [True, True, False]       # a failed run's checkpoint is copied too
+
+
+def test_copying_again_adds_nothing_and_a_stopped_run_is_finished_by_the_next(fresh):
+    fresh.events(2)
+    fresh.checkpoint()
+    copier.copy_pending(fresh.pool, fresh.place)
+    before = {k: list(v) for k, v in fresh.storage.objects.items()}
+    again = copier.copy_pending(fresh.pool, fresh.place)
+    assert again["worked"] and again["copied"] == 0 and fresh.storage.objects == before
+    # a run that added but stopped before reading back: the next one finds it listed and adds no second copy
+    fresh.events(1)
+    fresh.checkpoint()
+    real = fresh.place.verifier.read
+    fresh.place.verifier.read = lambda name: (_ for _ in ()).throw(O.Unreachable("stopped"))
+    stopped = copier.copy_pending(fresh.pool, fresh.place)
+    fresh.place.verifier.read = real
+    assert not stopped["worked"] and len(fresh.storage.objects) == 2
+    nxt = copier.copy_pending(fresh.pool, fresh.place)
+    assert nxt["worked"] and nxt["copied"] == 0 and len(fresh.storage.objects) == 2
+    assert all(len(v) == 1 for v in fresh.storage.objects.values())
+
+
+def test_when_storage_is_down_people_keep_working_and_the_checkpoint_waits(fresh):
+    fresh.events(2)
+    fresh.storage.down = True
+    fresh.checkpoint()
+    out = copier.copy_pending(fresh.pool, fresh.place)
+    assert out["worked"] is False and "reached" in out["reason"] and out["copied"] == 0
+    fresh.events(1)                                       # work goes on
+    with fresh.pool.tx(readonly=True) as tx:
+        assert tx.val("SELECT count(*) FROM oap.audit_checkpoints") == 1
+    fresh.storage.down = False
+    assert copier.copy_pending(fresh.pool, fresh.place)["copied"] == 1
+
+
+def test_a_copy_that_does_not_read_back_locked_does_not_count(fresh):
+    fresh.events(2)
+    fresh.checkpoint()
+    real = fresh.place.verifier.lock
+    fresh.place.verifier.lock = lambda name: O.Lock(mode="GOVERNANCE", until=dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=3650))
+    out = copier.copy_pending(fresh.pool, fresh.place)
+    fresh.place.verifier.lock = real
+    assert out["worked"] is False and out["pending"] and "locked" in out["problems"][0]["problem"]
+
+
+def test_a_copy_job_never_raises_and_always_finishes(fresh, monkeypatch):
+    ctx = runner.WorkerCtx(pool=fresh.pool, settings=fresh.cfg, store=None, log=logging.getLogger("t"))
+    fresh.events(1)
+    fresh.checkpoint()
+    for _ in range(7):                                     # more failures than a job's five attempts
+        with fresh.pool.tx() as tx:
+            jid = jobs.enqueue(tx, "audit-copy", {}, dedupe_key="audit-copy")
+        assert jobs.run_one(ctx, "w", ["audit-copy"]) == (jid, "done")
+    with fresh.pool.tx(readonly=True) as tx:
+        r = tx.one("SELECT payload FROM oap.jobs WHERE id = :i", i=jid)
+    assert r["payload"]["result"]["worked"] is False and "not set up" in r["payload"]["result"]["reason"]
+    fresh.cfg.audit_copy_place = fresh.place
+    monkeypatch.setattr(copier, "copy_pending", lambda *a, **k: 1 / 0)
+    with fresh.pool.tx() as tx:
+        jid = jobs.enqueue(tx, "audit-copy", {}, dedupe_key="audit-copy")
+    assert jobs.run_one(ctx, "w", ["audit-copy"]) == (jid, "done")
+
+
+def test_the_copy_job_runs_every_fifteen_minutes():
+    rows = {n: (c, k) for n, c, k in schedules.SCHEDULES}
+    assert rows["audit-copy"] == ("*/15 * * * *", "audit-copy")
+    assert "audit-copy" in jobs.HANDLERS
+
+
+# ------------------------------------------------------------------------------------- R89: verification
+def _copied(fresh, events=3):
+    fresh.events(events)
+    fresh.checkpoint()
+    copier.copy_pending(fresh.pool, fresh.place)
+
+
+def test_with_no_place_the_answer_is_incomplete_never_pass(fresh):
+    _copied(fresh)
+    ans = compare.whole(fresh.pool, None)
+    assert ans["result"] == "INCOMPLETE" and ans["ok"] is False and ans["anchored_upto_id"] is None
+    assert ans["checks"]["chain"] == "pass" and ans["checks"]["copies_match"] == "incomplete"
+    assert compare.exit_code(ans) == 2
+
+
+def test_a_clean_copied_chain_passes_and_says_nothing_anchors_it_without_ts_cert(fresh):
+    _copied(fresh)
+    ans = compare.whole(fresh.pool, fresh.place)
+    assert ans["result"] == "PASS" and ans["ok"] is True and compare.exit_code(ans) == 0
+    assert set(ans["checks"].values()) == {"pass"}
+    assert ans["anchored_upto_id"] is None and "Nothing anchors" in ans["anchor_note"]
+    oc = ans["outside_copy"]
+    assert oc["newest_copy"]["checkpoint_id"] == 1 and oc["uncopied_checkpoint_ids"] == [] and oc["copying_began_at"]
+    assert "can't show what changed before" in oc["note"]
+    for k in ("checked", "first_bad_id", "reason", "last_id", "retired_upto_ids", "last_checkpoint"):
+        assert k in ans                                    # nothing X-03 answered before is removed
+
+
+def test_the_database_owner_removing_the_newest_checkpoint_is_found(fresh):
+    _copied(fresh)
+    fresh.events(2)
+    fresh.checkpoint()
+    copier.copy_pending(fresh.pool, fresh.place)
+    fresh.owner("DELETE FROM oap.audit_checkpoints WHERE id = (SELECT max(id) FROM oap.audit_checkpoints)")
+    ans = compare.whole(fresh.pool, fresh.place)
+    assert ans["result"] == "FAIL" and ans["ok"] is False and compare.exit_code(ans) == 1
+    assert ans["checks"]["copies_match"] == "fail" and "no longer holds checkpoint 2" in ans["reason"]
+
+
+def test_the_database_owner_changing_a_checkpoint_is_found(fresh):
+    _copied(fresh)
+    fresh.owner("UPDATE oap.audit_checkpoints SET verify_note = 'x', upto_hash = :h WHERE id = 1", h=bytes(32))
+    ans = compare.whole(fresh.pool, fresh.place)
+    assert ans["result"] == "FAIL" and ans["checks"]["copies_match"] == "fail"
+
+
+def test_cutting_rows_a_copied_checkpoint_covers_is_found(fresh):
+    _copied(fresh, events=4)
+    with fresh.pool.tx() as tx:
+        tx.run("ALTER TABLE oap.audit_events DISABLE TRIGGER USER")
+        tx.run("DELETE FROM oap.audit_events WHERE id = (SELECT max(id) FROM oap.audit_events)")
+        tx.run("ALTER TABLE oap.audit_events ENABLE TRIGGER USER")
+    ans = compare.whole(fresh.pool, fresh.place)
+    assert ans["result"] == "FAIL" and ans["checks"]["checkpoints_in_chain"] == "fail"
+
+
+@pytest.mark.parametrize("tamper", ["second_version", "delete_marker", "foreign_name", "lock_gone"])
+def test_the_storage_side_tampering_is_found(fresh, tamper):
+    _copied(fresh)
+    full = next(iter(fresh.storage.objects))
+    if tamper == "second_version":
+        fresh.storage.storage_new_version(full, b"{}")
+    elif tamper == "delete_marker":
+        fresh.storage.storage_delete_marker(full)
+    elif tamper == "foreign_name":
+        fresh.storage.storage_put_raw(_base(fresh) + "notes.txt", b"hello")
+    else:
+        fresh.storage.storage_break_lock(full, mode="GOVERNANCE", until=dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=1))
+    ans = compare.whole(fresh.pool, fresh.place)
+    assert ans["result"] == "FAIL" and ans["ok"] is False
+
+
+def test_a_checkpoint_with_no_copy_yet_is_incomplete(fresh):
+    _copied(fresh)
+    fresh.events(1)
+    fresh.checkpoint()
+    ans = compare.whole(fresh.pool, fresh.place)
+    assert ans["result"] == "INCOMPLETE" and ans["outside_copy"]["uncopied_checkpoint_ids"] == [2]
+    assert ans["anchored_upto_id"] is None and compare.exit_code(ans) == 2
+
+
+@pytest.mark.parametrize("outage", ["down", "short_list"])
+def test_a_place_that_cannot_be_read_in_full_is_incomplete_never_pass(fresh, outage):
+    _copied(fresh)
+    setattr(fresh.storage, outage, True)
+    ans = compare.whole(fresh.pool, fresh.place)
+    assert ans["result"] == "INCOMPLETE" and ans["ok"] is False
+
+
+def test_part_failed_and_part_unchecked_is_fail(fresh):
+    _copied(fresh)
+    fresh.owner("UPDATE oap.audit_checkpoints SET upto_hash = :h WHERE id = 1", h=bytes(32))
+    fresh.events(1)
+    fresh.checkpoint()                                      # no copy yet: incomplete; and checkpoint 1 changed: fail
+    ans = compare.whole(fresh.pool, fresh.place)
+    assert ans["result"] == "FAIL"
+
+
+def test_a_checkpoint_copied_during_the_run_is_not_mistaken_for_tampering(fresh):
+    _copied(fresh)
+    fresh.events(1)
+    real_tx = fresh.pool.tx
+    done = []
+
+    class P:
+        def tx(self, readonly=False, repeatable=False):
+            if repeatable and not done:          # after the list, before the database read: a checkpoint is saved
+                done.append(1)
+                fresh.checkpoint()
+                copier.copy_pending(fresh.pool, fresh.place)
+            return real_tx(readonly=readonly, repeatable=repeatable)
+    ans = compare.whole(P(), fresh.place)
+    assert done and ans["result"] == "PASS", ans["reason"]
+
+
+def test_a_partial_walk_compares_nothing_and_never_anchors(fresh):
+    _copied(fresh)
+    ans = compare.whole(fresh.pool, fresh.place, from_id=2)
+    assert ans["result"] == "PARTIAL" and ans["ok"] is False and ans["anchored_upto_id"] is None
+    assert ans["outside_copy"] is None
+
+
+# --------------------------------------------------------------------------- callers: X-03, the CLI, the job
+def _sys_key(fresh, tmp_path):
+    apikeys.make_pepper_file(fresh.cfg.api_key_pepper_file)
+    pepper = apikeys.read_pepper(fresh.cfg.api_key_pepper_file)
+    with fresh.pool.tx() as tx:
+        uid = tx.val("INSERT INTO oap.users (email, firstname, lastname, validated, is_sysadmin) "
+                     "VALUES ('sys@example.com', 'Sys', 'Admin', true, true) RETURNING id")
+        tid = tx.val("INSERT INTO oap.teams (name) VALUES ('T') RETURNING id")
+        tx.run("INSERT INTO oap.memberships (user_id, team_id) VALUES (:u, :t)", u=uid, t=tid)
+        _k, key = apikeys.create(tx, pepper, uid, tid, "sys", can_write=False)
+    return key
+
+
+def test_x03_answers_the_comparison(fresh, tmp_path):
+    from fastapi.testclient import TestClient
+    from oap.main import create_app
+    key = _sys_key(fresh, tmp_path)
+    _copied(fresh)
+    with TestClient(create_app(fresh.cfg)) as client:
+        a = client.get("/api/v2/oap/audit/verify", headers={"Authorization": key}).json()
+        assert a["result"] == "INCOMPLETE" and a["ok"] is False and a["outside_copy"]["set_up"] is False
+        fresh.cfg.audit_copy_place = fresh.place
+        copier.copy_pending(fresh.pool, fresh.place)
+        b = client.get("/api/v2/oap/audit/verify", headers={"Authorization": key}).json()
+        assert b["result"] == "PASS" and b["ok"] is True and "copies_match" in b["checks"]
+        c = client.get("/api/v2/oap/audit/verify?from=2", headers={"Authorization": key}).json()
+        assert c["result"] == "PARTIAL" and c["ok"] is False
+
+
+def test_the_command_exits_0_pass_1_fail_2_incomplete_and_leaves_copying_to_the_worker(fresh, capsys):
+    fresh.events(2)
+    fresh.cfg.audit_copy_place = fresh.place
+    assert cli.audit_verify(fresh.cfg, write_checkpoint=True) == 0        # compared before its own checkpoint existed
+    out = json.loads(capsys.readouterr().out)
+    assert out["checkpoint_id"] and out["copy_job_id"] and fresh.storage.objects == {}
+    assert cli.audit_verify(fresh.cfg) == 2                               # that checkpoint has no copy yet
+    capsys.readouterr()
+    with fresh.pool.tx(readonly=True) as tx:
+        assert tx.val("SELECT count(*) FROM oap.jobs WHERE kind = 'audit-copy' AND state = 'queued'") == 1
+    copier.copy_pending(fresh.pool, fresh.place)
+    assert cli.audit_verify(fresh.cfg) == 0
+    capsys.readouterr()
+    fresh.owner("DELETE FROM oap.audit_checkpoints")
+    assert cli.audit_verify(fresh.cfg) == 1
+
+
+def test_the_nightly_job_saves_and_copies_at_once_and_notes_an_incomplete_run(fresh):
+    ctx = runner.WorkerCtx(pool=fresh.pool, settings=fresh.cfg, store=None, log=logging.getLogger("t"))
+    fresh.events(2)
+    r = handlers.audit_verify(ctx, {})
+    assert r["result"] == "INCOMPLETE" and r["copy"]["worked"] is False and "not set up" in r["copy"]["reason"]
+    with fresh.pool.tx(readonly=True) as tx:
+        cp = tx.one("SELECT verified_ok, verify_note FROM oap.audit_checkpoints ORDER BY id DESC LIMIT 1")
+    assert cp["verified_ok"] is True and "outside comparison was not complete" in cp["verify_note"]
+    fresh.cfg.audit_copy_place = fresh.place
+    fresh.events(1)
+    r = handlers.audit_verify(ctx, {})
+    assert r["copy"]["worked"] and r["copy"]["copied"] == 2           # the earlier checkpoint and this one
+    assert compare.whole(fresh.pool, fresh.place)["result"] == "PASS"
+
+
+def test_a_run_that_fails_on_the_copy_is_recorded_as_failed(fresh):
+    ctx = runner.WorkerCtx(pool=fresh.pool, settings=fresh.cfg, store=None, log=logging.getLogger("t"))
+    fresh.cfg.audit_copy_place = fresh.place
+    fresh.events(2)
+    handlers.audit_verify(ctx, {})
+    fresh.owner("UPDATE oap.audit_checkpoints SET upto_hash = :h", h=bytes(32))
+    fresh.events(1)
+    r = handlers.audit_verify(ctx, {})
+    assert r["result"] == "FAIL" and r["ok"] is False
+    with fresh.pool.tx(readonly=True) as tx:
+        cp = tx.one("SELECT upto_id, verified_ok FROM oap.audit_checkpoints ORDER BY id DESC LIMIT 1")
+    assert cp["verified_ok"] is False and cp["upto_id"] < 0

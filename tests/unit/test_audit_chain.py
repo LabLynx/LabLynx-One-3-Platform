@@ -118,7 +118,8 @@ def test_one_altered_row_is_named_by_the_verifier_and_by_x03(base_params, tmp_pa
             con.run("COMMIT")
             cfg = settings_mod.Settings(database_url="postgresql:///%s" % name, api_key_pepper_file=pepper_file,
                                         files_root=str(tmp_path / "files"), base_url="http://testserver",
-                                        pool_size=2, rate_burst=0)
+                                        pool_size=2, rate_burst=0,
+                                        audit_copy_place=_stand_in_place())
             with TestClient(create_app(cfg)) as client:
                 h = {"Authorization": key}
                 good = client.get("/api/v2/oap/audit/verify", headers=h).json()
@@ -130,9 +131,12 @@ def test_one_altered_row_is_named_by_the_verifier_and_by_x03(base_params, tmp_pa
                 assert not res["ok"] and res["first_bad_id"] == victim and "stored hash" in res["reason"]
                 bad = client.get("/api/v2/oap/audit/verify", headers=h).json()
                 assert bad["ok"] is False and bad["first_bad_id"] == victim
-                # a partial walk that starts after the damage passes; one that covers it does not
-                assert client.get("/api/v2/oap/audit/verify", params={"from": victim + 1}, headers=h).json()["ok"]
-                assert not client.get("/api/v2/oap/audit/verify", params={"to": victim}, headers=h).json()["ok"]
+                # a partial walk that starts after the damage finds the chain whole there; one that covers it does not.
+                # Neither is ever ok or PASS: a partial walk says PARTIAL and compares nothing (#103 R89 (4), (7)).
+                after = client.get("/api/v2/oap/audit/verify", params={"from": victim + 1}, headers=h).json()
+                assert after["result"] == "PARTIAL" and after["checks"]["chain"] == "pass" and after["ok"] is False
+                upto = client.get("/api/v2/oap/audit/verify", params={"to": victim}, headers=h).json()
+                assert upto["result"] == "PARTIAL" and upto["checks"]["chain"] == "fail" and upto["ok"] is False
 
                 # a forger who also rewrites the row's own hash is caught at the next row
                 _tamper(con, "UPDATE oap.audit_events SET hash = sha256(prev_hash || convert_to("
@@ -159,7 +163,7 @@ def test_deleting_a_row_breaks_the_chain_at_the_next_one(base_params):
             con.close()
 
 
-def test_checkpoint_records_the_verified_head(base_params, pool, client, world):
+def test_checkpoint_records_the_verified_head(base_params, cfg, pool, client, world):
     client.post("/api/v2/experiments", json={"title": "checkpoint"}, headers=world.h("alice"))
     with pool.tx() as tx:
         res = V.verify(tx)
@@ -169,6 +173,9 @@ def test_checkpoint_records_the_verified_head(base_params, pool, client, world):
         cp = V.last_checkpoint(tx)
         assert cp["upto_id"] == res["last_id"] and cp["verified_ok"] == 1 and cp["upto_hash"] == res["last_hash"]
         assert V.checkpoint(tx, res) is None          # the same head is recorded once
+    from oap.audit import copier
+    assert client.get("/api/v2/oap/audit/verify", headers=world.h("sys")).json()["result"] == "INCOMPLETE"   # no copy yet
+    assert copier.copy_pending(pool, cfg.audit_copy_place)["worked"]          # the worker's audit-copy job (#103 R88)
     j = client.get("/api/v2/oap/audit/verify", headers=world.h("sys")).json()
     assert j["ok"] is True and j["last_checkpoint"]["upto_id"] == res["last_id"]
 
@@ -213,3 +220,9 @@ def test_until_a_date_alone_takes_in_the_whole_of_that_day(client, world):
     none = client.get("/api/v2/oap/audit", params={"since": today, "until": today + " 00:00:00"},
                       headers=world.h("sys")).json()["events"]
     assert none == [] or all(str(e["at"])[:19] <= today + " 00:00:00" for e in none)
+
+
+def _stand_in_place():
+    """The outside audit copy, set up as on every installation of a release (#103 R72, R87): the test storage stand-in."""
+    from audit_copy_stand_in import Storage, place
+    return place(Storage())

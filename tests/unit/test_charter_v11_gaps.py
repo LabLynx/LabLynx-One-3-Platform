@@ -241,7 +241,8 @@ def test_a55_the_chain_holds_across_the_migration_and_names_an_altered_applicati
             apikeys.make_pepper_file(pepper_file)
             cfg = settings_mod.Settings(database_url="postgresql:///%s" % name, api_key_pepper_file=pepper_file,
                                         files_root=str(tmp_path / "files"), base_url="http://testserver",
-                                        timezone="America/Chicago", pool_size=2, rate_burst=0)
+                                        timezone="America/Chicago", pool_size=2, rate_burst=0,
+                                        audit_copy_place=_stand_in_place())
             pool = db.Pool(cfg.db_params(), size=2)
             world = World(cfg, pool)
             app = _application_key(pool, cfg, world.teams["A"], "module-chain")
@@ -817,3 +818,9 @@ def test_r37_a_metadata_change_that_changes_nothing_writes_no_row(client, world,
     r = client.patch("%s/%d" % (ENTRIES, eid), json={"action": "updatemetadatafield", "pH": "7"}, headers=world.h("alice"))
     assert r.status_code == 200, r.text
     assert _updates_since(pool, top, eid) == []
+
+
+def _stand_in_place():
+    """The outside audit copy, set up as on every installation of a release (#103 R72, R87): the test storage stand-in."""
+    from audit_copy_stand_in import Storage, place
+    return place(Storage())

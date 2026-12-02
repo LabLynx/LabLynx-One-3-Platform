@@ -167,3 +167,19 @@ def verify(tx, p, q):
             "reason": res["reason"], "last_id": res["last_id"], "anchored_upto_id": res["anchored_upto_id"],
             "retired_upto_ids": res["retired_upto_ids"],
             "last_checkpoint": V.last_checkpoint(tx)}
+
+
+def verify_whole(pool, settings, p, q):
+    """X-03: the whole-chain comparison with the outside copy (#103 R89), or a partial walk with from/to. Every field the
+    answer had stays; result, checks, outside_copy, anchor_note and covered_upto_id are added."""
+    if not p.is_sysadmin:
+        raise errors.forbidden("Only a sysadmin can verify the audit log.")
+    from . import compare, outside
+    q = q or {}
+    from_id = _int(q["from"], "from") if q.get("from") else None
+    to_id = _int(q["to"], "to") if q.get("to") else None
+    try:
+        place = outside.open_place(settings)
+    except ValueError:
+        place = None                    # a place that can't be opened is the same as none: INCOMPLETE, never PASS
+    return compare.whole(pool, place, from_id=from_id, to_id=to_id)
