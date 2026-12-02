@@ -1173,6 +1173,11 @@ def apply_fields(tx, p, actor, kind, row, fields):
             tx.run("UPDATE oap.records SET body = :v, body_text = :t WHERE rid = :rid",
                    v=new, t=body_text(new), rid=row["rid"])
         elif col in ("metadata", "canread_target", "canwrite_target"):
+            if col == "metadata":                    # #103 R102 (3): formulas are a system administrator's
+                from . import formulas
+                formulas.on_change(tx, p, actor, kind, row, old, new,
+                                   signed=(tx.val("SELECT signature_count FROM oap.records WHERE rid = :r",
+                                                  r=row["rid"]) or 0) > 0)
             tx.run("UPDATE oap.records SET %s = CAST(:v AS jsonb) WHERE rid = :rid" % ident(col, RECORD_COLUMNS),
                    v=jsonb(new), rid=row["rid"])
             if col == "metadata":
@@ -1641,6 +1646,8 @@ def create(tx, p, actor, kind, body):
     if not isinstance(tags, list):
         raise errors.bad("Incorrect value for tags: a list of tag names")
 
+    from . import formulas                          # #103 R102 (3): a new record's formulas
+    formulas.on_create(p, vals["metadata"], template_metadata=meta if template else None)
     rec_id = _new_id(tx, kind)
     rid = tx.val("""
         INSERT INTO oap.records (kind_id, id, elabid, team_id, owner_id, title, date, body, body_text, body_format,
