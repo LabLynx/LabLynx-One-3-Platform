@@ -85,3 +85,29 @@ def test_the_history_leaves_the_copied_value_out_too(client, world, pool):
                         headers=world.h("sys")).status_code == 200
     seen = client.get("/api/v2/experiments/%d" % rid2, headers=world.h("alice")).json()["changelog"]
     assert any(e["target"] == "metadata_Strength" and e["content"] for e in seen)
+
+
+# ---------------------------------------------------------------------- the structured query (filters, order, totals)
+def test_the_structured_query_never_reaches_a_value_the_reader_cant_see(client, world, pool):
+    secret = _id(client.post("/api/v2/items", json={"title": "R117 query", "canread": json.dumps({"base": 10})},
+                             headers=world.h("bea")))
+    hidden = _experiment(client, world, pool, secret)
+    mine = _id(client.post("/api/v2/items", json={"title": "R117 query open"}, headers=world.h("alice")))
+    shown = _experiment(client, world, pool, mine)
+
+    def q(body):
+        r = client.post("/api/v2/oap/query", json=dict({"from": "entries"}, **body), headers=world.h("alice"))
+        assert r.status_code == 200, r.text
+        return r.json()["rows"]
+    rows = {r[0]: r[1] for r in q({"select": ["id", "meta:Strength"], "where": [{"field": "id", "op": "in",
+                                                                                   "value": [hidden, shown]}]})}
+    assert rows[hidden] is None and rows[shown] == "250"
+    found = [r[0] for r in q({"select": ["id"], "where": [{"field": "meta:Strength", "op": "=", "value": "250"},
+                                                          {"field": "id", "op": "in", "value": [hidden, shown]}]})]
+    assert found == [shown]                                           # a filter can't find it by the hidden value
+    total = q({"select": [], "aggregates": ["count"], "where": [{"field": "meta:Ratio", "op": "=", "value": "2.5"},
+                                                                {"field": "id", "op": "in", "value": [hidden, shown]}]})
+    assert total[0][-1] == 1                                          # nor can a total count it
+    plain = q({"select": ["id", "meta:Plain"], "where": [{"field": "meta:Plain", "op": "=", "value": "7"},
+                                                         {"field": "id", "op": "in", "value": [hidden, shown]}]})
+    assert sorted(r[0] for r in plain) == sorted([hidden, shown])     # a value that copies nothing stays reachable

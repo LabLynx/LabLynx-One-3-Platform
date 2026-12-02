@@ -200,6 +200,7 @@ class Compiler:
         self.source = source                # None: records. Otherwise a key of SOURCE_FIELDS.
         self.params = {}
         self._n = 0
+        self.meta_hidden = []               # (extra-field name, param key) for #103 R117's hidden rids
 
     @sql_fragment
     def param(self, value):
@@ -227,7 +228,13 @@ class Compiler:
             return LISTS[name], TYPES.get(name) is None, TYPES.get(name, "s")
         m = _META.match(name)
         if m:
-            return "(r.metadata->'extra_fields'->CAST(%s AS text)->>'value')" % self.param(m.group(1)), False, "m"
+            # #103 R117: a value this reader can't see (copied from a linked record they can't open, or worked out from
+            # one) is NULL here, so no filter, grouping, order or aggregate can reach it. The rids are filled in by run().
+            hidden = self.param([])
+            self.meta_hidden.append((m.group(1), "q%d" % self._n))
+            return ("(CASE WHEN r.rid = ANY(CAST(%s AS bigint[])) THEN NULL ELSE "
+                    "(r.metadata->'extra_fields'->CAST(%s AS text)->>'value') END)" % (hidden, self.param(m.group(1)))), \
+                False, "m"
         m = _LINK.match(name)
         if m:
             cond, perm = engine.list_filter(self.p, engine.READ, "o")
@@ -500,7 +507,35 @@ def compile_query(p, body):
     if group_by:
         sql += " GROUP BY " + ", ".join(ORDINALS[i + 1] for i in range(len(group_by)))
     sql += " ORDER BY " + ", ".join(order) + " LIMIT %s OFFSET %s" % (c.param(limit + 1), c.param(offset))
+    if c.meta_hidden:
+        c.params[HIDDEN_KEY] = {"kind_id": kind.id if kind is not None else None, "names": c.meta_hidden}
     return sql, c.params, cols, limit, (offset, keyset)
+
+
+HIDDEN_KEY = "__r117_hidden__"
+
+
+def _fill_hidden(tx, p, params):
+    """#103 R117: for each meta:<name> the query reads, the records whose value of it this reader can't see."""
+    spec = params.pop(HIDDEN_KEY, None)
+    if not spec:
+        return
+    from ..records import private_links
+    for _name, key in spec["names"]:
+        params[key] = []
+    if spec["kind_id"] is None:
+        return
+    cond, perm = engine.list_filter(p, engine.READ)
+    rows = tx.all("SELECT r.rid, r.metadata FROM oap.records r WHERE r.kind_id = :r117_k AND r.state <> 3 AND " + cond +
+                  " AND EXISTS (SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(r.metadata->'extra_fields') = 'object' "
+                  "THEN r.metadata->'extra_fields' ELSE '{}'::jsonb END) e "
+                  "WHERE e.value->>'type' IN ('items', 'experiments'))", r117_k=spec["kind_id"], **perm)
+    cache = {}
+    for r in rows:
+        _closed, hidden = private_links.hidden_fields(tx, p, r["metadata"], cache)
+        for name, key in spec["names"]:
+            if name in hidden:
+                params[key].append(r["rid"])
 
 
 def _out(v):
@@ -528,6 +563,7 @@ def run(pool, cfg, p, body):
     offset, keyset = offset if isinstance(offset, tuple) else (offset, None)
     cost_limit, timeout_ms = limits(cfg)
     with pool.tx(readonly=True) as tx:
+        _fill_hidden(tx, p, params)
         try:
             plan = tx.val("EXPLAIN (FORMAT JSON) " + sql, **params)
             if isinstance(plan, str):
