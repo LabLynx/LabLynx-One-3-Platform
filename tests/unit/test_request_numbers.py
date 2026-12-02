@@ -155,3 +155,19 @@ def test_two_at_once_make_one(client, world, pool):
     [t.join() for t in ts]
     assert _count(pool, "RN race") == 1
     assert all(c in (201, 409) for c in codes) and len({x for x, c in zip(locs, codes) if c == 201}) == 1
+
+
+@pytest.mark.parametrize("sub,body", [("steps", {"body": "RN step"}), ("comments", {"comment": "RN comment"})])
+def test_a_step_or_comment_takes_a_number(client, world, pool, sub, body):
+    a = client.post("/api/v2/experiments", json={"title": "RN parent " + sub}, headers=_h(world, "alice"))
+    rid = int(a.headers["location"].rsplit("/", 1)[1])
+    n = str(uuid.uuid4())
+    r1 = client.post("/api/v2/experiments/%d/%s" % (rid, sub), json=body, headers=_h(world, "alice", n))
+    r2 = client.post("/api/v2/experiments/%d/%s" % (rid, sub), json=body, headers=_h(world, "alice", n))
+    assert r1.status_code == r2.status_code == 201 and r1.headers["location"] == r2.headers["location"]
+    listed = client.get("/api/v2/experiments/%d/%s" % (rid, sub), headers=_h(world, "alice")).json()
+    assert len(listed) == 1
+    sid = int(r1.headers["location"].rsplit("/", 1)[1])
+    assert client.delete("/api/v2/experiments/%d/%s/%d" % (rid, sub, sid), headers=_h(world, "alice")).status_code == 204
+    assert client.post("/api/v2/experiments/%d/%s" % (rid, sub), json=body,
+                       headers=_h(world, "alice", n)).status_code == 404               # it can't be opened any more

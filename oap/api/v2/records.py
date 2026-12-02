@@ -85,8 +85,16 @@ def _still_opens(tx, c, result):
     """Whether the person can still open what a request number's first request made (#103 R37)."""
     from ...perms import engine
     row = S.fetch(tx, c.principal, K.get(result["kind"]), int(result["id"]), full=False, for_update=False)
-    return row is not None and row["state"] != 3 and not engine.out_of_reach(c.principal, row) \
-        and engine.check(c.principal, row, engine.READ)
+    if row is None or row["state"] == 3 or engine.out_of_reach(c.principal, row) or not engine.check(c.principal, row, engine.READ):
+        return False
+    sub = result.get("sub")
+    if sub == "steps":
+        return bool(tx.val("SELECT 1 FROM oap.steps WHERE id = :i AND rid = :r AND deleted_at IS NULL",
+                           i=int(result["sub_id"]), r=row["rid"]))
+    if sub == "comments":
+        return bool(tx.val("SELECT 1 FROM oap.comments WHERE id = :i AND rid = :r AND deleted_at IS NULL",
+                           i=int(result["sub_id"]), r=row["rid"]))
+    return sub is None
 
 
 @router.get("/{kind:kind}/{rec_id}", summary="Read one record")
@@ -168,9 +176,14 @@ def list_steps(kind: KindName, rec_id: int, c: Ctx = Depends(ctx)):
 
 @router.post("/{kind:kind}/{rec_id}/steps", status_code=201, summary="Add a step")
 def add_step(kind: KindName, rec_id: int, c: Ctx = Depends(ctx), body: Any = Body(None)):
+    body = body or {}
     with c.pool.tx() as tx:
-        sid = subs.add_step(tx, c.principal, c.actor, K.get(kind), rec_id, body or {})
-    return _created(c, "%s/%d/steps/%d" % (kind, rec_id, sid))
+        result, _again = RN.run(tx, c.principal, c.settings, c.request.headers.get(RN.HEADER),
+                                "POST /api/v2/{kind}/{id}/steps %s %d" % (kind, rec_id), c.principal.team_id, body,
+                                lambda: {"status": 201, "kind": kind, "id": rec_id, "sub": "steps",
+                                         "sub_id": subs.add_step(tx, c.principal, c.actor, K.get(kind), rec_id, body)},
+                                lambda r: _still_opens(tx, c, r))
+    return _created(c, "%s/%d/steps/%d" % (kind, rec_id, result["sub_id"]))
 
 
 @router.patch("/{kind:kind}/{rec_id}/steps/{step_id}", summary="Edit, finish, lock or reschedule a step")
@@ -198,9 +211,14 @@ def list_comments(kind: KindName, rec_id: int, c: Ctx = Depends(ctx)):
 @acts_for
 @for_jobs
 def add_comment(kind: KindName, rec_id: int, c: Ctx = Depends(ctx), body: Any = Body(None)):
+    body = body or {}
     with c.pool.tx() as tx:
-        cid = subs.add_comment(tx, c.principal, c.actor, K.get(kind), rec_id, body or {})
-    return _created(c, "%s/%d/comments/%d" % (kind, rec_id, cid))
+        result, _again = RN.run(tx, c.principal, c.settings, c.request.headers.get(RN.HEADER),
+                                "POST /api/v2/{kind}/{id}/comments %s %d" % (kind, rec_id), c.principal.team_id, body,
+                                lambda: {"status": 201, "kind": kind, "id": rec_id, "sub": "comments",
+                                         "sub_id": subs.add_comment(tx, c.principal, c.actor, K.get(kind), rec_id, body)},
+                                lambda r: _still_opens(tx, c, r))
+    return _created(c, "%s/%d/comments/%d" % (kind, rec_id, result["sub_id"]))
 
 
 @router.get("/{kind:kind}/{rec_id}/comments/{comment_id}", summary="Read one comment")

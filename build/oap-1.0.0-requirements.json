@@ -12,7 +12,7 @@
    "partial": [
     "tests/unit/test_request_numbers.py::"
    ],
-   "still_owed": "every other create route (tags, steps, comments, links, uploads, events, teams, users, groups, procurement, imports, application data, the Core and Notebook's creates); several-item requests and jobs; backup and restore of numbers proved"
+   "still_owed": "every other create route (uploads, events, teams, users, groups, procurement and other requests, imports, application data, the package routes the rule covers); several-item requests and jobs; backup and restore of numbers proved"
   },
   "R42": {
    "checks": []

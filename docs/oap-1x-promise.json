@@ -218,11 +218,11 @@
   },
   {
    "body": "body",
-   "codes": "C",
+   "codes": "C,409",
    "covered": true,
    "id": "STP-02",
    "method": "POST",
-   "params": "",
+   "params": "; header X-OAP-Request-Number (optional, a UUID made for this one create: a repeat makes nothing and answers the first result; another request under the same number answers 409; #103 R37)",
    "path": "/api/v2/{kind}/{id}/steps",
    "reason": null,
    "response": "201"
@@ -262,11 +262,11 @@
   },
   {
    "body": "comment, immutable? (D16)",
-   "codes": "C",
+   "codes": "C,409",
    "covered": true,
    "id": "CMT-02",
    "method": "POST",
-   "params": "",
+   "params": "; header X-OAP-Request-Number (optional, a UUID made for this one create: a repeat makes nothing and answers the first result; another request under the same number answers 409; #103 R37)",
    "path": "/api/v2/{kind}/{id}/comments",
    "reason": null,
    "response": "201"
