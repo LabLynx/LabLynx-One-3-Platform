@@ -284,7 +284,7 @@ class Pool:
                     raise
         return self._idle.get(timeout=30), True
 
-    def _begin(self, readonly):
+    def _begin(self, readonly, repeatable=False):
         """A connection with its transaction begun. A connection that sat idle may have been closed by the database
         meanwhile (a database restart under a running service, or the network cutting an idle connection), and only its
         first statement finds out. Nothing of the request has run on it yet, so it is dropped and the next one tried;
@@ -292,7 +292,7 @@ class Pool:
         for _ in range(self.size + 1):
             con, reused = self._get()
             try:
-                con.run("BEGIN READ ONLY" if readonly else "BEGIN")
+                con.run(("BEGIN READ ONLY" if readonly else "BEGIN") + (" ISOLATION LEVEL REPEATABLE READ" if repeatable else ""))
                 return con
             except (InterfaceError, OSError):
                 self._put(con, broken=True)
@@ -312,8 +312,9 @@ class Pool:
         self._idle.put(con)
 
     @contextmanager
-    def tx(self, readonly=False):
-        con = self._begin(readonly)
+    def tx(self, readonly=False, repeatable=False):
+        """repeatable=True: every statement sees one snapshot of the database (a consistent view, #103 R89 (1))."""
+        con = self._begin(readonly, repeatable)
         broken = False
         try:
             tx = Tx(con, defer_audit=not readonly)

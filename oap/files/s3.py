@@ -36,6 +36,29 @@ _NS = "{http://s3.amazonaws.com/doc/2006-03-01/}"
 EMPTY_SHA = hashlib.sha256(b"").hexdigest()
 
 
+def sign_v4(access_key, secret_key, region, host_header, method, path, query, headers, payload_sha, now=None):
+    """The headers of one request signed with AWS Signature Version 4 (the Authorization header added). Shared by the
+    file store and the outside audit copy (oap/audit/outside.py), which keep their own keys and their own requests."""
+    now = now or dt.datetime.now(dt.timezone.utc)
+    amz, day = now.strftime("%Y%m%dT%H%M%SZ"), now.strftime("%Y%m%d")
+    headers = dict(headers)
+    headers.update({"host": host_header, "x-amz-date": amz, "x-amz-content-sha256": payload_sha})
+    names = sorted(k.lower() for k in headers)
+    lower = {k.lower(): str(v).strip() for k, v in headers.items()}
+    cq = "&".join("%s=%s" % (quote(k, safe="-_.~"), quote(v, safe="-_.~")) for k, v in sorted(query.items()))
+    creq = "\n".join([method, path, cq, "".join("%s:%s\n" % (n, lower[n]) for n in names), ";".join(names),
+                      payload_sha])
+    scope = "%s/%s/s3/aws4_request" % (day, region)
+    sts = "\n".join(["AWS4-HMAC-SHA256", amz, scope, hashlib.sha256(creq.encode()).hexdigest()])
+    k = hmac.new(("AWS4" + secret_key).encode(), day.encode(), hashlib.sha256).digest()
+    for part in (region, "s3", "aws4_request"):
+        k = hmac.new(k, part.encode(), hashlib.sha256).digest()
+    sig = hmac.new(k, sts.encode(), hashlib.sha256).hexdigest()
+    headers["Authorization"] = ("AWS4-HMAC-SHA256 Credential=%s/%s, SignedHeaders=%s, Signature=%s"
+                                % (access_key, scope, ";".join(names), sig))
+    return headers
+
+
 class S3Error(Exception):
     def __init__(self, status, what):
         super().__init__("S3 %s answered %d" % (what, status))
@@ -109,24 +132,7 @@ class S3Store:
         return p
 
     def _sign(self, method, path, query, headers, payload_sha):
-        now = dt.datetime.now(dt.timezone.utc)
-        amz, day = now.strftime("%Y%m%dT%H%M%SZ"), now.strftime("%Y%m%d")
-        headers = dict(headers)
-        headers.update({"host": self._hostheader(), "x-amz-date": amz, "x-amz-content-sha256": payload_sha})
-        names = sorted(k.lower() for k in headers)
-        lower = {k.lower(): str(v).strip() for k, v in headers.items()}
-        cq = "&".join("%s=%s" % (quote(k, safe="-_.~"), quote(v, safe="-_.~")) for k, v in sorted(query.items()))
-        creq = "\n".join([method, path, cq, "".join("%s:%s\n" % (n, lower[n]) for n in names), ";".join(names),
-                          payload_sha])
-        scope = "%s/%s/s3/aws4_request" % (day, self.region)
-        sts = "\n".join(["AWS4-HMAC-SHA256", amz, scope, hashlib.sha256(creq.encode()).hexdigest()])
-        k = hmac.new(("AWS4" + self._sk).encode(), day.encode(), hashlib.sha256).digest()
-        for part in (self.region, "s3", "aws4_request"):
-            k = hmac.new(k, part.encode(), hashlib.sha256).digest()
-        sig = hmac.new(k, sts.encode(), hashlib.sha256).hexdigest()
-        headers["Authorization"] = ("AWS4-HMAC-SHA256 Credential=%s/%s, SignedHeaders=%s, Signature=%s"
-                                    % (self._ak, scope, ";".join(names), sig))
-        return headers
+        return sign_v4(self._ak, self._sk, self.region, self._hostheader(), method, path, query, headers, payload_sha)
 
     def _request(self, method, key=None, query=None, body=None, payload_sha=EMPTY_SHA, headers=None, stream=False):
         query = query or {}
