@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
+"""#103 R117 (#9 R40): a value copied from a linked record the reader can't open is left out of every record answer,
+in the fx-used token too, with every result that depends on it; the saved values never change."""
+import json
+
+
+def _id(r):
+    assert r.status_code == 201, r.text
+    return int(r.headers["location"].rsplit("/", 1)[1])
+
+
+def _meta(link_id):
+    return {"extra_fields": {
+        "Material": {"type": "items", "value": str(link_id)},
+        "Force": {"type": "number", "value": "100"},
+        "Strength": {"type": "number", "value": "250",
+                     "description": "[fx: Material > Minimum tensile strength * 1 -> MPa, 0 dp] "
+                                    "[fx-used: Material > Minimum tensile strength = 250 MPa on 2026-08-25]"},
+        "Ratio": {"type": "number", "value": "2.5", "description": "[fx: Strength / Force -> x, 1 dp]"},
+        "Plain": {"type": "number", "value": "7", "description": "[fx: Force * 2 -> N, 0 dp]"}}}
+
+
+def _experiment(client, world, pool, link_id):
+    rid = _id(client.post("/api/v2/experiments", json={"title": "R117 test"}, headers=world.h("sys")))
+    with pool.tx() as tx:                    # as the module saved it (a formula is a system administrator's to write)
+        tx.run("UPDATE oap.records SET metadata = CAST(:m AS jsonb), team_id = :t, canread_base = 30 "
+               "WHERE kind_id = 1 AND id = :i", m=json.dumps(_meta(link_id)), t=world.teams["A"], i=rid)
+    return rid
+
+
+def test_a_reader_who_cant_open_the_linked_record_gets_unavailable_everywhere_it_shows(client, world, pool):
+    secret = _id(client.post("/api/v2/items", json={"title": "R117 material", "canread": json.dumps({"base": 10})},
+                             headers=world.h("bea")))                     # team B, its owner only
+    rid = _experiment(client, world, pool, secret)
+    for answer in (client.get("/api/v2/experiments/%d" % rid, headers=world.h("alice")).json(),
+                   next(r for r in client.get("/api/v2/experiments", params={"full": 1, "limit": 200},
+                                              headers=world.h("alice")).json() if r["id"] == rid)):
+        meta = json.loads(answer["metadata"])
+        f = meta["extra_fields"]
+        assert f["Strength"]["value"] is None and f["Strength"]["state"] == "unavailable"
+        assert f["Ratio"]["value"] is None and f["Ratio"]["state"] == "unavailable"     # through another result
+        assert f["Plain"]["value"] == "7" and "state" not in f["Plain"]                  # no linked value in it
+        assert "250 MPa" not in json.dumps(answer.get("metadata_decoded") or meta)
+        assert "= unavailable]" in f["Strength"]["description"]
+    with pool.tx(readonly=True) as tx:                                     # the saved values never change
+        saved = tx.val("SELECT metadata FROM oap.records WHERE kind_id = 1 AND id = :i", i=rid)
+    assert saved["extra_fields"]["Strength"]["value"] == "250" and "250 MPa" in saved["extra_fields"]["Strength"]["description"]
+
+
+def test_a_reader_who_can_open_it_sees_the_values(client, world, pool):
+    mine = _id(client.post("/api/v2/items", json={"title": "R117 open material"}, headers=world.h("alice")))
+    rid = _experiment(client, world, pool, mine)
+    f = json.loads(client.get("/api/v2/experiments/%d" % rid, headers=world.h("alice")).json()["metadata"])["extra_fields"]
+    assert f["Strength"]["value"] == "250" and "250 MPa" in f["Strength"]["description"]
+
+
+def test_a_linked_record_that_no_longer_exists_is_unavailable(client, world, pool):
+    rid = _experiment(client, world, pool, 987654)
+    f = json.loads(client.get("/api/v2/experiments/%d" % rid, headers=world.h("alice")).json()["metadata"])["extra_fields"]
+    assert f["Strength"]["state"] == "unavailable" and f["Ratio"]["state"] == "unavailable"

@@ -306,6 +306,15 @@ _ORDER = {"id": "r.id", "date": "r.date", "title": "r.title", "lastchange": "r.m
 
 
 def list_records(tx, p, kind, q, as_text=False):
+    rows = _list_records(tx, p, kind, q, as_text)
+    if rows and isinstance(rows[0], dict):     # #103 R117: a row that carries metadata, as this reader may see it
+        from . import private_links
+        cache = {}
+        rows = [private_links.redact_answer(tx, p, r, cache) if r.get("metadata") is not None else r for r in rows]
+    return rows
+
+
+def _list_records(tx, p, kind, q, as_text=False):
     """List records. q: the query parameters as a dict (lists for repeated ones). as_text: each row as shape_row()'s JSON
     text, written by the database, for an answer that is only sent on (a search, or full=1, still reads its rows here)."""
     where = ["r.kind_id = :l_kind"]
@@ -632,7 +641,8 @@ def full_shape(tx, p, kind, row, base_url, with_changelog=True, only=None, parts
         # oap-vocabulary: end
     if with_changelog and wanted("changelog"):
         out["changelog"] = changelog(tx, row["rid"])
-    return out
+    from . import private_links             # #103 R117: values copied from records the reader can't open stay out
+    return private_links.redact_answer(tx, p, out)
 
 
 # The parts full_shape reads one record at a time, and how each is read for many records in one statement.

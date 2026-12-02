@@ -208,7 +208,11 @@
    "checks": []
   },
   "R117": {
-   "checks": []
+   "checks": [],
+   "partial": [
+    "tests/unit/test_r117_private_links.py::"
+   ],
+   "still_owed": "history (changelog old and new values), search, filters, sorting and totals, exports, PDFs and saved files, the structured query, recalculation from frozen copies on save (#9 R81, R82), and recording the view before showing (R107, step 5.10). Done: every JSON record answer (REC-01 full or search, REC-03, the batch read)."
   },
   "R118": {
    "checks": []
