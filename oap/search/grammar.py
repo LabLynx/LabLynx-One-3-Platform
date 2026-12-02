@@ -63,8 +63,13 @@ def like_escape(text):
 
 
 class Compiler:
-    def __init__(self):
+    def __init__(self, private=False):
         self.params = {}
+        # #103 R117: with private, a word never matches a value the reader can't see (on records where something is
+        # hidden from them, words match the title, body and identifiers only), and extrafield.<name> reads NULL where
+        # that field's value is hidden. The caller fills :l_r117_any and each name's list (hidden_names).
+        self.private = private
+        self.hidden_names = []
 
     def p(self, value):
         name = "s%d" % len(self.params)
@@ -122,7 +127,7 @@ class Compiler:
         tok = self.toks[self.i][1]
         self.i += 1
         if kind == "phrase":
-            return self.contains("r.search_text", tok)
+            return self.word(tok)
         m = re.match(r'^([a-z_]+)(?:\."((?:[^"\\]|\\.)*)")?:(.*)$', tok)
         if m and m.group(1) in FIELDS:
             field, sub, value = m.group(1), m.group(2), m.group(3)
@@ -130,7 +135,16 @@ class Compiler:
                 value = '"%s"' % self.toks[self.i][1].replace('"', '\\"')
                 self.i += 1
             return self.filter(field, _unquote(sub) if sub is not None else None, value)
-        return self.contains("r.search_text", tok)
+        return self.word(tok)
+
+    def word(self, text):
+        """A word on search_text, which the trigram index serves; with private, on a record where something is hidden
+        from the reader it must also be in the title, body or identifiers."""
+        if not self.private:
+            return self.contains("r.search_text", text)
+        ph = self.p("%" + like_escape(text) + "%")
+        return ("(r.search_text ILIKE %s AND (r.rid <> ALL(CAST(:l_r117_any AS bigint[])) OR concat_ws(' ', r.title, "
+                "r.body_text, CAST(r.custom_id AS text), r.elabid) ILIKE %s))" % (ph, ph))
 
     # -- filters -----------------------------------------------------------------------------
     def filter(self, field, sub, raw):
@@ -187,6 +201,10 @@ class Compiler:
             if not sub:
                 raise SearchError('extrafield needs a name: extrafield."Name":value')
             col = "(r.metadata->'extra_fields'->%s->>'value')" % self.p(sub)
+            if self.private:
+                key = self.p([])
+                self.hidden_names.append((sub, key[1:]))
+                col = "(CASE WHEN r.rid = ANY(CAST(%s AS bigint[])) THEN NULL ELSE %s END)" % (key, col)
             if op == "=" and not mo:
                 return "%s ILIKE %s" % (col, self.p("%" + like_escape(value) + "%"))
             return "%s %s %s" % (col, op, self.p(value))
@@ -208,7 +226,8 @@ def _date(v):
 
 
 @sql_fragment
-def compile_extended(text):
-    """(SQL condition, params) for an `extended` expression."""
-    c = Compiler()
-    return c.parse(text), c.params
+def compile_extended(text, private=False):
+    """(SQL condition, params, [(extra-field name, param key)]) for an `extended` expression. With private, the caller
+    fills in :l_r117_any and each name's hidden rids (#103 R117); without, the list is empty."""
+    c = Compiler(private)
+    return c.parse(text), c.params, c.hidden_names

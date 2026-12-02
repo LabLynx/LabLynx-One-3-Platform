@@ -111,3 +111,26 @@ def test_the_structured_query_never_reaches_a_value_the_reader_cant_see(client, 
     plain = q({"select": ["id", "meta:Plain"], "where": [{"field": "meta:Plain", "op": "=", "value": "7"},
                                                          {"field": "id", "op": "in", "value": [hidden, shown]}]})
     assert sorted(r[0] for r in plain) == sorted([hidden, shown])     # a value that copies nothing stays reachable
+
+
+# --------------------------------------------------------------------------------------------- the extended search
+def test_the_extended_search_never_finds_a_record_by_a_value_the_reader_cant_see(client, world, pool):
+    secret = _id(client.post("/api/v2/items", json={"title": "R117 ext", "canread": json.dumps({"base": 10})},
+                             headers=world.h("bea")))
+    hidden = _experiment(client, world, pool, secret)
+    mine = _id(client.post("/api/v2/items", json={"title": "R117 ext open"}, headers=world.h("alice")))
+    shown = _experiment(client, world, pool, mine)
+    for rid, item in ((hidden, secret), (shown, mine)):              # values written as the module saves them
+        m = _meta(item)
+        m["extra_fields"]["Strength"]["value"] = "8642"
+        assert client.patch("/api/v2/experiments/%d" % rid, json={"metadata": json.dumps(m)},
+                            headers=world.h("sys")).status_code == 200
+
+    def found(expr):
+        r = client.get("/api/v2/experiments", params={"extended": expr, "limit": 200}, headers=world.h("alice"))
+        assert r.status_code == 200, r.text
+        return {x["id"] for x in r.json()} & {hidden, shown}
+    assert found('extrafield."Strength":8642') == {shown}
+    assert found("8642") == {shown}                                   # a word in search_text, too
+    assert found('extrafield."Plain":7') == {hidden, shown}           # a value that copies nothing stays findable
+    assert found('"R117 test"') == {hidden, shown}                    # and the visible text finds both

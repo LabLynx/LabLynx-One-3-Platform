@@ -314,6 +314,15 @@ def list_records(tx, p, kind, q, as_text=False):
     return rows
 
 
+def _r117_hidden(tx, p, kind, names, sp):
+    """Fill the extended search's hidden-value parameters (#103 R117; grammar.Compiler with private)."""
+    from . import private_links
+    every, by_name = private_links.hidden_rids(tx, p, kind.id, [n for n, _k in names])
+    sp["l_r117_any"] = every
+    for name, key in names:
+        sp[key] = by_name[name]
+
+
 def _list_records(tx, p, kind, q, as_text=False):
     """List records. q: the query parameters as a dict (lists for repeated ones). as_text: each row as shape_row()'s JSON
     text, written by the database, for an answer that is only sent on (a search, or full=1, still reads its rows here)."""
@@ -397,9 +406,10 @@ def _list_records(tx, p, kind, q, as_text=False):
         search = True
     if q.get("extended"):
         try:
-            sql, sp = grammar.compile_extended(str(q["extended"]))
+            sql, sp, names = grammar.compile_extended(str(q["extended"]), private=True)
         except grammar.SearchError as e:
             raise errors.bad(str(e))
+        _r117_hidden(tx, p, kind, names, sp)   # #103 R117: the search never finds a value the reader can't see
         where.append(sql)
         params.update(sp)
         search = True

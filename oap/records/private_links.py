@@ -158,3 +158,22 @@ def redact_answer(tx, p, out, cache=None):
     if "metadata_decoded" in out:
         out["metadata_decoded"] = view
     return out
+
+
+def hidden_rids(tx, p, kind_id, names=()):
+    """(rids of this kind where the reader can't see some value, {name: rids where that field's value is hidden}),
+    over the records the reader may read that have a link field. For the structured query and the extended search."""
+    cond, perm = engine.list_filter(p, engine.READ)
+    rows = tx.all("SELECT r.rid, r.metadata FROM oap.records r WHERE r.kind_id = :r117_k AND r.state <> 3 AND " + cond +
+                  " AND EXISTS (SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(r.metadata->'extra_fields') = 'object' "
+                  "THEN r.metadata->'extra_fields' ELSE '{}'::jsonb END) e "
+                  "WHERE e.value->>'type' IN ('items', 'experiments'))", r117_k=kind_id, **perm)
+    cache, every, by_name = {}, [], {n: [] for n in names}
+    for r in rows:
+        closed, hidden = hidden_fields(tx, p, r["metadata"], cache)
+        if closed:
+            every.append(r["rid"])
+        for n in names:
+            if n in hidden:
+                by_name[n].append(r["rid"])
+    return every, by_name

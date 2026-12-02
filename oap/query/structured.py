@@ -525,17 +525,9 @@ def _fill_hidden(tx, p, params):
         params[key] = []
     if spec["kind_id"] is None:
         return
-    cond, perm = engine.list_filter(p, engine.READ)
-    rows = tx.all("SELECT r.rid, r.metadata FROM oap.records r WHERE r.kind_id = :r117_k AND r.state <> 3 AND " + cond +
-                  " AND EXISTS (SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(r.metadata->'extra_fields') = 'object' "
-                  "THEN r.metadata->'extra_fields' ELSE '{}'::jsonb END) e "
-                  "WHERE e.value->>'type' IN ('items', 'experiments'))", r117_k=spec["kind_id"], **perm)
-    cache = {}
-    for r in rows:
-        _closed, hidden = private_links.hidden_fields(tx, p, r["metadata"], cache)
-        for name, key in spec["names"]:
-            if name in hidden:
-                params[key].append(r["rid"])
+    _every, by_name = private_links.hidden_rids(tx, p, spec["kind_id"], [n for n, _k in spec["names"]])
+    for name, key in spec["names"]:
+        params[key] = by_name[name]
 
 
 def _out(v):
