@@ -30,6 +30,7 @@ from ...records import lookups as L
 from ...records import service as S
 from ...records import subs
 from .. import convertors  # noqa: F401
+from ...records import request_numbers as RN
 from ..deps import Ctx, acts_for, ctx, for_jobs, query_dict, reads_only
 
 router = APIRouter(prefix="/api/v2/oap", tags=["additions"])
@@ -424,9 +425,15 @@ def history_note(kind: str, rec_id: int, c: Ctx = Depends(ctx), body: Any = Body
         raise errors.bad("Incorrect value for text: at most 10000 characters (target 200)")
     k = K.own(kind)
     with c.pool.tx() as tx:
-        row = subs._record(tx, c.principal, k, rec_id)
-        eid = audit.write(tx, c.actor, "record.note", kind_id=k.id, record_id=row["id"], rid=row["rid"],
-                          team_id=row["team_id"], target=target or "note", new=text, at_once=True)
+        def make():
+            row = subs._record(tx, c.principal, k, rec_id)
+            return audit.write(tx, c.actor, "record.note", kind_id=k.id, record_id=row["id"], rid=row["rid"],
+                               team_id=row["team_id"], target=target or "note", new=text, at_once=True)
+
+        def still(eid):
+            subs._record(tx, c.principal, k, rec_id, right="r", for_update=False)
+        eid = RN.create_once(c, tx, "POST /api/v2/oap/{kind}/{id}/notes %s %d" % (kind, rec_id), c.principal.team_id,
+                             {"target": target, "text": text}, make, still)
     return Response(status_code=201, headers={
         "Location": c.location("oap/%s/%d/changelog?cursor=%d" % (kind, rec_id, eid))})
 

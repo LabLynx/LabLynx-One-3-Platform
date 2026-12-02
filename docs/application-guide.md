@@ -369,8 +369,9 @@ you can still open what it made; otherwise it answers as for an item that doesn'
 different route, team or content answers 409 and makes nothing, and so does a repeat while the first is still
 running past a short wait. Every check (sign-in, team, permission, read-only) runs first, as for a new request. A
 number belongs to the person (and the application the request comes through); the same number from someone else is a
-separate number. Numbers are kept for good and never appear in an answer or a log. Today the record, copy, step,
-comment, booking, to-do, group, compound, team, user, storage unit and request-action creates take one (each catalog entry says so); a request
+separate number. Numbers are kept for good and never appear in an answer or a log. Every route that makes something takes one: records, copies, steps, comments, uploads and new versions, imports,
+bookings, request actions, to-dos, groups, compounds, storage units, teams, users, history notes and queued mail
+(each catalog entry says so). A repeated import answers how many of its records you can still open. A request
 without one works as before.
 
 ## How fast you may call

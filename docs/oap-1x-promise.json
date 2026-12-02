@@ -90,7 +90,7 @@
    "what": "the fields and answers of R117, R119 and R120"
   },
   {
-   "built": false,
+   "built": true,
    "requirement": "#103 R37",
    "what": "R37's optional request number with its answers"
   },
@@ -317,11 +317,11 @@
   },
   {
    "body": "multipart",
-   "codes": "201,400,401,403,413,423",
+   "codes": "201,400,401,403,413,423,409",
    "covered": true,
    "id": "UPL-02",
    "method": "POST",
-   "params": "",
+   "params": "; header X-OAP-Request-Number (optional, a UUID made for this one create: a repeat makes nothing and answers the first result; another request under the same number answers 409; #103 R37)",
    "path": "/api/v2/{kind}/{id}/uploads",
    "reason": null,
    "response": "201, Location"
@@ -339,11 +339,11 @@
   },
   {
    "body": "multipart: file, action=replace",
-   "codes": "201,400,401,403,404,423",
+   "codes": "201,400,401,403,404,423,409",
    "covered": true,
    "id": "UPL-04",
    "method": "POST",
-   "params": "",
+   "params": "; header X-OAP-Request-Number (optional, a UUID made for this one create: a repeat makes nothing and answers the first result; another request under the same number answers 409; #103 R37)",
    "path": "/api/v2/{kind}/{id}/uploads/{upload_id}",
    "reason": null,
    "response": "201, Location of the new version"
@@ -1373,11 +1373,11 @@
   },
   {
    "body": "multipart: file, entity_type?, category?, owner?",
-   "codes": "201,400,401,403,413",
+   "codes": "201,400,401,403,413,409",
    "covered": true,
    "id": "IMP-02",
    "method": "POST",
-   "params": "",
+   "params": "; header X-OAP-Request-Number (optional, a UUID made for this one create: a repeat makes nothing and answers the first result; another request under the same number answers 409; #103 R37)",
    "path": "/api/v2/import",
    "reason": null,
    "response": "201, number created in the id position"
@@ -1516,11 +1516,11 @@
   },
   {
    "body": "{target, text}",
-   "codes": "C",
+   "codes": "C,409",
    "covered": true,
    "id": "X-12",
    "method": "POST",
-   "params": "",
+   "params": "; header X-OAP-Request-Number (optional, a UUID made for this one create: a repeat makes nothing and answers the first result; another request under the same number answers 409; #103 R37)",
    "path": "/api/v2/oap/{kind}/{id}/notes",
    "reason": null,
    "response": "201"
@@ -1538,11 +1538,11 @@
   },
   {
    "body": "{to, subject, text, html?}",
-   "codes": "202,400,401,403",
+   "codes": "202,400,401,403,409",
    "covered": true,
    "id": "X-14",
    "method": "POST",
-   "params": "",
+   "params": "; header X-OAP-Request-Number (optional, a UUID made for this one create: a repeat makes nothing and answers the first result; another request under the same number answers 409; #103 R37)",
    "path": "/api/v2/oap/mail",
    "reason": null,
    "response": "202"

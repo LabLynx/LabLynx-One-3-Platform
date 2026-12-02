@@ -87,10 +87,11 @@ def run(tx, p, settings, header_value, route, team_id, content, make, still_open
         tx.run("ROLLBACK TO SAVEPOINT request_number_checks")
         if queued is not None:
             tx._audit = queued
-        # Sign-in, team, permission, read_only, locks and the rest answer as for a new request. A 400 or 409 about the
-        # content (a name already used) is what the first request's own item causes, so it doesn't stop a repeat;
-        # the comparison below still refuses any request that isn't the same.
-        if ex.status not in (400, 409) or header_value is None or _parse(header_value) is None:
+        # Sign-in, team, permission, read_only, locks and the rest (401, 403, 423, 429, 503) answer as for a new
+        # request. A 400, 404 or 409 is what the first request's own item causes (a name already used, a file version
+        # already replaced), so it doesn't stop a repeat: the comparison below still refuses any request that isn't
+        # the same, and the first result is answered only while the person can still open it.
+        if ex.status not in (400, 404, 409) or header_value is None or _parse(header_value) is None:
             raise
     except BaseException:
         tx.run("ROLLBACK TO SAVEPOINT request_number_checks")

@@ -49,8 +49,10 @@ def _owner(tx, p, opts):
     return uid
 
 
-def _create(tx, cfg, p, actor, kind, body, owner, files=(), zf=None, budget=None):
+def _create(tx, cfg, p, actor, kind, body, owner, files=(), zf=None, budget=None, made=None):
     new_id = S.create(tx, p, actor, kind, body)
+    if made is not None:
+        made.append(new_id)                      # the ids a request number's result keeps (#103 R37)
     row = S.fetch(tx, p, kind, new_id, full=False, for_update=True)
     if owner:
         tx.run("UPDATE oap.records SET owner_id = :o WHERE rid = :rid", o=owner, rid=row["rid"])
@@ -85,7 +87,7 @@ def _common(opts):
     return body
 
 
-def run(tx, cfg, p, actor, filename, fileobj, size, opts):
+def run(tx, cfg, p, actor, filename, fileobj, size, opts, made=None):
     S._check_can_write_key(p)
     ext = os.path.splitext(filename or "")[1].lower()
     if ext not in EXTENSIONS:
@@ -132,7 +134,7 @@ def run(tx, cfg, p, actor, filename, fileobj, size, opts):
                         ef[orig] = {"type": "text", "value": v}
                 if ef:
                     body["metadata"] = {"extra_fields": ef}
-                _create(tx, cfg, p, actor, kind, body, owner)
+                _create(tx, cfg, p, actor, kind, body, owner, made=made)
         except (csv.Error, UnicodeDecodeError) as e:
             raise errors.bad("The CSV file cannot be read: %s" % type(e).__name__)
         finally:
@@ -157,7 +159,7 @@ def run(tx, cfg, p, actor, filename, fileobj, size, opts):
                     body["tags"] = r["tags"]
                 if r["extra_fields"]:
                     body["metadata"] = {"extra_fields": r["extra_fields"]}
-                _create(tx, cfg, p, actor, kind, body, owner, r["files"], zf, budget)
+                _create(tx, cfg, p, actor, kind, body, owner, r["files"], zf, budget, made=made)
                 n += 1
     if n == 0:
         raise errors.bad("Nothing to import: the file holds no records.")

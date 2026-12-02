@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 
 from ... import errors, mail
 from ...audit import writer as audit
+from ...records import request_numbers as RN
 from ..deps import Ctx, ctx
 
 router = APIRouter(tags=["ops"])
@@ -41,8 +42,17 @@ def queue_mail(c: Ctx = Depends(ctx), body: Any = Body(None)):
     if html is not None and (not isinstance(html, str) or len(html) > MAX_TEXT):
         raise errors.bad("Incorrect value for html")
     with c.pool.tx() as tx:
-        oid = mail.queue(tx, to, subject, text, html or None)
-        audit.write(tx, c.actor, "mail.queue", target="email_outbox", detail={"outbox_id": oid})
+        def make():
+            oid = mail.queue(tx, to, subject, text, html or None)
+            audit.write(tx, c.actor, "mail.queue", target="email_outbox", detail={"outbox_id": oid})
+            return oid
+
+        def still(oid):
+            if not tx.val("SELECT 1 FROM oap.email_outbox WHERE id = :i", i=oid):
+                raise errors.not_found()
+        # A repeat under the same request number sends nothing again (#103 R37).
+        oid = RN.create_once(c, tx, "POST /api/v2/oap/mail", p.team_id, {"to": to, "subject": subject, "text": text,
+                                                                          "html": html}, make, still)
     return JSONResponse({"id": oid}, status_code=202)
 
 

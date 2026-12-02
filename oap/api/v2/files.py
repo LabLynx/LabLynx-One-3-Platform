@@ -16,6 +16,7 @@ from ...exports import importer, queue as exq, render
 from ...files import store as fstore
 from ...files import uploads as U
 from ...records import kinds as K
+from ...records import request_numbers as RN
 from .. import convertors  # noqa: F401
 from ..deps import Ctx, acts_for, ctx
 
@@ -53,9 +54,12 @@ def add_upload(kind: KindName, rec_id: int, c: Ctx = Depends(ctx), file: UploadF
     with c.pool.tx(readonly=True) as tx:
         U.may_add(tx, c.principal, K.get(kind), rec_id)
     sha, size = _stored(c, file)
+    content = {"sha256": sha.hex(), "size": size, "name": file.filename, "type": file.content_type, "comment": comment}
     with c.pool.tx() as tx:
-        uid = U.add(tx, c.settings, c.principal, c.actor, K.get(kind), rec_id, file.filename, file.content_type,
-                    sha, size, comment=comment or None)
+        uid = RN.create_once(c, tx, "POST /api/v2/{kind}/{id}/uploads %s %d" % (kind, rec_id), c.principal.team_id, content,
+                             lambda: U.add(tx, c.settings, c.principal, c.actor, K.get(kind), rec_id, file.filename,
+                                           file.content_type, sha, size, comment=comment or None),
+                             lambda i: U.for_download(tx, c.principal, K.get(kind), rec_id, i))
     return Response(status_code=201, headers={"Location": c.location("%s/%d/uploads/%d" % (kind, rec_id, uid))})
 
 
@@ -78,11 +82,20 @@ def replace_upload(kind: KindName, rec_id: int, upload_id: int, c: Ctx = Depends
     if action != "replace":
         raise errors.bad("Invalid action")
     with c.pool.tx(readonly=True) as tx:
-        U.may_replace(tx, c.principal, K.get(kind), rec_id, upload_id)
+        try:
+            U.may_replace(tx, c.principal, K.get(kind), rec_id, upload_id)
+        except errors.OAPError as ex:
+            # A repeat under a request number finds the version it replaced already gone; the number decides (R37).
+            if ex.status != 404 or c.request.headers.get(RN.HEADER) is None:
+                raise
     sha, size = _stored(c, file)
+    content = {"sha256": sha.hex(), "size": size, "name": file.filename, "type": file.content_type}
     with c.pool.tx() as tx:
-        uid = U.replace(tx, c.settings, c.principal, c.actor, K.get(kind), rec_id, upload_id, file.filename,
-                        file.content_type, sha, size)
+        uid = RN.create_once(c, tx, "POST /api/v2/{kind}/{id}/uploads/{upload_id} %s %d %d" % (kind, rec_id, upload_id),
+                             c.principal.team_id, content,
+                             lambda: U.replace(tx, c.settings, c.principal, c.actor, K.get(kind), rec_id, upload_id,
+                                               file.filename, file.content_type, sha, size),
+                             lambda i: U.for_download(tx, c.principal, K.get(kind), rec_id, i))
     return Response(status_code=201, headers={"Location": c.location("%s/%d/uploads/%d" % (kind, rec_id, uid))})
 
 
@@ -150,12 +163,44 @@ def do_import(c: Ctx = Depends(ctx), file: UploadFile = File(...), entity_type: 
     fh = file.file
     fh.seek(0, 2)
     size = fh.tell()
+    opts = {"entity_type": entity_type, "category": category, "owner": owner, "canread": canread, "canwrite": canwrite}
+    number = c.request.headers.get(RN.HEADER)
+    content = dict(opts, name=file.filename, sha256=_digest(fh) if number is not None else None)
+    kind = entity_type or "experiments"
     with c.pool.tx() as tx:
-        n = importer.run(tx, c.settings, c.principal, c.actor, file.filename, fh, size,
-                         {"entity_type": entity_type, "category": category, "owner": owner,
-                          "canread": canread, "canwrite": canwrite})
+        def make():
+            made = []
+            fh.seek(0)
+            importer.run(tx, c.settings, c.principal, c.actor, file.filename, fh, size, opts, made=made)
+            return {"status": 201, "kind": kind, "ids": made}
+        result, again = RN.run(tx, c.principal, c.settings, number, "POST /api/v2/import", c.principal.team_id, content,
+                               make, lambda r: True)
+        n = len(result["ids"])
+        if again:
+            # One result for the whole request, limited to the items that person can still open (#103 R37).
+            n = sum(1 for i in result["ids"] if _opens(tx, c, result["kind"], i))
+            if n == 0:
+                raise errors.not_found()
     # as in 2.x, import answers 201 with the number of records created in the id position.
     return Response(status_code=201, headers={"Location": c.location("import/%d" % n)})
+
+
+def _digest(fh):
+    import hashlib
+    h = hashlib.sha256()
+    fh.seek(0)
+    for chunk in iter(lambda: fh.read(1 << 20), b""):
+        h.update(chunk)
+    fh.seek(0)
+    return h.hexdigest()
+
+
+def _opens(tx, c, kind, rec_id):
+    from ...perms import engine
+    from ...records import service as S
+    row = S.fetch(tx, c.principal, K.get(kind), int(rec_id), full=False, for_update=False)
+    return row is not None and row["state"] != 3 and not engine.out_of_reach(c.principal, row) \
+        and engine.check(c.principal, row, engine.READ)
 
 
 def export_response(c: Ctx, tx, kind, rows_or_ids, fmt, single=False, changelog=True):

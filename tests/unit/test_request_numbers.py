@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
 """One-use request numbers on record creates and copies (#103 R37)."""
+import os
 import threading
 import uuid
 
@@ -241,3 +242,140 @@ def test_a_storage_unit_and_a_request_action_take_a_number(client, world, pool):
     with pool.tx(readonly=True) as tx:
         assert tx.val("SELECT count(*) FROM oap.request_actions WHERE target_user_id = :u AND state = 1",
                       u=world.users["bob"]) == 1
+
+
+# ------------------------------------------------------------------------------ files and imports (#103 R37)
+def test_an_upload_and_a_replacement_take_a_number(client, world, pool):
+    a = client.post("/api/v2/experiments", json={"title": "RN files"}, headers=_h(world, "alice"))
+    rid = int(a.headers["location"].rsplit("/", 1)[1])
+    n = str(uuid.uuid4())
+    path = "/api/v2/experiments/%d/uploads" % rid
+    r1 = client.post(path, files={"file": ("a.txt", b"rn bytes")}, headers=_h(world, "alice", n))
+    r2 = client.post(path, files={"file": ("a.txt", b"rn bytes")}, headers=_h(world, "alice", n))
+    assert r1.status_code == r2.status_code == 201 and r1.headers["location"] == r2.headers["location"]
+    r3 = client.post(path, files={"file": ("a.txt", b"other bytes")}, headers=_h(world, "alice", n))
+    assert r3.status_code == 409                                       # the file is part of the content
+    assert len(client.get(path, headers=_h(world, "alice")).json()) == 1
+    up = int(r1.headers["location"].rsplit("/", 1)[1])
+    m = str(uuid.uuid4())
+    v1 = client.post("%s/%d" % (path, up), files={"file": ("a.txt", b"v2")}, data={"action": "replace"},
+                     headers=_h(world, "alice", m))
+    v2 = client.post("%s/%d" % (path, up), files={"file": ("a.txt", b"v2")}, data={"action": "replace"},
+                     headers=_h(world, "alice", m))
+    assert v1.status_code == v2.status_code == 201 and v1.headers["location"] == v2.headers["location"]
+
+
+def test_an_import_makes_its_records_once_and_a_repeat_counts_only_what_can_still_be_opened(client, world, pool):
+    text = b"Title\nRN import one\nRN import two\n"
+    n = str(uuid.uuid4())
+    r1 = client.post("/api/v2/import", files={"file": ("in.csv", text)}, data={"entity_type": "items"},
+                     headers=_h(world, "alice", n))
+    r2 = client.post("/api/v2/import", files={"file": ("in.csv", text)}, data={"entity_type": "items"},
+                     headers=_h(world, "alice", n))
+    assert r1.status_code == r2.status_code == 201 and r1.headers["location"].endswith("/import/2")
+    assert r2.headers["location"].endswith("/import/2")
+    assert _count(pool, "RN import one") == 1 and _count(pool, "RN import two") == 1
+    with pool.tx(readonly=True) as tx:
+        one = tx.val("SELECT id FROM oap.records WHERE title = 'RN import one'")
+    assert client.delete("/api/v2/items/%d" % one, headers=_h(world, "alice")).status_code == 204
+    r3 = client.post("/api/v2/import", files={"file": ("in.csv", text)}, data={"entity_type": "items"},
+                     headers=_h(world, "alice", n))
+    assert r3.status_code == 201 and r3.headers["location"].endswith("/import/1")
+    r4 = client.post("/api/v2/import", files={"file": ("in.csv", b"Title\nRN other\n")}, data={"entity_type": "items"},
+                     headers=_h(world, "alice", n))
+    assert r4.status_code == 409 and _count(pool, "RN other") == 0
+
+
+def test_a_history_note_takes_a_number(client, world, pool):
+    a = client.post("/api/v2/experiments", json={"title": "RN noted"}, headers=_h(world, "alice"))
+    rid = int(a.headers["location"].rsplit("/", 1)[1])
+    n = str(uuid.uuid4())
+    path = "/api/v2/oap/entries/%d/notes" % rid
+    r1 = client.post(path, json={"text": "RN note"}, headers=_h(world, "alice", n))
+    r2 = client.post(path, json={"text": "RN note"}, headers=_h(world, "alice", n))
+    assert r1.status_code == r2.status_code == 201 and r1.headers["location"] == r2.headers["location"]
+    with pool.tx(readonly=True) as tx:
+        assert tx.val("SELECT count(*) FROM oap.audit_events WHERE category = 'record.note' AND new_value = 'RN note'") == 1
+    from oap.audit import verify as V
+    with pool.tx(readonly=True) as tx:
+        assert V.verify(tx)["ok"]                        # the undone check run leaves the chain whole
+
+
+def test_every_numbered_route_makes_its_items_in_one_transaction_and_starts_no_job():
+    """SEVERAL ITEMS (#103 R37): a numbered request never spans transactions or a job here, so its number, fingerprint
+    and every item are saved together, and a repeat can't start a second job. A route that changes that fails here."""
+    import ast
+    import os
+    repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    found = 0
+    for rel in ("oap/api/v2/records.py", "oap/api/v2/files.py", "oap/api/v2/people.py", "oap/api/v2/events.py",
+                "oap/api/v2/teams.py", "oap/api/v2/site_admin.py", "oap/api/platform/additions.py",
+                "oap/api/platform/ops.py"):
+        src = open(os.path.join(repo, rel), encoding="utf-8").read()
+        for fn in ast.parse(src).body:
+            if not isinstance(fn, ast.FunctionDef):
+                continue
+            text = ast.get_source_segment(src, fn)
+            if "RN.run(" not in text and "RN.create_once(" not in text:
+                continue
+            found += 1
+            assert text.count("c.pool.tx()") == 1, (rel, fn.name)
+            assert "enqueue(" not in text, (rel, fn.name)
+    assert found >= 17                                # every route the guide lists
+
+
+def test_queued_mail_takes_a_number(client, world, pool):
+    n = str(uuid.uuid4())
+    body = {"to": "rn@example.com", "subject": "RN mail", "text": "once"}
+    r1 = client.post("/api/v2/oap/mail", json=body, headers=_h(world, "sys", n))
+    r2 = client.post("/api/v2/oap/mail", json=body, headers=_h(world, "sys", n))
+    assert r1.status_code == r2.status_code == 202 and r1.json() == r2.json()
+    with pool.tx(readonly=True) as tx:
+        assert tx.val("SELECT count(*) FROM oap.email_outbox WHERE subject = 'RN mail'") == 1
+
+
+def test_numbers_come_back_with_their_items_from_a_backup(base_params, tmp_path):
+    """KEEPING THEM (#103 R37): numbers are backed up and restored with the records, so an item and its number always
+    come back together. On a scratch database of its own, through the platform's own backup and restore steps."""
+    import sys as _sys
+    _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from test_audit_outside_copy import Fresh
+    from fastapi.testclient import TestClient
+    from oap import platform_step
+    from oap.auth import apikeys
+    from oap.main import create_app
+    f = Fresh(base_params, tmp_path)
+    try:
+        apikeys.make_pepper_file(f.cfg.api_key_pepper_file)
+        f.cfg.secret_key_file = str(tmp_path / "secret.key")
+        CFG.make_secret_key(f.cfg.secret_key_file)
+        with f.pool.tx() as tx:
+            uid = tx.val("INSERT INTO oap.users (email, firstname, lastname, validated) VALUES ('k@example.com', 'K', 'K', "
+                         "true) RETURNING id")
+            tid = tx.val("INSERT INTO oap.teams (name) VALUES ('K') RETURNING id")
+            tx.run("INSERT INTO oap.memberships (user_id, team_id) VALUES (:u, :t)", u=uid, t=tid)
+            tx.run("INSERT INTO oap.site_config (name, value) VALUES ('read_only', '0') ON CONFLICT DO NOTHING")
+            _k, key = apikeys.create(tx, apikeys.read_pepper(f.cfg.api_key_pepper_file), uid, tid, "k", can_write=True)
+        h = {"Authorization": key}
+        params = f.cfg.db_params()
+        shared, keep = tmp_path / "shared", tmp_path / "keep"
+        shared.mkdir()
+        with TestClient(create_app(f.cfg)) as client:
+            kept, later = str(uuid.uuid4()), str(uuid.uuid4())
+            assert client.post("/api/v2/experiments", json={"title": "RN kept"}, headers=dict(h, **{H: kept})).status_code == 201
+            platform_step.run(params, "backup:rn", str(shared), str(keep))
+            assert client.post("/api/v2/experiments", json={"title": "RN later"},
+                               headers=dict(h, **{H: later})).status_code == 201
+            platform_step.run(params, "restore:rn", str(shared), str(keep))
+            platform_step.read_only(params, False)
+            with f.pool.tx(readonly=True) as tx:
+                assert tx.val("SELECT count(*) FROM oap.records WHERE title = 'RN kept'") == 1
+                assert tx.val("SELECT count(*) FROM oap.request_numbers WHERE number = CAST(:n AS uuid)", n=kept) == 1
+                assert tx.val("SELECT count(*) FROM oap.records WHERE title = 'RN later'") == 0
+                assert tx.val("SELECT count(*) FROM oap.request_numbers WHERE number = CAST(:n AS uuid)", n=later) == 0
+            again = client.post("/api/v2/experiments", json={"title": "RN kept"}, headers=dict(h, **{H: kept}))
+            assert again.status_code == 201
+            with f.pool.tx(readonly=True) as tx:
+                assert tx.val("SELECT count(*) FROM oap.records WHERE title = 'RN kept'") == 1
+    finally:
+        f.close()

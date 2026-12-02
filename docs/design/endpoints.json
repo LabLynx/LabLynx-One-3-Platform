@@ -395,10 +395,10 @@
   "method": "POST",
   "path": "/api/v2/{kind}/{id}/uploads",
   "summary": "Attach a file (multipart: file, comment?)",
-  "params": "",
+  "params": "; header X-OAP-Request-Number (optional, a UUID made for this one create: a repeat makes nothing and answers the first result; another request under the same number answers 409; #103 R37)",
   "body": "multipart",
   "response": "201, Location",
-  "codes": "201,400,401,403,413,423",
+  "codes": "201,400,401,403,413,423,409",
   "perm": "write",
   "probes": [
    "exp.upload-add",
@@ -432,10 +432,10 @@
   "method": "POST",
   "path": "/api/v2/{kind}/{id}/uploads/{upload_id}",
   "summary": "Replace a file with a new version (multipart, action=replace)",
-  "params": "",
+  "params": "; header X-OAP-Request-Number (optional, a UUID made for this one create: a repeat makes nothing and answers the first result; another request under the same number answers 409; #103 R37)",
   "body": "multipart: file, action=replace",
   "response": "201, Location of the new version",
-  "codes": "201,400,401,403,404,423",
+  "codes": "201,400,401,403,404,423,409",
   "perm": "write; immutable refused",
   "probes": [
    "exp.upload-replace"
@@ -2071,10 +2071,10 @@
   "method": "POST",
   "path": "/api/v2/import",
   "summary": "Import a .eln (RO-Crate) or .csv file",
-  "params": "",
+  "params": "; header X-OAP-Request-Number (optional, a UUID made for this one create: a repeat makes nothing and answers the first result; another request under the same number answers 409; #103 R37)",
   "body": "multipart: file, entity_type?, category?, owner?",
   "response": "201, number created in the id position",
-  "codes": "201,400,401,403,413",
+  "codes": "201,400,401,403,413,409",
   "perm": "member; creates as the caller",
   "probes": [
    "me.import"
@@ -2296,10 +2296,10 @@
   "method": "POST",
   "path": "/api/v2/oap/{kind}/{id}/notes",
   "summary": "Write a note into the record's history without changing the record",
-  "params": "",
+  "params": "; header X-OAP-Request-Number (optional, a UUID made for this one create: a repeat makes nothing and answers the first result; another request under the same number answers 409; #103 R37)",
   "body": "{target, text}",
   "response": "201",
-  "codes": "C",
+  "codes": "C,409",
   "perm": "write",
   "probes": [
    "oap.history-note"
@@ -2331,10 +2331,10 @@
   "method": "POST",
   "path": "/api/v2/oap/mail",
   "summary": "Send an email through the site's mail server",
-  "params": "",
+  "params": "; header X-OAP-Request-Number (optional, a UUID made for this one create: a repeat makes nothing and answers the first result; another request under the same number answers 409; #103 R37)",
   "body": "{to, subject, text, html?}",
   "response": "202",
-  "codes": "202,400,401,403",
+  "codes": "202,400,401,403,409",
   "perm": "sysadmin or site-scope key",
   "probes": [
    "oap.mail"

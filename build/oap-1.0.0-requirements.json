@@ -8,11 +8,10 @@
  ],
  "in_release": {
   "R37": {
-   "checks": [],
-   "partial": [
+   "checks": [
     "tests/unit/test_request_numbers.py::"
    ],
-   "still_owed": "uploads, procurement requests, imports, application data and the package routes the rule covers (tags and links if they can make twice); several-item requests and jobs; backup and restore of numbers proved. Done: records, copies, steps, comments, bookings, to-dos, groups, compounds, teams, users, storage units, request actions."
+   "note": "Every OAP route that makes something and would make it again takes the number: records, copies, steps, comments, uploads and new versions, imports, bookings, request actions, to-dos, groups, compounds, storage units, teams, users, history notes and queued mail. Tags and links never make a second (ON CONFLICT DO NOTHING); procurement requests have no create route; application data is files, not a route; keys, sessions, tickets, exports, packages, the Host, sign-in providers and #123's held routes are the rule's exceptions. Core and the Notebook sending one with every create is #105 R12."
   },
   "R42": {
    "checks": []
