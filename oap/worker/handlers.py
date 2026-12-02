@@ -49,7 +49,9 @@ def audit_verify(ctx, job):
     out = {"ok": ans["ok"], "result": ans["result"], "checked": ans["checked"], "first_bad_id": ans["first_bad_id"],
            "checkpoint_id": ans.get("checkpoint_id"), "timestamped": ans.get("timestamped", False),
            "anchored_upto_id": ans["anchored_upto_id"], "retired_upto_ids": ans["retired_upto_ids"],
-           "checks": ans["checks"], "reason": ans["reason"], "copy": _copy_summary(ans.get("copy"))}
+           "checks": ans["checks"], "reason": ans["reason"], "copy": _copy_summary(ans.get("copy")),
+           "anchor_note": ans.get("anchor_note"),
+           "restore_records": len((ans.get("outside_copy") or {}).get("restore_records") or [])}
     _tell_admins(ctx, verify_result=out, copy_result=out["copy"])
     return out
 

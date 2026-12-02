@@ -136,3 +136,21 @@ def metrics_text(tx):
         out.append("# TYPE oap_audit_checkpoint_oldest_wait_seconds gauge\noap_audit_checkpoint_oldest_wait_seconds %d\n"
                    % int(float(oldest_wait)))
     return "".join(out)
+
+
+def state(tx):
+    """The outside copy's state for X-25 and Overview (#103 R72, R88 (5), R90 (d)), from the worker's own finished
+    jobs, never from the storage. It never changes whether the installation is healthy or ready."""
+    v = tx.one("SELECT payload->'result' AS r, finished_at FROM oap.jobs WHERE kind = 'audit-verify' AND state = 'done' "
+               "AND payload->'result' ? 'result' ORDER BY finished_at DESC, id DESC LIMIT 1")
+    lines = metrics_text(tx)
+    m = {ln.split()[0]: ln.split()[1] for ln in lines.splitlines() if ln and not ln.startswith("#")}
+    r = (v or {}).get("r") or {}
+    from .. import timefmt
+    newest = m.get("oap_audit_copy_newest_seconds")
+    return {"last_result": r.get("result"), "last_result_at": timefmt.out(v["finished_at"]) if v else None,
+            "reason": r.get("reason"), "anchor_note": r.get("anchor_note"), "restore_records": r.get("restore_records"),
+            "uncopied_checkpoints": int(m["oap_audit_checkpoints_uncopied"]),
+            "last_copy_try_ok": None if "oap_audit_copy_last_try_ok" not in m else m["oap_audit_copy_last_try_ok"] == "1",
+            "newest_copy_at": dt.datetime.fromtimestamp(int(newest), dt.timezone.utc).isoformat() if newest else None,
+            "update_hold": m.get("oap_audit_update_hold") == "1"}

@@ -206,7 +206,10 @@ def health(request: Request, c: Ctx = Depends(ctx)):
     if not c.principal.is_sysadmin:
         raise errors.forbidden("Only a sysadmin can do that.")
     ok, checks = request.app.state.readiness()
-    return {"ok": ok, "checks": checks}
+    from ...audit import copier
+    with c.pool.tx(readonly=True) as tx:
+        audit_copy = copier.state(tx)             # shown, never part of ok (#103 R88 (5))
+    return {"ok": ok, "checks": checks, "audit_copy": audit_copy}
 
 
 @router.get("/jobs", summary="The background work: jobs by state, the schedules and the newest jobs (sysadmin)")

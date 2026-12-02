@@ -41,10 +41,14 @@ export async function audit(el) {
     list.replaceChildren(rows.length ? table('Audit log, newest first', columns, rows) : h('p', { class: 'empty' }, 'Nothing matches.'));
   }
 
+  // #103 R89: PASS, FAIL or INCOMPLETE. Only PASS says the log was not altered; INCOMPLETE is never shown as either.
   const verify = () => attempt(async () => {
     const r = await call('GET', '/oap/audit/verify');
-    if (r.ok) say(`The log has not been altered: ${r.checked} entries checked.`);
-    else say(`The log has been altered. First bad entry: ${r.first_bad_id}. ${r.reason || ''}`.trim(), false);
+    const restores = (r.outside_copy && r.outside_copy.restore_records) || [];
+    const restoreText = restores.length ? ` ${restores.length} restore record(s) set aside ${restores.reduce((n, x) => n + x.set_aside, 0)} copies: the history has a recorded break.` : '';
+    if (r.result === 'PASS') say(`Passed: the log matches its outside copy. ${r.checked} entries checked. ${r.anchor_note || ''}${restoreText}`.trim());
+    else if (r.result === 'FAIL') say(`Failed: the log or its outside copy was altered or is missing. ${r.reason || ''}${restoreText}`.trim(), false);
+    else say(`Incomplete: a comparison couldn't be made, so nothing is proved either way. ${r.reason || ''}${restoreText}`.trim(), false);
   });
 
   await load();

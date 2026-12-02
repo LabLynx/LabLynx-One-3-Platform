@@ -6,6 +6,15 @@ import { h, tile } from './ui.js';
 const CHECKS = { database: 'Database', migrations: 'Migrations', file_store: 'File store', api_key_pepper: 'API key check',
   secret_sealing_key: 'Secret-sealing key' };
 
+// #103 R72, R88 (5): the outside copy's state. Only a PASS is good; it never changes Health.
+function auditTile(a) {
+  if (!a) return tile('Audit log', 'Unknown', 'bad');
+  if (a.update_hold) return tile('Audit log', 'Held for an update', 'bad');
+  if (a.last_result === 'PASS' && !a.uncopied_checkpoints) return tile('Audit log', 'Protected', 'good');
+  if (a.last_result === 'FAIL') return tile('Audit log', 'Verification failed', 'bad');
+  return tile('Audit log', 'Not proved', 'bad');
+}
+
 export async function overview(el) {
   const [info, health] = await Promise.all([call('GET', '/info'), call('GET', '/oap/health')]);
   el.append(
@@ -15,10 +24,22 @@ export async function overview(el) {
       tile('Health', health.ok ? 'Healthy' : 'Not healthy', health.ok ? 'good' : 'bad'),
       tile('Read-only', info.read_only ? 'On' : 'Off'),
       tile('People', info.all_users_count),
-      tile('Teams', info.teams_count)),
+      tile('Teams', info.teams_count),
+      auditTile(health.audit_copy)),
     h('section', { class: 'panel' }, h('h2', null, 'Health checks'),
       h('ul', { class: 'checks' }, Object.keys(CHECKS).filter((k) => k in health.checks).map((k) => h('li', null, `${CHECKS[k]}: ${health.checks[k]}`)))),
     h('p', { class: 'lead' }, `API revision ${info.oap_api_revision}. Server time ${info.server_time} (${info.timezone}).`),
   );
+  const a = health.audit_copy;
+  if (a && (a.last_result !== 'PASS' || a.uncopied_checkpoints || a.update_hold || a.restore_records)) {
+    el.append(h('section', { class: 'panel' }, h('h2', null, 'Audit log protection'), h('ul', { class: 'checks' },
+      h('li', null, `Last whole-chain verification: ${a.last_result || 'none yet'}${a.last_result_at ? ` (${a.last_result_at})` : ''}`),
+      a.reason ? h('li', null, a.reason) : null,
+      a.anchor_note ? h('li', null, a.anchor_note) : null,
+      h('li', null, `Checkpoints with no outside copy: ${a.uncopied_checkpoints}`),
+      h('li', null, `Newest outside copy: ${a.newest_copy_at || 'none'}`),
+      a.update_hold ? h('li', null, 'An update is in progress: no checkpoint is saved or copied until it ends.') : null,
+      a.restore_records ? h('li', null, `Restore records: ${a.restore_records}. The history has a recorded break.`) : null)));
+  }
   if (info.oap_source_url) el.append(h('p', null, h('a', { href: info.oap_source_url }, 'Source code')));
 }

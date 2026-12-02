@@ -803,3 +803,36 @@ def test_from_an_updates_backup_until_it_ends_no_checkpoint_is_saved_or_copied(f
     with fresh.pool.tx(readonly=True) as tx:
         assert tx.val("SELECT count(*) FROM oap.audit_checkpoints") == 1
     assert len(fresh.storage.objects) == 1
+
+
+# ------------------------------------------------------------------- X-25 and the Admin screens (R72, R88 (5))
+def test_x25_shows_the_copy_state_and_it_never_changes_health(fresh, tmp_path):
+    from fastapi.testclient import TestClient
+    from oap.main import create_app
+    key = _sys_key(fresh, tmp_path)
+    ctx = runner.WorkerCtx(pool=fresh.pool, settings=fresh.cfg, store=None, log=logging.getLogger("t"))
+    fresh.cfg.audit_copy_place = fresh.place
+    fresh.events(2)
+    fresh.storage.down = True
+    _job(fresh, ctx, "audit-verify")
+    with TestClient(create_app(fresh.cfg)) as client:
+        a = client.get("/api/v2/oap/health", headers={"Authorization": key}).json()
+        assert a["audit_copy"]["last_result"] == "INCOMPLETE" and a["audit_copy"]["uncopied_checkpoints"] == 1
+        assert a["audit_copy"]["last_copy_try_ok"] is False and "audit_copy" not in a["checks"]
+        fresh.storage.down = False
+        _job(fresh, ctx, "audit-copy")
+        _job(fresh, ctx, "audit-verify")
+        b = client.get("/api/v2/oap/health", headers={"Authorization": key}).json()
+        assert b["audit_copy"]["last_result"] == "PASS" and b["audit_copy"]["uncopied_checkpoints"] == 0
+        assert b["ok"] == a["ok"]                                 # the copy's state never changes health
+
+
+def test_the_admin_audit_screen_never_calls_an_incomplete_run_altered():
+    here = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    with open(os.path.join(here, "admin", "js", "audit.js"), encoding="utf-8") as fh:
+        text = fh.read()
+    assert "r.result === 'PASS'" in text and "r.result === 'FAIL'" in text and "Incomplete" in text
+    assert "if (r.ok)" not in text
+    with open(os.path.join(here, "admin", "js", "overview.js"), encoding="utf-8") as fh:
+        ov = fh.read()
+    assert "audit_copy" in ov and "restore_records" in ov and "update_hold" in ov
