@@ -39,7 +39,7 @@ NOT_CATALOG = {("GET", "/healthz"), ("GET", "/readyz"), ("GET", "/metrics"), ("G
 # R91 (3)'s listed changes: added before 1.0.0 so nothing in the promise breaks. Each names the requirement it comes
 # from; `route` is how the running API is checked for it, where it is one route.
 LISTED_CHANGES = (
-    {"what": "the activity route", "requirement": "#103 R42", "route": None},
+    {"what": "the activity route", "requirement": "#103 R42", "route": ("POST", "/api/v2/oap/session/activity"), "built": True},
     {"what": "the access-recording route, its check, entries and answer", "requirement": "#103 R107 (10)", "route": None},
     {"what": "the access-grant routes", "requirement": "#103 R114 (8)", "route": None},
     {"what": "the refusal of what the screen refuses", "requirement": "#103 R102", "route": None},

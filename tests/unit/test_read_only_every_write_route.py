@@ -13,7 +13,7 @@ import pytest
 
 READ_ONLY = "This is a read-only preview of LabLynx.One 3.x."
 WRITES = ("POST", "PATCH", "PUT", "DELETE")
-NOT_DATA_WRITES = {"/api/v2/oap/session"}
+NOT_DATA_WRITES = {"/api/v2/oap/session", "/api/v2/oap/session/activity"}   # the signal moves only the idle clock (#103 R42)
 SAMPLE = {"kind": "experiments", "lookup": "experiments_status", "links": "experiments_links",
           "ownkind": "entries", "ownlookup": "entries_status"}     # by convertor, else by name
 

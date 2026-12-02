@@ -58,3 +58,18 @@ export async function signOut() {
   token = '';
   return answer && answer.logout_url;
 }
+
+// #103 R42: the activity signal. Only a person really typing, clicking, tapping or scrolling sends it, and at most once
+// a minute; no read, save or poll moves the session's idle clock. If it can't get through, the person is warned.
+let lastSignal = 0;
+export function watchActivity(warn) {
+  const signal = () => {
+    const now = Date.now();
+    if (now - lastSignal < 60000) return;
+    lastSignal = now;
+    call('POST', '/oap/session/activity').catch((e) => warn(e));
+  };
+  for (const kind of ['keydown', 'pointerdown', 'touchstart', 'wheel']) {
+    addEventListener(kind, signal, { capture: true, passive: true });
+  }
+}

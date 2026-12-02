@@ -261,6 +261,31 @@ def _check_session_limits(tx, values):
                          "total limit (%d minutes)" % (after["autologout_time"], after["cookie_validity_time"]))
 
 
+CONFIRM = "confirm_open_sessions"
+
+
+def _confirm_session_limits(tx, values, confirmed):
+    """#103 R42: a change of a session limit is confirmed in a second step that says how many open sessions it will
+    affect. The first request changes nothing and answers 409 with that number (in the message and the
+    X-OAP-Open-Sessions header); the same request sent again with confirm_open_sessions set to that number applies it.
+    If the number has moved meanwhile, the answer is 409 again with the new number."""
+    changing = [k for k in SESSION_LIMITS if k in values and str(values[k] or "") != str(value(tx, k) or "")]
+    if not changing:
+        return
+    from ..auth import sessions
+    _idle, life = sessions.limits(tx)
+    n = int(tx.val("SELECT count(*) FROM oap.sessions WHERE revoked_at IS NULL AND expires_at > now() "
+                   "AND created_at > now() - make_interval(mins => :life)", life=life) or 0)
+    try:
+        ok = confirmed is not None and int(str(confirmed)) == n
+    except ValueError:
+        ok = False
+    if not ok:
+        raise errors.OAPError(409, "Confirm the change: it applies to %d open session(s) at their next request." % n,
+                              "Send the same request again with confirm_open_sessions: %d." % n,
+                              headers={"X-OAP-Open-Sessions": str(n)})
+
+
 LOCKED_SETTINGS = frozenset(("inventory_require_edit_rights", "compounds_require_edit_rights"))
 
 
@@ -269,6 +294,8 @@ def patch_config(tx, p, actor, cfg, body):
     _writer(p)
     if not isinstance(body, dict) or not body:
         raise errors.bad("Send the settings to change as {name: value}")
+    body = dict(body)
+    confirmed = body.pop(CONFIRM, None)
     unknown = sorted(k for k in body if k not in NAMES)
     if unknown:
         raise errors.bad("Unknown setting: %s" % ", ".join(unknown[:20]))
@@ -284,6 +311,7 @@ def patch_config(tx, p, actor, cfg, body):
         if values[k] is not None and not str(values[k]).strip().isdecimal():
             raise errors.bad("Incorrect value for %s: give a whole number of days, 0 or more" % k)
     _check_session_limits(tx, values)
+    _confirm_session_limits(tx, values, confirmed)
     sealed = {}
     for k, v in values.items():
         if k in SECRETS and v not in (None, ""):

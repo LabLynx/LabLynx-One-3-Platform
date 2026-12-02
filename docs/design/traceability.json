@@ -13,11 +13,19 @@
   },
   {
    "requirement": "#103 R42",
-   "state": "no checks yet",
+   "state": "partial",
    "checks": [],
-   "partial": [],
+   "partial": [
+    "tests/unit/test_session_idle.py::test_only_the_activity_signal_moves_the_idle_end_on",
+    "tests/unit/test_session_idle.py::test_the_activity_signal_needs_the_persons_own_session_and_its_csrf_token",
+    "tests/unit/test_session_idle.py::test_the_signal_never_moves_the_total_limit",
+    "tests/unit/test_session_idle.py::test_an_ended_session_gets_one_distinct_answer_and_is_never_served",
+    "tests/unit/test_session_idle.py::test_a_limit_change_is_confirmed_in_a_second_step_that_says_how_many_open_sessions_it_affects",
+    "tests/unit/test_session_idle.py::test_the_starting_settings_are_fifteen_minutes_idle_and_twelve_hours_in_total",
+    "tests/unit/test_signin_rules.py::"
+   ],
    "owed": [],
-   "still_owed": ""
+   "still_owed": "the rest of R42 (sign-in, keys, rate limits and the other parts this map hasn't traced yet); the pages of Core and the Notebook send the activity signal (#105). Done here: the activity route and the idle clock, session limits and their two-step change, the distinct 'session ended' answer, multi-factor class and fresh sign-in (step 5.9's first pass)."
   },
   {
    "requirement": "#103 R72",

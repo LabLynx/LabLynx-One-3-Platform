@@ -30,7 +30,7 @@
  "format": 1,
  "listed_changes": [
   {
-   "built": false,
+   "built": true,
    "requirement": "#103 R42",
    "what": "the activity route"
   },
@@ -1174,8 +1174,8 @@
    "response": "{name: value} for every setting; secrets as '' with <name>_is_set: true (S01), and for a stored one <name>_unseals: false when it does not open under the server's secret-sealing key (D.2760)"
   },
   {
-   "body": "{name: value, ...}",
-   "codes": "200,400,401,403",
+   "body": "{name: value, ...}; a change of autologout_time or cookie_validity_time is confirmed in a second step: the first request answers 409 with how many open sessions it affects (message and X-OAP-Open-Sessions) and changes nothing; the same request with confirm_open_sessions: that number applies it (#103 R42)",
+   "codes": "200,400,401,403,409",
    "covered": true,
    "id": "CFG-02",
    "method": "PATCH",
@@ -2338,6 +2338,17 @@
    "path": "/api/v2/oap/users/{user}/sessions",
    "reason": null,
    "response": "200 {ended}"
+  },
+  {
+   "body": "",
+   "codes": "200,401,403",
+   "covered": true,
+   "id": "X-46",
+   "method": "POST",
+   "params": "",
+   "path": "/api/v2/oap/session/activity",
+   "reason": null,
+   "response": "{accepted (1 when it moved the idle expiry, 0 within a minute of the last), expires_at}"
   }
  ],
  "rule": "Every covered route keeps its documented inputs and answers in every 1.x release. Later 1.x releases may add optional inputs and answer fields; nothing covered is removed, renamed or given another meaning, except for a serious security problem as the Charter sets out. A name with an end date is never covered. Support for a key made by 2.x is not part of the promise (#103 R42)."

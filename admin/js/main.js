@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 LabLynx, Inc.
 // The frame: sign-in, the refusal for anyone who is not a site administrator, and the screens.
-import { ApiError, loadSession, signInAddress, signOut } from './api.js';
+import { ApiError, loadSession, signInAddress, signOut, watchActivity } from './api.js';
 import { attempt, button, h, holdWrites, icon, plain, quiet, say, useNotice } from './ui.js';
 import { overview } from './overview.js';
 import { mail, other, security, settings, storage } from './settings.js';
@@ -11,6 +11,7 @@ import { teams } from './teams.js';
 import { providers } from './providers.js';
 import { audit } from './audit.js';
 import { jobs } from './jobs.js';
+let watching = false;     // the activity signal is armed once (#103 R42)
 import { applications } from './applications.js';
 
 const SCREENS = [
@@ -87,6 +88,11 @@ function frame() {
     screen.replaceChildren(h('p', { class: 'hint' }, 'Loading.'));
     try {
       ctx.session = await loadSession();
+      if (!watching) {
+        watching = true;
+        watchActivity((e) => say(e && e.status === 401 ? 'Your session has ended. Copy anything unsaved, then sign in again.'
+          : 'Your activity could not reach the platform: the session may end while you work. Save your work.', false));
+      }
       if (mine !== showing) return;
       banner.hidden = Boolean(ctx.session.can_write);
       banner.textContent = 'This installation is read-only. Nothing can be changed until read-only is turned off through the API.';

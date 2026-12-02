@@ -122,8 +122,15 @@ def _resolve(request):
                 else:
                     _foreign_read(request)
                 return p
+            # #103 R42, R96 (2): a request whose session has ended gets one distinct answer, so a screen can protect
+            # unsaved work, and is never served.
+            raise errors.OAPError(401, SESSION_ENDED, "Sign in again to go on. Nothing was done with this request.",
+                                  headers={"X-OAP-Session": "ended"})
     raise errors.OAPError(401, "No authentication method found.",
                           "Send an API key in the Authorization header.")
+
+
+SESSION_ENDED = "Session ended."
 
 
 def top_level(request):
@@ -178,7 +185,7 @@ def _read_only_refusal(request, p):
     if request.method == "POST" and _route_reads_only(request):
         return
     path = request.url.path
-    if path.endswith("/api/v2/oap/session"):
+    if path.endswith("/api/v2/oap/session") or path.endswith("/api/v2/oap/session/activity"):
         return
     if p.limit and (request.method, getattr(request.scope.get("route"), "path", None)) == limits.TICKET_ROUTE:
         return     # redeeming writes only the ticket's spending, its session and its audit row, so sessions open in an update window

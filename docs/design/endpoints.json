@@ -1760,9 +1760,9 @@
   "path": "/api/v2/config",
   "summary": "Change site configuration",
   "params": "",
-  "body": "{name: value, ...}",
+  "body": "{name: value, ...}; a change of autologout_time or cookie_validity_time is confirmed in a second step: the first request answers 409 with how many open sessions it affects (message and X-OAP-Open-Sessions) and changes nothing; the same request with confirm_open_sessions: that number applies it (#103 R42)",
   "response": "200 + config",
-  "codes": "200,400,401,403",
+  "codes": "200,400,401,403,409",
   "perm": "sysadmin",
   "probes": [
    "site.config",
@@ -3572,5 +3572,21 @@
   "notes": "3.0.2 review F-020 (D.3162). Ends every live session of the person, at every address. A team administrator is refused (403), as for deleting an account (USR-05): team administrators manage memberships, not a person's sign-ins. A read-only key answers 403. One auth.signout row per session ended, actor the sysadmin, detail {by: sysadmin, userid}. read_only refuses it unless the sysadmin is write_exempt.",
   "caps": [],
   "family": "X"
+ },
+ {
+  "id": "X-46",
+  "method": "POST",
+  "path": "/api/v2/oap/session/activity",
+  "summary": "The activity signal: the person really used the page",
+  "params": "",
+  "body": "",
+  "response": "{accepted (1 when it moved the idle expiry, 0 within a minute of the last), expires_at}",
+  "codes": "200,401,403",
+  "perm": "the person's own signed-in browser session, with its CSRF token",
+  "probes": [],
+  "caps": [],
+  "family": "X",
+  "notes": "#103 R42: the only route that moves a session's idle expiry, at most once a minute and never past the total limit; refused to an API key, ticket or application session. Any request whose session has ended answers 401 'Session ended.' with X-OAP-Session: ended, and is never served.",
+  "act_for": false
  }
 ]

@@ -287,6 +287,20 @@ def session_read(request: Request, c: Ctx = Depends(ctx)):
         return _session_answer(tx, request, c.principal, request.cookies.get(sessions.cookie_name(c.settings)))
 
 
+@router.post("/session/activity", summary="The activity signal: the person really used the page (moves the idle expiry, at most once a minute)")
+def session_activity(request: Request, c: Ctx = Depends(ctx)):
+    """#103 R42: the only route that moves a session's idle expiry. It needs the person's own signed-in browser session
+    (and the CSRF check every session write has); an API key, ticket or application session is refused. Nothing moves
+    the total limit."""
+    p = c.principal
+    if p.via != "session" or p.limit or p.acting or p.app_session:
+        raise errors.forbidden("The activity signal needs the person's own signed-in browser session.")
+    cookie = request.cookies.get(sessions.cookie_name(c.settings))
+    with c.pool.tx() as tx:
+        accepted, until = sessions.activity(tx, cookie)
+    return {"accepted": 1 if accepted else 0, "expires_at": timefmt.out(until)}
+
+
 @router.patch("/session", summary="Switch the session's current team")
 def session_switch(request: Request, c: Ctx = Depends(ctx), body: Any = Body(None)):
     p = c.principal

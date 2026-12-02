@@ -334,6 +334,16 @@ in progress and any restore record. This never changes **Health**. Every active 
 when a copy can't be made or a verification fails or is incomplete: at the first finding, daily until it's fixed, and
 once when it's fixed.
 
+## Sessions
+
+A session ends after its idle limit or its total limit, whichever comes first (15 minutes and 12 hours to start;
+each installation sets its own). Only the activity signal moves the idle clock: these screens send it when you really
+type, click, tap or scroll, at most once a minute, and warn you if it can't get through. Reading, saving and polling
+never keep a session open, and nothing moves the total limit. A request whose session has ended gets the answer
+"Session ended." and is never carried out, so copy anything unsaved before signing in again. Changing either limit
+takes two steps: the first says how many open sessions it will affect and changes nothing; send the change again with
+that number (confirm_open_sessions) to apply it.
+
 ## When the installation is read-only
 
 Every control that would change something stays on the screen, turned off, and says why. The program does

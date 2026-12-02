@@ -52,13 +52,23 @@ def resolve(tx, cookie_value):
                  h=hash_cookie(cookie_value), life=life)
     if row is None:
         return None
-    # Idle time (15 minutes unless the site says): each use (at most once a minute) moves the expiry on, never past the
-    # session's total limit.
-    tx.run("UPDATE oap.sessions SET last_seen_at = now(), expires_at = LEAST(now() + make_interval(mins => :idle), "
-           "created_at + make_interval(mins => :life)) "
-           "WHERE id_hash = :h AND last_seen_at < now() - interval '1 minute'", h=hash_cookie(cookie_value),
-           idle=idle, life=life)
+    # #103 R42: no read, save, autosave, poll, key, ticket or reopened application session moves the idle expiry. Only
+    # the activity signal does (activity() below, POST /api/v2/oap/session/activity).
     return _principal.load(tx, row["user_id"], row["team_id"], via="session")
+
+
+def activity(tx, cookie_value):
+    """The activity signal (#103 R42): moves this session's idle expiry on, never past its total limit, at most once a
+    minute. Returns (accepted, expires_at)."""
+    idle, life = limits(tx)
+    moved = tx.val("UPDATE oap.sessions SET last_seen_at = now(), expires_at = LEAST(now() + make_interval(mins => :idle), "
+                   "created_at + make_interval(mins => :life)) "
+                   "WHERE id_hash = :h AND revoked_at IS NULL AND expires_at > now() "
+                   "AND last_seen_at < now() - interval '1 minute' RETURNING expires_at",
+                   h=hash_cookie(cookie_value), idle=idle, life=life)
+    if moved is not None:
+        return True, moved
+    return False, tx.val("SELECT expires_at FROM oap.sessions WHERE id_hash = :h", h=hash_cookie(cookie_value))
 
 
 # HOW LONG A SESSION LASTS (#103 R42). A session ends when it has been idle for the idle limit or open for the total
