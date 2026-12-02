@@ -31,7 +31,8 @@ MOST_ONLY = 20000
 # The word is :w. Written out whole, so the text handed to the database is the code's own (tests/sqlcheck.py).
 COLUMNS = ("(r.title ILIKE :w) AS f0, "
            "(coalesce(r.body, '') ILIKE :w) AS f1, "
-           "(coalesce(CAST(r.metadata AS text), '') ILIKE :w) AS f2, "
+           # #103 R117: on a record where a value is hidden from the reader, its fields never say where a word is
+           "(coalesce(CAST(r.metadata AS text), '') ILIKE :w AND r.rid <> ALL(CAST(:r117_any AS bigint[]))) AS f2, "
            # lxnum-123: begin (a record's identifier is searched with its custom id: Entry Numbering, held from a Platform release)
            "(coalesce(CAST(r.custom_id AS text), '') ILIKE :w OR EXISTS (SELECT 1 FROM oap.record_identifiers ri "
            "WHERE ri.rid = r.rid AND ri.state = 'held' AND ri.value ILIKE :w)) AS f3, "
@@ -104,8 +105,9 @@ def where_found(tx, p, kind, word, teams, only=None, cap=MOST):
     if not word.strip() or not teams or (only is not None and not only):
         return {}
     sql, params = statement(p, only is not None)
+    from ..records import private_links
     params = dict(params, k=kind.id, teams=sorted({int(t) for t in teams}), cap=int(cap),
-                  w="%" + like_escape(word) + "%")
+                  w="%" + like_escape(word) + "%", r117_any=private_links.hidden_rids(tx, p, kind.id)[0])
     if only is not None:
         params["only"] = sorted({int(i) for i in only})
     out = {}
