@@ -295,9 +295,24 @@ whose `for` does not name the unit's kind is refused there with the reason.
 Every change is in the audit log: `application.unit` (start, stop, teams, removed), `application.unit_ceiling`,
 `application.unit_sharing`, and `application.outside_address`, which names the unit when the address is a unit's.
 
-**Audit log.** Every change, newest first. Filter by category and date. **Verify the log** recomputes the
-log's hash chain and says either that it has not been altered or which entry is the first bad one. Nothing is left
-out: every change the platform records is here.
+**Audit log.** Every change, newest first. Filter by category and date. Nothing is left out: every change the
+platform records is here. **Verify the log** recomputes the log's hash chain and compares it, and every checkpoint,
+with the copy kept outside the database. It answers one of three things:
+
+* **Passed**: every comparison was made and matched. It says how far a timestamped checkpoint anchors the chain, or
+  that nothing anchors it when the site has no timestamp certificate.
+* **Failed**: something was changed, is missing or isn't valid, in the log, its checkpoints or the outside copy.
+* **Incomplete**: nothing failed, but a comparison couldn't be made (the copy isn't set up or can't be reached, a
+  checkpoint has no copy yet, or a lock can't be confirmed). Incomplete proves nothing either way.
+
+When an older database was put back, the answer names each restore record and how many copies it set aside, so the
+history never looks unbroken.
+
+**Overview** shows an **Audit log** tile: *Protected* only after a passing whole-chain verification with every
+checkpoint copied. Otherwise it shows the last result, why, the checkpoints with no copy, the newest copy, any update
+in progress and any restore record. This never changes **Health**. Every active site administrator is also emailed
+when a copy can't be made or a verification fails or is incomplete: at the first finding, daily until it's fixed, and
+once when it's fixed.
 
 ## When the installation is read-only
 

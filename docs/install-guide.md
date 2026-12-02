@@ -48,6 +48,72 @@ installation set up by hand is never changed, and the environment wins over the 
 
 Every change is in the audit log, made by the system and naming the setting.
 
+### The outside copy of the audit log
+
+Whoever owns the database can change it and its own checkpoints, so every audit checkpoint is also copied, once, to
+object storage outside the installation that locks each object as it arrives. An installation isn't handed over, and
+can't be marked validated, until this copy is set up and its setup test passes, and the site has a timestamp
+authority and its certificate (`ts_cert`).
+
+**What the storage must do.** The same for a hosted installation and a customer's own server. A hosted installation's
+storage is provided by LabLynx; on a customer's own server the customer provides it, in place before handover.
+
+* It is separate from the installation's server, database and backups, and neither the database owner nor any account
+  on that server can administer it. It is never the file store or the backup store, and uses none of their keys.
+* It locks each object as it arrives, in compliance mode, for ten years. Nobody can shorten or remove the lock, or
+  delete or change the object during it, including the storage's own administrators.
+* It refuses a second object under a name already used (also when the request carries no condition), keeps the time
+  it received each object, and shows each object's lock, versions and deletion marks. It speaks the S3 API over
+  https with a certificate the server trusts; the platform never follows a redirect.
+* Three keys. The **add-only key** can only add objects under this installation's place: no list, read, change,
+  delete, lock change or setting, and no restore record. The **verification key** can only list (with versions and
+  deletion marks) and read this installation's objects, and read their locks (`GetObjectRetention`). The **restore
+  key** can only add this installation's restore records; it is never kept on the installation, and its holder is not
+  the database owner or an administrator of the database or its server (for a hosted installation, LabLynx's security
+  team; on a customer's own server, a person the customer names).
+* Copies are kept as long as the installation's audit log is, and at least until their locks end. Nothing deletes
+  them automatically, including after the installation is gone.
+
+**The settings.** In the environment file only. They are never in the database or its backups, and no API route reads
+or changes them.
+
+| Setting | What it is |
+|---|---|
+| `OAP_AUDIT_COPY_ENDPOINT` | The storage's https address. |
+| `OAP_AUDIT_COPY_BUCKET`, `OAP_AUDIT_COPY_REGION`, `OAP_AUDIT_COPY_PREFIX` | The bucket, its region (default `us-east-1`) and an optional prefix. |
+| `OAP_AUDIT_COPY_IDENTITY` | The installation's copy identity: a random value of 16 to 64 letters, digits, `-` or `_`, used by no other installation and naming no customer. Its objects sit under `<prefix><identity>/`. |
+| `OAP_AUDIT_COPY_ADD_KEY_FILE` | The add-only key: two lines, the access key id and the secret, mode 0600. Only the worker needs it. |
+| `OAP_AUDIT_COPY_VERIFY_KEY_FILE` | The verification key, in the same form. |
+
+The platform refuses a place that is plain http, the file store's bucket, or a key that is the file store's, and two
+key files that hold the same key. A key can be replaced without changing the place or the identity.
+
+**The setup test.** Run `oap audit-copy-check` before first use, after any change to the place or a key, and before
+handover. It stores one marked test object, proves both keys can do what they should, that the storage refuses
+everything each key is barred from, and that the object is locked for ten years. It prints the place, the time and
+each check (never a key), puts the result in the audit log, and exits 0 only on a pass. Keep its output in the
+installation record. An installation isn't handed over until it passes.
+
+**Monitoring.** `/metrics` carries `oap_audit_whole_chain_result` (0 pass, 1 fail, 2 incomplete) and
+`oap_audit_whole_chain_finished_seconds`, `oap_audit_checkpoints_uncopied`, `oap_audit_checkpoint_oldest_wait_seconds`,
+`oap_audit_copy_newest_seconds`, `oap_audit_copy_last_try_ok` and `oap_audit_update_hold`. Monitor them from outside
+the installation and raise an alarm when the result isn't 0, when any checkpoint has waited over an hour, or when a
+value is missing or over 26 hours old. The newest copy's age alone isn't a fault: a night with no new audit events
+makes no checkpoint. LabLynx monitors hosted installations; on a customer's own server, the customer does.
+
+**Moving, copying and restoring.** *Moving* an installation: the place, its copies and the identity move with it.
+Stop the old installation and replace its keys before the new one starts its worker; then the setup test and
+`oap audit-verify` must pass before people use it. *Copying* one for a test, rehearsal or restore check: the copy never
+gets the original's add-only or restore key; if it will run on its own, give it its own place and identity before its
+worker starts. *Checking a backup*: `oap audit-verify --backup` on a restored copy that isn't in use, with the
+verification key, answers BACKUP (never PASS), lists copies newer than the backup, and writes nothing. *Putting an
+older database back*: with the worker stopped, run `oap audit-verify`. It fails, because the place still holds the
+checkpoints that were lost. After the restore is approved as a controlled change, the restore key's holder runs
+`oap audit-restore-record --reason ... --approved-by ... --done-by ... --restore-key-file <file>`, which names the
+newest checkpoint kept and every copy it sets aside, adds the record with that key for this one use, and puts the act
+in the audit log. From then on every answer shows the restore record. *Updates*: from the update's backup until the
+update finishes or is undone, no checkpoint is saved or copied; verification runs when it ends.
+
 ## Where applications answer
 
 Each application answers at a host of its own, never at the platform's. That comes from one file, root-owned, at
