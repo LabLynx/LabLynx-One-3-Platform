@@ -142,7 +142,14 @@
    "checks": []
   },
   "R102": {
-   "checks": []
+   "checks": [],
+   "partial": [
+    "tests/unit/test_r102_steps.py::test_r102_a_finished_step_is_changed_or_undone_only_by_who_finished_it",
+    "tests/unit/test_r102_steps.py::test_r102_an_unfinished_step_is_still_changed_by_any_writer",
+    "tests/unit/test_r102_steps.py::test_r102_a_signed_records_finished_step_cannot_be_undone_even_by_who_finished_it",
+    "tests/unit/test_r102_steps.py::test_r102_a_locked_templates_steps_cannot_be_changed_or_removed"
+   ],
+   "still_owed": "(2) a refused undo audited (needs R108's refusal record, step 5.10); (3) formulas only by a system administrator (#9 R10)"
   },
   "R103": {
    "checks": []

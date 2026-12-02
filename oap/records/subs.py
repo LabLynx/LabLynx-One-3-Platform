@@ -245,9 +245,29 @@ def _step(tx, row, step_id):
     return s
 
 
+def _finisher(tx, row, step_id):
+    """Who marked this step finished, from the audit log (the newest step.finished change to 1)."""
+    return tx.val("SELECT actor_user_id FROM oap.audit_events WHERE rid = :rid AND category = 'step.update' "
+                  "AND target = 'step.finished' AND new_value = '1' AND detail->>'step_id' = :s "
+                  "ORDER BY id DESC LIMIT 1", rid=row["rid"], s=str(int(step_id)))
+
+
+def _finished_guard(tx, p, row, s):
+    """#103 R102 (2): a finished step is changed or undone only by the person who marked it finished, and only while
+    its record is neither locked (write_block, already checked) nor signed. Nobody else may, team and site
+    administrators included. (Refused tries are recorded with the other refusals, R108.)"""
+    if not s["finished"]:
+        return
+    if p.job or _finisher(tx, row, s["id"]) != p.user_id:
+        raise errors.forbidden("Only the person who finished this step can change or undo it.")
+    if (tx.val("SELECT signature_count FROM oap.records WHERE rid = :r", r=row["rid"]) or 0) > 0:
+        raise errors.forbidden("This entry is signed: its finished steps can't be changed.")
+
+
 def edit_step(tx, p, actor, kind, rec_id, step_id, body):
     row = _record(tx, p, kind, rec_id)
     s = _step(tx, row, step_id)
+    _finished_guard(tx, p, row, s)
     body = body or {}
     changes = []
     action = body.get("action")
@@ -304,6 +324,7 @@ def edit_step(tx, p, actor, kind, rec_id, step_id, body):
 def delete_step(tx, p, actor, kind, rec_id, step_id):
     row = _record(tx, p, kind, rec_id)
     s = _step(tx, row, step_id)
+    _finished_guard(tx, p, row, s)
     tx.run("UPDATE oap.steps SET deleted_at = now() WHERE id = :id", id=step_id)
     _audit(tx, actor, kind.id, row, "step.delete", "step", old=s["body"], detail={"step_id": step_id})
     S.touch(tx, p, row["rid"])
