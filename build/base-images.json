@@ -1,0 +1,53 @@
+{
+  "_what": "Every upstream image the lablynxone stack uses, pinned by digest (Status row 674). Each Dockerfile's FROM line and each upstream image in build/stack/lablynxone-stack.yml must name one of these exactly, as tag@digest; scripts/test_lablynxone_stack.py checks it. Images LabLynx builds are named in build/images.json and never appear here.",
+  "_how": "Each digest is the multi-platform index digest the public registry served for the tag on the day below, read with an anonymous HEAD request to its v2 manifests endpoint; nothing was pulled or run. The tag is kept beside the digest for people; the digest is what is built from. A newer upstream patch is taken by changing the tag and the digest here and in the file that uses it, together.",
+  "looked_up": "2026-11-04",
+  "images": {
+    "python": {
+      "ref": "python:3.14.4-slim-trixie",
+      "digest": "sha256:2ca02f32b4d9d893863367ce07ec1972819f476dd38d8612f2a9cb6a41cbb727",
+      "why": "Python 3.14.4 is what every Python service on the demonstration server runs today (/opt/lablynx/venvs/eln-ai, /opt/lablynx/venvs/oap, /opt/lablynx/oap-host-env and /usr/bin/python3, which the application template runs).",
+      "used_by": ["no image since D.3382 (2026-11-26): kept as the demonstration server's Python for scripts/check_lablynxone_drift.py; every image builds on python-platform"]
+    },
+    "python-platform": {
+      "ref": "python:3.14.10-slim-trixie",
+      "digest": "sha256:22eafb370920ad8b429e0aec3fff433e0669968519f5d60469d83729c138b28b",
+      "looked_up": "2026-11-25",
+      "why": "The newest Python 3.14 patch, for every Python image a client's stack runs: the Platform's api and worker, and, from work list D.3380 (2026-11-25), the images the core and the Notebook run in (runner-python, host, gateway), which moved off the May base (D.3033). Re-pinned 2026-11-25 to the digest upstream rebuilt on a newer debian:trixie (it carries zlib1g's fix). Pinned scan (Trivy 0.76.1, database of 2026-11-25): 0 critical and 59 high; 6 pairs with a fix available (libzstd1, and five in the base's own pip, which every part removes). Each Dockerfile also installs Debian's pending updates (scripts/secreport125/imagemodel.py shows what is left: nothing with a published fix). Python 3.14.10 is the same 3.14 line as the demonstration server's 3.14.4 (scripts/check_lablynxone_drift.py compares the demonstration server with the python pin above).",
+      "used_by": ["api", "worker", "runner-python (the core and the Notebook)", "host", "gateway", "license (from D.3382)", "front (manual build stage only, from D.3382)"]
+    },
+    "node": {
+      "ref": "node:22.22.1-trixie-slim",
+      "digest": "sha256:285a78d9fdb7cd2e4a03639cc7bbf609755ce8c0aa4e3b00086211e3e86a7038",
+      "why": "Node.js 22.22.1 is what /usr/bin/node runs on the demonstration server, which the Node.js application template uses.",
+      "used_by": ["no image since D.3382 (2026-11-26): kept as the demonstration server's Node.js for scripts/check_lablynxone_drift.py; every image builds on node-platform"]
+    },
+    "node-platform": {
+      "ref": "node:22.23.5-trixie-slim",
+      "digest": "sha256:f0960f8dc047f358e3fb428f36ccba21732194fa5f0cac849f401e63e62fb9e6",
+      "looked_up": "2026-11-26",
+      "why": "The newest Node.js 22 patch, for every image that runs Node.js (work list D.3382, A+ line 6): runner-node, and the node program the api and worker take for the record PDF's math. The node pin above (22.22.1, March) carries 93 critical or high pairs with a fix available, 6 critical (Debian's perl-base, util-linux, OpenSSL, zlib; npm's bundled packages). This one, rebuilt by upstream 2026-11-24 on Debian 13.8: pinned scan (Trivy 0.76.1, database of 2026-11-25) 0 critical and 61 high; 10 pairs with a fix available, 9 in the bundled npm that runner-node removes and libzstd1, which Debian's updates fix (scripts/secreport125/imagemodel.py: 0 left). Same Node.js 22 major as the demonstration server's 22.22.1.",
+      "used_by": ["runner-node", "api and worker (the node program only, for the record PDF's math)"]
+    },
+    "nginx": {
+      "ref": "nginx:1.28.3-alpine",
+      "digest": "sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236",
+      "why": "nginx 1.28.3 is the demonstration server's web server. The official image carries the sub_filter, auth_request and realip modules today's site files use; the Dockerfiles run it as its own unprivileged nginx user.",
+      "used_by": ["no image since D.3382 (2026-11-26): kept as the demonstration server's nginx for scripts/check_lablynxone_drift.py; every image builds on nginx-platform"]
+    },
+    "nginx-platform": {
+      "ref": "nginx:1.30.8-alpine",
+      "digest": "sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3",
+      "looked_up": "2026-11-26",
+      "why": "nginx's current stable line, 1.30, on Alpine 3.24.4, for the front and admin (work list D.3382, A+ line 6). The 1.28 line above is no longer rebuilt upstream (its last image, 1.28.3, is from 2026-03-25) and carries 85 critical or high pairs with a fix available, 8 critical, 14 of them in nginx itself, fixed only in a newer nginx. This image, rebuilt 2026-11-25: pinned scan (Trivy 0.76.1, database of 2026-11-25) 0 critical and 0 high. The official image carries the same sub_filter, auth_request and realip modules; the Dockerfiles run it as its own unprivileged nginx user, as before, and install Alpine's pending updates over it.",
+      "used_by": ["front", "admin"]
+    },
+    "postgres": {
+      "ref": "postgres:18.7-trixie",
+      "digest": "sha256:c699303802144847d238196173655dbbecf7a96aeca1565f2b02eb671a1f0b6b",
+      "why": "PostgreSQL 18, the demonstration server's database server (18.6 there). 18.7 (2026-11-12) is a minor update in the same major version: the data directory is used as it is, no dump and restore; its notes ask for a REINDEX of btree indexes over char(n) columns (three in the Platform's schema), which the Platform's migration 0021 does once (D.3034). From Platform 0.3.0 (D.3031) it is the base of LabLynx's own db part (build/db/Dockerfile), which the stack's db and backup services run, both as the image's own postgres user: the digest pinned on 2026-11-23 still carried the Debian krb5 and zlib that trixie-security had fixed (DSA-6650-1, DSA-6613-1); upstream rebuilt the tag on a newer debian:trixie by 2026-11-25 and this digest (re-pinned that day, D.3380) carries both fixes, but the db part still installs Debian's pending security updates over it, refuses to build without the fixed krb5 and zlib, and removes gosu, which never runs there.",
+      "used_by": ["db (build/db/Dockerfile), which the stack's db and backup services run"],
+      "looked_up": "2026-11-25"
+    }
+  }
+}

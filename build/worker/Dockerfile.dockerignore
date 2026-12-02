@@ -1,0 +1,7 @@
+# Only what the worker image copies. The build context is the repository root (build/images.json).
+*
+!oap/
+!deploy-repo/ci/check_platform_holds.py
+!deploy-repo/boundary.json
+**/__pycache__
+**/*.pyc

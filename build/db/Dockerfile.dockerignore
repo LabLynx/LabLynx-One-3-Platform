@@ -1,0 +1,2 @@
+# Only what the db image copies: nothing. The build context is the repository root (build/images.json).
+*

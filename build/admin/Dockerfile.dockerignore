@@ -1,0 +1,5 @@
+# Only what the admin image copies. The build context is the repository root (build/images.json).
+*
+!oap/admin/
+!build/front/nginx.conf
+!build/admin/admin.conf

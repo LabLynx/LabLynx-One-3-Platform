@@ -1,0 +1,7 @@
+# Only what the host image copies. The build context is the repository root (build/images.json).
+*
+!oap/host/oap_host/
+!build/host/requirements.lock
+!build/host/runner-digests.json
+**/__pycache__
+**/*.pyc

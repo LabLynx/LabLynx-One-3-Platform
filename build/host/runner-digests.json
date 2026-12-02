@@ -1,0 +1,5 @@
+{
+  "_what": "The runner images' registry digests, baked into the Host's image (task 789; #111 R42). lablynxone-build pushes the parts that build/images.json lists under the host part's runner_digests first, records each push's digest, and writes this file in the build's own checkout before it builds the Host, so the Host sends every runner as <repository>:<tag>@sha256:<digest>, its tag a hash of its own files and its build field the build's commit (oap/host/oap_host/swarm.py, RUNNER_DIGESTS). This committed copy records none on purpose: a Host image built any other way refuses every runner rather than send one by its tag alone.",
+  "commit": "",
+  "images": {}
+}

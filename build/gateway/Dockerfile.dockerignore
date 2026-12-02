@@ -1,0 +1,3 @@
+# Only what the gateway image copies. The build context is the repository root (build/images.json).
+*
+!build/gateway/gateway.py

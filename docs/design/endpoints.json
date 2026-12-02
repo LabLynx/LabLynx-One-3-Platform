@@ -1,0 +1,3573 @@
+[
+ {
+  "id": "REC-01",
+  "method": "GET",
+  "path": "/api/v2/{kind}",
+  "summary": "List records the caller can read",
+  "params": "limit (default: the person's limit_nb, else 15; 0 is no limit given; max 10000), offset, q (substring search), extended (advanced search grammar, section 4.6), cat, status, owner, tags[], state (1,2,3 comma list; default 1), scope (1 mine, 2 team, 3 everything readable), order (id|date|title|lastchange|category|status|rating|customid|user), sort (asc|desc), related + related_origin, bookable (items), full (include body), fastq, format (csv|json|pdf|zip|eln: export of the matching records), team (site-scope keys only, section 4.3)",
+  "body": "",
+  "response": "array of rows: id, title, custom_id, date, category, status, team, rating, userid, locked, state, canread, canwrite (JSON text), canread_base, canwrite_base, *_is_immutable, created_at, modified_at, signature_count, last_signed_at, last_signed_by, timestamped, timestampedby, is_pinned, status_title, status_color, category_title, category_color, recent_comment, next_step, firstname, lastname, orcid, fullname, team_name, tags, tags_id, tags_decoded[{id, tag, is_favorite}]; with full=1 or a search expression also body and metadata",
+  "codes": "200,400,401",
+  "perm": "read (permission engine filter)",
+  "probes": [
+   "exp.list",
+   "item.list",
+   "tpl.list",
+   "rtpl.list",
+   "search.text",
+   "search.tag",
+   "search.status",
+   "search.category",
+   "search.owner",
+   "search.date",
+   "search.extended"
+  ],
+  "notes": "extended=1 searches for the text '1' (reproduced). With format=, answers a file (sync up to 500 records; above that 413 and the caller uses /exports). An unknown order or sort, a limit that is not a number, and a limit below -1 or above 10000 answer 400, where 2.x falls back to its default list (D31). limit=-1 answers everything up to 10000 rows, and a larger list is cut at 10000 (#103 v25).",
+  "caps": [],
+  "family": "REC",
+  "act_for": true
+ },
+ {
+  "id": "REC-02",
+  "method": "POST",
+  "path": "/api/v2/{kind}",
+  "summary": "Create a record",
+  "params": "",
+  "body": "title?, template? (template id of the matching template kind), category?, status?, tags[]?, body?, date?, metadata? (object or JSON text), canread?/canwrite?",
+  "response": "201, Location: /api/v2/{kind}/{id}",
+  "codes": "201,400,401,403",
+  "perm": "create in caller's current team; templates need users_canwrite_*_templates or team admin; team force_exp_tpl/force_res_tpl requires template",
+  "probes": [
+   "exp.create",
+   "item.create",
+   "tpl.create",
+   "rtpl.create",
+   "tpl.use",
+   "rtpl.use"
+  ],
+  "notes": "From a template: body, metadata, category, status, tags, steps, links and the template's *_target permissions are copied. team in the body is honored for team admins of that team (D06). Open to an application's key acting for a named person (R65): the key sends X-OAP-Act-For (the person's user id) and X-OAP-Act-Team (the team they act in). A team-scope key stays in the team named: another team in the body answers as a team that does not exist, and a template of another team as one that does not exist (R65 (6)). An acting request takes only title, date, body, category, status, rating, metadata, template, team and canwrite, whose base may be at most 30 and whose lists, under a team-scope key, stay in the team: anything else, a value that cannot be read and an id no table can hold get one 403 and change nothing (R65 (9)). A team-scope key leaves behind a template's link to another team (R65 (6)). The route needs api:entries.write or api:items.write, or api:templates.write for the two template kinds (R65 (8)).",
+  "caps": [],
+  "family": "REC",
+  "act_for": true
+ },
+ {
+  "id": "REC-03",
+  "method": "GET",
+  "path": "/api/v2/{kind}/{id}",
+  "summary": "Read one record (or export it)",
+  "params": "format=pdf|pdfa|zip|zipa|eln|csv|json; changelog=0 to omit history",
+  "body": "",
+  "response": "the row fields plus body, body_html, content_type, metadata (JSON text), elabid, access_key, sharelink, page, type, hide_main_text, locked_at, lockedby, lastchangeby, timestamped_at, created_from_*, exclusive_edit_mode, canread_base_human, canwrite_base_human, canbook_base_human (where canbook_base is), metadata_decoded (when metadata is set), canread_target_base, canwrite_target_base and their _human (templates), changelog[] {created_at,target,content,fullname,userid (+id, old_value, and note: 1 on a history note: additions)}, comments[], steps[], uploads[], experiments_links[], items_links[], related_experiments_links[], related_items_links[], compounds_links[], containers[], surrounding_bookers[], events_start, events_start_itemid; items add the booking and procurement settings, booking_hourly_rate_notax and _tax (text, two decimals) and booking_hourly_rate_currency (resources only), and available",
+  "codes": "200,401,403,404",
+  "perm": "read",
+  "probes": [
+   "exp.read",
+   "exp.history",
+   "exp.export-pdf",
+   "exp.export-zip",
+   "exp.export-eln",
+   "exp.export-csv",
+   "exp.export-json",
+   "item.export-pdf"
+  ],
+  "notes": "A record at state 3 is still readable by id (reproduced).",
+  "caps": [],
+  "family": "REC",
+  "act_for": true
+ },
+ {
+  "id": "REC-04",
+  "method": "PATCH",
+  "path": "/api/v2/{kind}/{id}",
+  "summary": "Change fields, or perform an action",
+  "params": "",
+  "body": "fields: title, date (null or '' clears: D01), body, content_type, category, status, rating (0-5), custom_id, metadata, canread, canwrite, canbook, is_bookable, book_* , booking_hourly_rate_notax, booking_hourly_rate_tax, booking_hourly_rate_currency (items only), available (D02), hide_main_text, color (items_types), ordering (templates); or action: lock | pin | updatemetadatafield {<field>: value} | updateowner {userid, team} | sign {passphrase, meaning} | timestamp | setnextcustomid | archive | unarchive | destroy | restore | forcelock | forceunlock",
+  "response": "200 + the full record (ENTITY shape); an acting request gets {id}",
+  "codes": "200,400,401,403,404,423",
+  "perm": "write (permission engine); lock/unlock: owner, locker or team admin; sign: read access + own key",
+  "probes": [
+   "exp.title",
+   "exp.date",
+   "exp.body",
+   "exp.status",
+   "exp.category",
+   "exp.rating",
+   "exp.metadata",
+   "exp.extrafield",
+   "exp.lock",
+   "exp.unlock",
+   "exp.pin",
+   "exp.permissions",
+   "exp.timestamp",
+   "exp.sign",
+   "exp.sign-person",
+   "item.sign-person",
+   "exp.owner",
+   "item.title",
+   "item.body",
+   "item.status",
+   "item.category",
+   "item.metadata",
+   "item.extrafield",
+   "item.bookable",
+   "item.book-settings",
+   "item.availability",
+   "tpl.edit",
+   "rtpl.edit",
+   "exp.date-clear"
+  ],
+  "notes": "ATOMIC: every field in one request is validated first and applied in one transaction (D10). lock toggles (reproduced). Signing does not lock (reproduced). Open to an application's key acting for a named person (R65), with the headers REC-02 names, except sign and timestamp, which stay the person's own act and answer 403. An acting request takes only title, date, body, category, status, rating and metadata, and no action: anything else gets one 403, whether or not the record exists, and a change it accepts answers 200 and only {\"id\": n}, never the record (R65 (7)). Under a team-scope key a record of another team answers as one that does not exist (R65 (6)). The route needs the same permission as REC-02.",
+  "caps": [],
+  "family": "REC",
+  "act_for": true,
+  "job": true
+ },
+ {
+  "id": "REC-05",
+  "method": "POST",
+  "path": "/api/v2/{kind}/{id}",
+  "summary": "Duplicate a record",
+  "params": "",
+  "body": "action: duplicate, copyFiles?: bool",
+  "response": "201, Location of the copy",
+  "codes": "201,400,401,403,404",
+  "perm": "read on the source; create in team",
+  "probes": [
+   "exp.duplicate",
+   "item.duplicate"
+  ],
+  "notes": "Copy's title gets ' I' appended; tags, body, links, steps copied, dated today; files only with copyFiles (reproduced). The copy keeps the source's canread_is_immutable and canwrite_is_immutable, and its record.create row names the flags it took (R68).",
+  "caps": [],
+  "family": "REC"
+ },
+ {
+  "id": "REC-06",
+  "method": "DELETE",
+  "path": "/api/v2/{kind}/{id}",
+  "summary": "Delete (soft: state 3)",
+  "params": "",
+  "body": "",
+  "response": "204",
+  "codes": "204,401,403,404,423",
+  "perm": "write; refused while locked",
+  "probes": [
+   "exp.delete",
+   "item.delete",
+   "tpl.delete",
+   "rtpl.delete"
+  ],
+  "notes": "Deleting an already deleted record answers 204 (D18).",
+  "caps": [],
+  "family": "REC"
+ },
+ {
+  "id": "TAG-01",
+  "method": "GET",
+  "path": "/api/v2/{kind}/{id}/tags",
+  "summary": "List a record's tags",
+  "params": "",
+  "body": "",
+  "response": "[{tag_id, tag, is_favorite}]",
+  "codes": "R",
+  "perm": "read",
+  "probes": [
+   "exp.tags-read"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "TAG"
+ },
+ {
+  "id": "TAG-02",
+  "method": "POST",
+  "path": "/api/v2/{kind}/{id}/tags",
+  "summary": "Add a tag (created in the team if new)",
+  "params": "",
+  "body": "tag",
+  "response": "201",
+  "codes": "C",
+  "perm": "write; team setting user_create_tag=0 limits new tags to team admins",
+  "probes": [
+   "exp.tag-add",
+   "item.tag-add"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "TAG",
+  "act_for": true
+ },
+ {
+  "id": "TAG-03",
+  "method": "DELETE",
+  "path": "/api/v2/{kind}/{id}/tags/{tag_id}",
+  "summary": "Remove a tag from the record",
+  "params": "",
+  "body": "",
+  "response": "204",
+  "codes": "D",
+  "perm": "write",
+  "probes": [
+   "exp.tag-remove"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "TAG"
+ },
+ {
+  "id": "STP-01",
+  "method": "GET",
+  "path": "/api/v2/{kind}/{id}/steps",
+  "summary": "List steps",
+  "params": "",
+  "body": "",
+  "response": "[{id, item_id, body, ordering, finished, finished_time, deadline, deadline_notif, is_immutable}]",
+  "codes": "R",
+  "perm": "read",
+  "probes": [
+   "exp.steps-read"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "STP"
+ },
+ {
+  "id": "STP-02",
+  "method": "POST",
+  "path": "/api/v2/{kind}/{id}/steps",
+  "summary": "Add a step",
+  "params": "",
+  "body": "body",
+  "response": "201",
+  "codes": "C",
+  "perm": "write",
+  "probes": [
+   "exp.step-add",
+   "item.step-add"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "STP"
+ },
+ {
+  "id": "STP-03",
+  "method": "PATCH",
+  "path": "/api/v2/{kind}/{id}/steps/{step_id}",
+  "summary": "Edit, finish, lock or reschedule a step",
+  "params": "",
+  "body": "body | action: finish | is_immutable | deadline | deadline_notif | ordering",
+  "response": "200 + the step",
+  "codes": "W",
+  "perm": "write; an immutable step refuses body edits",
+  "probes": [
+   "exp.step-edit",
+   "exp.step-finish"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "STP"
+ },
+ {
+  "id": "STP-04",
+  "method": "DELETE",
+  "path": "/api/v2/{kind}/{id}/steps/{step_id}",
+  "summary": "Delete a step",
+  "params": "",
+  "body": "",
+  "response": "204",
+  "codes": "D",
+  "perm": "write",
+  "probes": [
+   "exp.step-delete"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "STP"
+ },
+ {
+  "id": "CMT-01",
+  "method": "GET",
+  "path": "/api/v2/{kind}/{id}/comments",
+  "summary": "List comments",
+  "params": "",
+  "body": "",
+  "response": "[{id, created_at, modified_at, item_id, comment, userid, immutable, fullname, firstname, lastname, orcid, email}]",
+  "codes": "R",
+  "perm": "read",
+  "probes": [
+   "exp.comments-read"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "CMT",
+  "act_for": true
+ },
+ {
+  "id": "CMT-02",
+  "method": "POST",
+  "path": "/api/v2/{kind}/{id}/comments",
+  "summary": "Add a comment",
+  "params": "",
+  "body": "comment, immutable? (D16)",
+  "response": "201",
+  "codes": "C",
+  "perm": "read (a reader may comment)",
+  "probes": [
+   "exp.comment-add",
+   "item.comment-add"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "CMT",
+  "act_for": true,
+  "job": true
+ },
+ {
+  "id": "CMT-03",
+  "method": "GET",
+  "path": "/api/v2/{kind}/{id}/comments/{comment_id}",
+  "summary": "Read one comment",
+  "params": "",
+  "body": "",
+  "response": "comment object",
+  "codes": "R",
+  "perm": "read",
+  "probes": [
+   "exp.comment-read"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "CMT"
+ },
+ {
+  "id": "CMT-04",
+  "method": "PATCH",
+  "path": "/api/v2/{kind}/{id}/comments/{comment_id}",
+  "summary": "Edit own comment",
+  "params": "",
+  "body": "comment",
+  "response": "200 + comment",
+  "codes": "W",
+  "perm": "author only; immutable refused (403)",
+  "probes": [
+   "exp.comment-edit"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "CMT"
+ },
+ {
+  "id": "CMT-05",
+  "method": "DELETE",
+  "path": "/api/v2/{kind}/{id}/comments/{comment_id}",
+  "summary": "Delete own comment",
+  "params": "",
+  "body": "",
+  "response": "204",
+  "codes": "D",
+  "perm": "author only; immutable refused",
+  "probes": [
+   "exp.comment-delete"
+  ],
+  "notes": "Leaves the list; kept internally with deleted_at and in the audit log.",
+  "caps": [],
+  "family": "CMT"
+ },
+ {
+  "id": "UPL-01",
+  "method": "GET",
+  "path": "/api/v2/{kind}/{id}/uploads",
+  "summary": "List attachments",
+  "params": "state=1,2 (default 1)",
+  "body": "",
+  "response": "[{id, real_name, long_name, comment, item_id, userid, type, created_at, hash, hash_algorithm, storage, filesize, state, immutable, fullname}]",
+  "codes": "R",
+  "perm": "read",
+  "probes": [
+   "exp.uploads-read"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "UPL",
+  "act_for": true
+ },
+ {
+  "id": "UPL-02",
+  "method": "POST",
+  "path": "/api/v2/{kind}/{id}/uploads",
+  "summary": "Attach a file (multipart: file, comment?)",
+  "params": "",
+  "body": "multipart",
+  "response": "201, Location",
+  "codes": "201,400,401,403,413,423",
+  "perm": "write",
+  "probes": [
+   "exp.upload-add",
+   "item.upload-add"
+  ],
+  "notes": "SHA-256 computed while streaming; max size from site config (default 100 MB).",
+  "caps": [],
+  "family": "UPL",
+  "act_for": true
+ },
+ {
+  "id": "UPL-03",
+  "method": "GET",
+  "path": "/api/v2/{kind}/{id}/uploads/{upload_id}",
+  "summary": "Read attachment metadata, or its bytes",
+  "params": "format=binary",
+  "body": "",
+  "response": "upload object, or the bytes with Content-Type and Content-Disposition",
+  "codes": "R",
+  "perm": "read",
+  "probes": [
+   "exp.upload-download"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "UPL",
+  "act_for": true
+ },
+ {
+  "id": "UPL-04",
+  "method": "POST",
+  "path": "/api/v2/{kind}/{id}/uploads/{upload_id}",
+  "summary": "Replace a file with a new version (multipart, action=replace)",
+  "params": "",
+  "body": "multipart: file, action=replace",
+  "response": "201, Location of the new version",
+  "codes": "201,400,401,403,404,423",
+  "perm": "write; immutable refused",
+  "probes": [
+   "exp.upload-replace"
+  ],
+  "notes": "The old version moves to state 2 and stays readable; version chain via replaces_id.",
+  "caps": [],
+  "family": "UPL"
+ },
+ {
+  "id": "UPL-05",
+  "method": "PATCH",
+  "path": "/api/v2/{kind}/{id}/uploads/{upload_id}",
+  "summary": "Describe or rename an attachment",
+  "params": "",
+  "body": "comment | real_name",
+  "response": "200 + upload",
+  "codes": "W",
+  "perm": "write",
+  "probes": [
+   "exp.upload-edit"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "UPL"
+ },
+ {
+  "id": "UPL-06",
+  "method": "DELETE",
+  "path": "/api/v2/{kind}/{id}/uploads/{upload_id}",
+  "summary": "Remove an attachment (state 3)",
+  "params": "",
+  "body": "",
+  "response": "204",
+  "codes": "D",
+  "perm": "write; immutable refused",
+  "probes": [
+   "exp.upload-delete"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "UPL"
+ },
+ {
+  "id": "UPL-07",
+  "method": "GET",
+  "path": "/app/download.php",
+  "summary": "Compatibility download for links inside migrated bodies",
+  "params": "f=<storage_name>, name?, storage?",
+  "body": "",
+  "response": "the bytes",
+  "codes": "200,401,403,404",
+  "perm": "read on the owning record",
+  "probes": [
+   "oap.download-compat"
+  ],
+  "notes": "Not under /api/v2; keeps migrated bodies byte-identical (section 5.4).",
+  "caps": [],
+  "family": "UPL"
+ },
+ {
+  "id": "REV-01",
+  "method": "GET",
+  "path": "/api/v2/{kind}/{id}/revisions",
+  "summary": "List body revisions",
+  "params": "",
+  "body": "",
+  "response": "[{id, created_at, userid, fullname, content_type}]",
+  "codes": "R",
+  "perm": "read",
+  "probes": [
+   "exp.revisions"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "REV"
+ },
+ {
+  "id": "REV-02",
+  "method": "GET",
+  "path": "/api/v2/{kind}/{id}/revisions/{rev_id}",
+  "summary": "Read one revision",
+  "params": "",
+  "body": "",
+  "response": "{id, body, content_type, created_at, userid}",
+  "codes": "R",
+  "perm": "read",
+  "probes": [
+   "exp.revision-read"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "REV"
+ },
+ {
+  "id": "REV-03",
+  "method": "PATCH",
+  "path": "/api/v2/{kind}/{id}/revisions/{rev_id}",
+  "summary": "Restore a revision as the current body",
+  "params": "",
+  "body": "action: replace",
+  "response": "200 + record",
+  "codes": "W",
+  "perm": "write; refused while locked",
+  "probes": [
+   "exp.revision-restore"
+  ],
+  "notes": "Restoring stores the current body as a new revision first.",
+  "caps": [],
+  "family": "REV"
+ },
+ {
+  "id": "LNK-01",
+  "method": "GET",
+  "path": "/api/v2/{kind}/{id}/experiments_links",
+  "summary": "List links to an experiment",
+  "params": "",
+  "body": "",
+  "response": "[{entityid, title, custom_id, elabid, link_state, page, type, category_id, category_title, category_color, status_id, status_title, status_color}]",
+  "codes": "R",
+  "perm": "read",
+  "probes": [
+   "exp.links-read"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "LNK"
+ },
+ {
+  "id": "LNK-07",
+  "method": "POST",
+  "path": "/api/v2/{kind}/{id}/{links}",
+  "summary": "Link to a record named in the body",
+  "params": "",
+  "body": "{id} or {target}, optionally {action: duplicate}",
+  "response": "201",
+  "codes": "C",
+  "perm": "write on source; read on target",
+  "probes": [
+   "oap.link-body"
+  ],
+  "notes": "The body form of LNK-02: the target is named in the body (id or target) instead of the path, with {links} one of experiments_links or items_links.",
+  "caps": [],
+  "family": "LNK"
+ },
+ {
+  "id": "LNK-02",
+  "method": "POST",
+  "path": "/api/v2/{kind}/{id}/experiments_links/{target_id}",
+  "summary": "Link to an experiment",
+  "params": "",
+  "body": "{} or {action: duplicate} (also import the target's own links)",
+  "response": "201",
+  "codes": "C",
+  "perm": "write on source; read on target",
+  "probes": [
+   "exp.link-experiment"
+  ],
+  "notes": "Body forms {id} and {target} also accepted (D15).",
+  "caps": [],
+  "family": "LNK"
+ },
+ {
+  "id": "LNK-03",
+  "method": "DELETE",
+  "path": "/api/v2/{kind}/{id}/experiments_links/{target_id}",
+  "summary": "Remove the link to an experiment",
+  "params": "",
+  "body": "",
+  "response": "204",
+  "codes": "D",
+  "perm": "write on source",
+  "probes": [
+   "exp.unlink-experiment"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "LNK"
+ },
+ {
+  "id": "LNK-04",
+  "method": "GET",
+  "path": "/api/v2/{kind}/{id}/items_links",
+  "summary": "List links to a resource",
+  "params": "",
+  "body": "",
+  "response": "[{entityid, title, custom_id, elabid, link_state, page, type, category_id, category_title, category_color, status_id, status_title, status_color}]",
+  "codes": "R",
+  "perm": "read",
+  "probes": [
+   "exp.item-links-read"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "LNK"
+ },
+ {
+  "id": "LNK-05",
+  "method": "POST",
+  "path": "/api/v2/{kind}/{id}/items_links/{target_id}",
+  "summary": "Link to a resource",
+  "params": "",
+  "body": "{} or {action: duplicate} (also import the target's own links)",
+  "response": "201",
+  "codes": "C",
+  "perm": "write on source; read on target",
+  "probes": [
+   "exp.link-resource"
+  ],
+  "notes": "Body forms {id} and {target} also accepted (D15).",
+  "caps": [],
+  "family": "LNK",
+  "act_for": true
+ },
+ {
+  "id": "LNK-06",
+  "method": "DELETE",
+  "path": "/api/v2/{kind}/{id}/items_links/{target_id}",
+  "summary": "Remove the link to a resource",
+  "params": "",
+  "body": "",
+  "response": "204",
+  "codes": "D",
+  "perm": "write on source",
+  "probes": [
+   "exp.unlink-resource"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "LNK"
+ },
+ {
+  "id": "RQA-01",
+  "method": "GET",
+  "path": "/api/v2/{kind}/{id}/request_actions",
+  "summary": "List open requests on a record",
+  "params": "",
+  "body": "",
+  "response": "[{id, created_at, requester_userid, target_userid, entity_id, action, state, entity_page, ...names}]",
+  "codes": "R",
+  "perm": "read",
+  "probes": [
+   "exp.request-actions-read"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "RQA"
+ },
+ {
+  "id": "RQA-02",
+  "method": "POST",
+  "path": "/api/v2/{kind}/{id}/request_actions",
+  "summary": "Ask someone to sign, review, timestamp, lock or archive",
+  "params": "",
+  "body": "target_userid, target_action",
+  "response": "201",
+  "codes": "C",
+  "perm": "read; target must be able to read the record",
+  "probes": [
+   "exp.request-action"
+  ],
+  "notes": "Creates a notification for the target. Under a team-scope key a person who is not an active member of the team named answers as a person who does not exist (R65 (6)).",
+  "caps": [],
+  "family": "RQA",
+  "act_for": true
+ },
+ {
+  "id": "RQA-03",
+  "method": "PATCH",
+  "path": "/api/v2/{kind}/{id}/request_actions/{ra_id}",
+  "summary": "Mark a request done or cancel it",
+  "params": "",
+  "body": "action: done|cancel",
+  "response": "200",
+  "codes": "W",
+  "perm": "requester or target",
+  "probes": [
+   "oap.request-action-answer"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "RQA"
+ },
+ {
+  "id": "RQA-04",
+  "method": "DELETE",
+  "path": "/api/v2/{kind}/{id}/request_actions/{ra_id}",
+  "summary": "Withdraw a request",
+  "params": "",
+  "body": "",
+  "response": "204",
+  "codes": "D",
+  "perm": "requester",
+  "probes": [
+   "oap.request-action-answer"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "RQA"
+ },
+ {
+  "id": "MISC-01",
+  "method": "GET",
+  "path": "/api/v2/unfinished_steps",
+  "summary": "My unfinished steps (or the team's)",
+  "params": "scope=team",
+  "body": "",
+  "response": "{experiments:[{id,title,steps:[...]}], items:[...]}",
+  "codes": "200,401",
+  "perm": "read",
+  "probes": [
+   "me.unfinished"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "MISC"
+ },
+ {
+  "id": "MISC-02",
+  "method": "GET",
+  "path": "/api/v2/extra_fields_keys",
+  "summary": "Extra-field names used in the team, with frequency",
+  "params": "q?, limit?",
+  "body": "",
+  "response": "[{extra_fields_key, frequency}]",
+  "codes": "200,400,401",
+  "perm": "member",
+  "probes": [
+   "misc.extra-keys"
+  ],
+  "notes": "A limit that is not a number or is outside 0 to 10000 answers 400 (D31). At most 1000 names when no limit is given; limit=0 asks for no limit, as on a record list.",
+  "caps": [],
+  "family": "MISC"
+ },
+ {
+  "id": "EVT-01",
+  "method": "GET",
+  "path": "/api/v2/events",
+  "summary": "Bookings in a time window",
+  "params": "start, end (ISO 8601 or 'YYYY-MM-DD HH:MM:SS': D23), item?, scope?",
+  "body": "",
+  "response": "[{id, team, item, start, end, title, userid, experiment, item_link, title_only, fullname, item_title, color, ...}]",
+  "codes": "200,400,401",
+  "perm": "read on each resource",
+  "probes": [
+   "event.list"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "EVT",
+  "act_for": true
+ },
+ {
+  "id": "EVT-02",
+  "method": "POST",
+  "path": "/api/v2/events/{item_id}",
+  "summary": "Book a resource",
+  "params": "",
+  "body": "start, end, title?",
+  "response": "201",
+  "codes": "201,400,401,403,409",
+  "perm": "book (canbook); booking rules: max minutes, max slots, overlap, past, window",
+  "probes": [
+   "event.create"
+  ],
+  "notes": "409 when the slot overlaps and overlap is not allowed.",
+  "caps": [],
+  "family": "EVT"
+ },
+ {
+  "id": "EVT-03",
+  "method": "GET",
+  "path": "/api/v2/event/{event_id}",
+  "summary": "Read one booking",
+  "params": "",
+  "body": "",
+  "response": "event object",
+  "codes": "R",
+  "perm": "read on the resource",
+  "probes": [
+   "event.read"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "EVT"
+ },
+ {
+  "id": "EVT-04",
+  "method": "PATCH",
+  "path": "/api/v2/event/{event_id}",
+  "summary": "Move, rename or attach a booking",
+  "params": "",
+  "body": "target: datetime {start,end} | title {title} | experiment {id|null} | item_link {id|null}",
+  "response": "200 + event",
+  "codes": "200,400,401,403,404,409",
+  "perm": "booker or team admin",
+  "probes": [
+   "event.move",
+   "event.title",
+   "cal.bind"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "EVT"
+ },
+ {
+  "id": "EVT-05",
+  "method": "DELETE",
+  "path": "/api/v2/event/{event_id}",
+  "summary": "Cancel a booking",
+  "params": "",
+  "body": "",
+  "response": "204",
+  "codes": "D",
+  "perm": "booker (within cancel window) or team admin",
+  "probes": [
+   "event.cancel"
+  ],
+  "notes": "Notifies affected people when notif_event_deleted is on.",
+  "caps": [],
+  "family": "EVT"
+ },
+ {
+  "id": "TEAM-01",
+  "method": "GET",
+  "path": "/api/v2/teams",
+  "summary": "List teams",
+  "params": "",
+  "body": "",
+  "response": "[team objects]",
+  "codes": "200,401",
+  "perm": "any signed-in user (names); sysadmin all fields; an application's key with api:teams.read",
+  "probes": [
+   "site.teams"
+  ],
+  "notes": "An application's key naming nobody reads this with api:teams.read, every team (R71).",
+  "caps": [],
+  "family": "TEAM"
+ },
+ {
+  "id": "TEAM-02",
+  "method": "GET",
+  "path": "/api/v2/teams/{team_id}",
+  "summary": "Read a team ('current' allowed)",
+  "params": "",
+  "body": "",
+  "response": "{id, name, user_create_tag, force_exp_tpl, force_res_tpl, users_canwrite_*, created_at, orgid, visible, announcement, onboarding_*, newcomer_*}",
+  "codes": "R",
+  "perm": "member or sysadmin; an application's key with api:teams.read",
+  "probes": [
+   "team.read"
+  ],
+  "notes": "An application's key naming nobody reads this with api:teams.read, for any team; a key whose scope is team reads only its own (R71).",
+  "caps": [],
+  "family": "TEAM",
+  "act_for": true
+ },
+ {
+  "id": "TEAM-03",
+  "method": "POST",
+  "path": "/api/v2/teams",
+  "summary": "Create a team",
+  "params": "",
+  "body": "name, orgid?, visible?",
+  "response": "201",
+  "codes": "C",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.team-create"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "TEAM"
+ },
+ {
+  "id": "TEAM-04",
+  "method": "PATCH",
+  "path": "/api/v2/teams/{team_id}",
+  "summary": "Change team settings or rename",
+  "params": "",
+  "body": "any team field",
+  "response": "200 + team",
+  "codes": "W",
+  "perm": "team admin (settings); sysadmin (name, visible)",
+  "probes": [
+   "team.settings"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "TEAM"
+ },
+ {
+  "id": "TEAM-05",
+  "method": "DELETE",
+  "path": "/api/v2/teams/{team_id}",
+  "summary": "Delete an empty team",
+  "params": "",
+  "body": "",
+  "response": "204",
+  "codes": "204,400,401,403,404",
+  "perm": "sysadmin",
+  "probes": [
+   "site.team-delete"
+  ],
+  "notes": "400 'The team is not empty! Aborting deletion!' while it holds members or records (reproduced).",
+  "caps": [],
+  "family": "TEAM"
+ },
+ {
+  "id": "LKP-01",
+  "method": "GET",
+  "path": "/api/v2/teams/{team_id}/{lookup}",
+  "summary": "List statuses or categories",
+  "params": "state? (all: also the team's own retired rows, archived or deleted, after the live ones; any other value is ignored)",
+  "body": "",
+  "response": "[{id, title, color, ordering, state, team, is_private, is_default, team_name, is_current_team}], and retired (0 or 1) on every row with state=all",
+  "codes": "R",
+  "perm": "member; an application's key with api:teams.read",
+  "probes": [
+   "team.lookups-read"
+  ],
+  "notes": "An application's key naming nobody reads this with api:teams.read, for any team; a key whose scope is team reads only its own (R71). With state=all a record whose history moves onto or off a retired status can still name it (R79); without it the answer is the live rows only, as 2.x answers.",
+  "caps": [],
+  "family": "LKP",
+  "act_for": true
+ },
+ {
+  "id": "LKP-02",
+  "method": "POST",
+  "path": "/api/v2/teams/{team_id}/{lookup}",
+  "summary": "Create a status or category",
+  "params": "",
+  "body": "name or title (D05), color, is_default?, is_private?",
+  "response": "201",
+  "codes": "C",
+  "perm": "team admin, or member when users_canwrite_* allows",
+  "probes": [
+   "team.experiments_status-create",
+   "team.items_status-create",
+   "team.experiments_categories-create",
+   "team.resources_categories-create"
+  ],
+  "notes": "An acting request needs api:teams.write (R65 (8)).",
+  "caps": [],
+  "family": "LKP",
+  "act_for": true,
+  "job": true
+ },
+ {
+  "id": "LKP-03",
+  "method": "GET",
+  "path": "/api/v2/teams/{team_id}/{lookup}/{lookup_id}",
+  "summary": "Read one",
+  "params": "",
+  "body": "",
+  "response": "lookup object",
+  "codes": "R",
+  "perm": "member; an application's key with api:teams.read",
+  "probes": [
+   "team.lookup-read"
+  ],
+  "notes": "An application's key naming nobody reads this with api:teams.read, for any team; a key whose scope is team reads only its own (R71).",
+  "caps": [],
+  "family": "LKP"
+ },
+ {
+  "id": "LKP-04",
+  "method": "PATCH",
+  "path": "/api/v2/teams/{team_id}/{lookup}/{lookup_id}",
+  "summary": "Rename, recolor, reorder, set default",
+  "params": "",
+  "body": "title | name | color | ordering (D03) | is_default | is_private",
+  "response": "200 + lookup",
+  "codes": "400,W",
+  "perm": "as LKP-02",
+  "probes": [
+   "team.experiments_status-rename",
+   "team.items_status-rename",
+   "team.experiments_categories-rename",
+   "team.resources_categories-rename",
+   "team.experiments_status-reorder",
+   "team.items_status-reorder",
+   "team.experiments_categories-reorder",
+   "team.resources_categories-reorder"
+  ],
+  "notes": "An acting request needs api:teams.write (R65 (8)).",
+  "caps": [],
+  "family": "LKP",
+  "act_for": true
+ },
+ {
+  "id": "LKP-05",
+  "method": "DELETE",
+  "path": "/api/v2/teams/{team_id}/{lookup}/{lookup_id}",
+  "summary": "Delete (soft: state 3; records keep their value)",
+  "params": "",
+  "body": "",
+  "response": "204",
+  "codes": "D",
+  "perm": "as LKP-02",
+  "probes": [
+   "team.experiments_status-delete",
+   "team.items_status-delete",
+   "team.experiments_categories-delete",
+   "team.resources_categories-delete"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "LKP"
+ },
+ {
+  "id": "GRP-01",
+  "method": "GET",
+  "path": "/api/v2/teams/{team_id}/teamgroups",
+  "summary": "List groups with members",
+  "params": "",
+  "body": "",
+  "response": "[{id, name, team, users:[{userid, fullname}]}]",
+  "codes": "R",
+  "perm": "member; an application's key with api:teams.read",
+  "probes": [
+   "team.groups-read"
+  ],
+  "notes": "An application's key naming nobody reads this with api:teams.read, for any team; a key whose scope is team reads only its own (R71).",
+  "caps": [],
+  "family": "GRP",
+  "act_for": true
+ },
+ {
+  "id": "GRP-02",
+  "method": "POST",
+  "path": "/api/v2/teams/{team_id}/teamgroups",
+  "summary": "Create a group",
+  "params": "",
+  "body": "name",
+  "response": "201",
+  "codes": "C",
+  "perm": "team admin",
+  "probes": [
+   "team.group-create"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "GRP"
+ },
+ {
+  "id": "GRP-03",
+  "method": "PATCH",
+  "path": "/api/v2/teams/{team_id}/teamgroups/{group_id}",
+  "summary": "Rename, or add/remove a member",
+  "params": "",
+  "body": "name | {userid, how: add|rm}",
+  "response": "200 + group",
+  "codes": "W",
+  "perm": "team admin",
+  "probes": [
+   "team.group-rename",
+   "team.group-member"
+  ],
+  "notes": "'action' is ignored, as in 2.x; userid+how is the membership form (reproduced).",
+  "caps": [],
+  "family": "GRP"
+ },
+ {
+  "id": "GRP-04",
+  "method": "DELETE",
+  "path": "/api/v2/teams/{team_id}/teamgroups/{group_id}",
+  "summary": "Delete a group",
+  "params": "",
+  "body": "",
+  "response": "204",
+  "codes": "D",
+  "perm": "team admin",
+  "probes": [
+   "team.group-delete"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "GRP"
+ },
+ {
+  "id": "TTG-01",
+  "method": "GET",
+  "path": "/api/v2/teams/{team_id}/tags",
+  "summary": "The team's tags with use counts",
+  "params": "q?",
+  "body": "",
+  "response": "[{id, tag, item_count, is_favorite, team}]",
+  "codes": "R",
+  "perm": "member",
+  "probes": [
+   "team.tags"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "TTG",
+  "act_for": true
+ },
+ {
+  "id": "TTG-02",
+  "method": "PATCH",
+  "path": "/api/v2/teams/{team_id}/tags/{tag_id}",
+  "summary": "Rename a tag team-wide",
+  "params": "",
+  "body": "tag",
+  "response": "200",
+  "codes": "W",
+  "perm": "team admin",
+  "probes": [
+   "oap.team-tag"
+  ],
+  "notes": "Onto a tag that exists: 400, and nothing changes.",
+  "caps": [],
+  "family": "TTG"
+ },
+ {
+  "id": "TTG-03",
+  "method": "DELETE",
+  "path": "/api/v2/teams/{team_id}/tags/{tag_id}",
+  "summary": "Delete a tag team-wide",
+  "params": "",
+  "body": "",
+  "response": "204",
+  "codes": "D",
+  "perm": "team admin",
+  "probes": [
+   "oap.team-tag"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "TTG"
+ },
+ {
+  "id": "PRC-01",
+  "method": "GET",
+  "path": "/api/v2/teams/{team_id}/procurement_requests",
+  "summary": "Procurement requests",
+  "params": "",
+  "body": "",
+  "response": "[procurement objects]",
+  "codes": "R",
+  "perm": "member",
+  "probes": [
+   "misc.procurement"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "PRC"
+ },
+ {
+  "id": "PRC-02",
+  "method": "PATCH",
+  "path": "/api/v2/teams/{team_id}/procurement_requests/{id}",
+  "summary": "Change a procurement request's state (team admin)",
+  "params": "",
+  "body": "any of state (10 Pending, 20 Validated, 30 Partially received, 40 Received, 50 Archived, 60 Cancelled), qty_received, body; action ignored",
+  "response": "the procurement object",
+  "codes": "200,400,401,403,404",
+  "perm": "team member",
+  "probes": [
+   "oap.procurement-state"
+  ],
+  "notes": "John Jones, 2026-11-10 (q186, \"Build it\"): 2.x 5.6.12's request and states (ProcurementState, ProcurementRequestParams). As 2.x, any member of the team changes a request (John Jones, 2026-11-10, q189 \"A. Any team member, as 2.x\"); anyone outside the team is refused 403. Every changed value is one audit event procurement.update with who, the field, the old value and the new (a state's words in detail). Anything but state, qty_received and body answers 400 Incorrect target parameter.",
+  "caps": [],
+  "family": "PRC"
+ },
+ {
+  "id": "PRC-03",
+  "method": "DELETE",
+  "path": "/api/v2/teams/{team_id}/procurement_requests/{id}",
+  "summary": "Cancel a procurement request (team admin)",
+  "params": "",
+  "body": "",
+  "response": "204",
+  "codes": "204,401,403,404",
+  "perm": "team member",
+  "probes": [
+   "oap.procurement-state"
+  ],
+  "notes": "As 2.x, a cancel and never a delete, so the request's record can be trusted: state becomes 60 Cancelled, audited as procurement.update. Any member of the team, as 2.x (q189).",
+  "caps": [],
+  "family": "PRC"
+ },
+ {
+  "id": "USR-01",
+  "method": "GET",
+  "path": "/api/v2/users",
+  "summary": "List users",
+  "params": "q?, limit?, offset? (honored: D19), team?",
+  "body": "",
+  "response": "[{userid, firstname, lastname, fullname, initials, email, orcid, orgid, created_at, validated, last_login, valid_until, is_sysadmin, can_manage_*, auth_service, has_mfa_enabled, sig_pubkey, teams:[{id,name,is_admin,is_owner,is_archived}]}]",
+  "codes": "200,400,401",
+  "perm": "any user (team members); sysadmin (everyone)",
+  "probes": [
+   "site.users",
+   "team.members"
+  ],
+  "notes": "A limit that is not a number or is outside 0 to 10000, or a negative offset, answers 400 (D31).",
+  "caps": [],
+  "family": "USR"
+ },
+ {
+  "id": "USR-02",
+  "method": "GET",
+  "path": "/api/v2/users/{user_id}",
+  "summary": "Read a user ('me' allowed)",
+  "params": "",
+  "body": "",
+  "response": "user object; for 'me' also every preference, team, default_read/default_write and is_admin",
+  "codes": "R",
+  "perm": "self, team admin, sysadmin",
+  "probes": [
+   "me.read"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "USR",
+  "act_for": true
+ },
+ {
+  "id": "USR-03",
+  "method": "POST",
+  "path": "/api/v2/users",
+  "summary": "Create a user",
+  "params": "",
+  "body": "email, firstname, lastname, usergroup (2 admin, 4 user), team, valid_until?",
+  "response": "201",
+  "codes": "C",
+  "perm": "sysadmin",
+  "probes": [
+   "site.user-create"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "USR"
+ },
+ {
+  "id": "USR-04",
+  "method": "PATCH",
+  "path": "/api/v2/users/{user_id}",
+  "summary": "Change a user, or a membership action",
+  "params": "",
+  "body": "fields (firstname, lastname, email, orcid, valid_until, is_sysadmin, can_manage_*, preferences for 'me') | action: add {team} | unreference {team} | patchuser2team {team, target: is_admin|is_owner|is_archived, content} | validate | archive | unarchive",
+  "response": "200 + user",
+  "codes": "W",
+  "perm": "self (own preferences); team admin (membership in own team); sysadmin (everything)",
+  "probes": [
+   "me.prefs",
+   "site.user-edit",
+   "site.user-validate",
+   "site.user-archive",
+   "site.user-sysadmin",
+   "team.member-add",
+   "team.member-remove",
+   "team.member-admin"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "USR"
+ },
+ {
+  "id": "USR-05",
+  "method": "DELETE",
+  "path": "/api/v2/users/{user_id}",
+  "summary": "Delete a user (soft; refused while the user owns records)",
+  "params": "",
+  "body": "",
+  "response": "204",
+  "codes": "204,400,401,403,404",
+  "perm": "sysadmin",
+  "probes": [
+   "site.user-delete"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "USR"
+ },
+ {
+  "id": "NTF-01",
+  "method": "GET",
+  "path": "/api/v2/users/me/notifications",
+  "summary": "My notifications",
+  "params": "",
+  "body": "",
+  "response": "[{id, category, body:{...}, is_ack, created_at, userid}]",
+  "codes": "200,401",
+  "perm": "self",
+  "probes": [
+   "me.notifications"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "NTF"
+ },
+ {
+  "id": "NTF-02",
+  "method": "PATCH",
+  "path": "/api/v2/users/me/notifications/{notif_id}",
+  "summary": "Acknowledge one",
+  "params": "",
+  "body": "is_ack?",
+  "response": "200",
+  "codes": "W",
+  "perm": "self",
+  "probes": [
+   "oap.notifications"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "NTF"
+ },
+ {
+  "id": "NTF-03",
+  "method": "PATCH",
+  "path": "/api/v2/users/me/notifications",
+  "summary": "Acknowledge all",
+  "params": "",
+  "body": "",
+  "response": "200",
+  "codes": "200,401",
+  "perm": "self",
+  "probes": [
+   "oap.notifications"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "NTF"
+ },
+ {
+  "id": "SGK-01",
+  "method": "GET",
+  "path": "/api/v2/users/me/sig_keys",
+  "summary": "My signature key (public part)",
+  "params": "",
+  "body": "",
+  "response": "{id, pubkey, created_at, state, type}",
+  "codes": "200,401",
+  "perm": "self",
+  "probes": [
+   "me.sigkeys"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "SGK"
+ },
+ {
+  "id": "SGK-02",
+  "method": "POST",
+  "path": "/api/v2/users/me/sig_keys",
+  "summary": "Create (or replace) my signature key",
+  "params": "",
+  "body": "action: create, passphrase (min 12 chars)",
+  "response": "200",
+  "codes": "200,400,401",
+  "perm": "self",
+  "probes": [
+   "me.sigkeys-create"
+  ],
+  "notes": "A previous active key moves to state 2; signatures made with it keep it in their archives.",
+  "caps": [],
+  "family": "SGK"
+ },
+ {
+  "id": "KEY-01",
+  "method": "GET",
+  "path": "/api/v2/apikeys",
+  "summary": "My API keys",
+  "params": "",
+  "body": "",
+  "response": "[{id, name, created_at, last_used_at, hash (null: S02), can_write, team, team_name, valid_until (null: no end)}]",
+  "codes": "200,401",
+  "perm": "self",
+  "probes": [
+   "me.apikeys"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "KEY"
+ },
+ {
+  "id": "KEY-02",
+  "method": "POST",
+  "path": "/api/v2/apikeys",
+  "summary": "Create an API key; the key is shown once",
+  "params": "",
+  "body": "name, canwrite, team? (D17), valid_until? (YYYY-MM-DD; at most the site's api_key_max_days, 365 by default, which is also the default end; D.3161)",
+  "response": "201 {key} and Location",
+  "codes": "C",
+  "perm": "self; site_scope only for sysadmins (section 4.3)",
+  "probes": [
+   "oap.apikey-lifecycle"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "KEY"
+ },
+ {
+  "id": "KEY-03",
+  "method": "DELETE",
+  "path": "/api/v2/apikeys/{key_id}",
+  "summary": "Revoke a key",
+  "params": "",
+  "body": "",
+  "response": "204",
+  "codes": "D",
+  "perm": "owner of the key or sysadmin",
+  "probes": [
+   "oap.apikey-lifecycle"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "KEY"
+ },
+ {
+  "id": "TODO-01",
+  "method": "GET",
+  "path": "/api/v2/todolist",
+  "summary": "My to-do list",
+  "params": "",
+  "body": "",
+  "response": "[{id, body, creation_time, ordering}]",
+  "codes": "200,401",
+  "perm": "self",
+  "probes": [
+   "me.todo"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "TODO"
+ },
+ {
+  "id": "TODO-02",
+  "method": "POST",
+  "path": "/api/v2/todolist",
+  "summary": "Add a to-do",
+  "params": "",
+  "body": "content",
+  "response": "201",
+  "codes": "C",
+  "perm": "self",
+  "probes": [
+   "me.todo"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "TODO"
+ },
+ {
+  "id": "TODO-03",
+  "method": "PATCH",
+  "path": "/api/v2/todolist/{todo_id}",
+  "summary": "Edit or reorder",
+  "params": "",
+  "body": "content | ordering",
+  "response": "200",
+  "codes": "W",
+  "perm": "self",
+  "probes": [
+   "oap.todo-edit"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "TODO"
+ },
+ {
+  "id": "TODO-04",
+  "method": "DELETE",
+  "path": "/api/v2/todolist/{todo_id}",
+  "summary": "Delete a to-do",
+  "params": "",
+  "body": "",
+  "response": "204",
+  "codes": "D",
+  "perm": "self",
+  "probes": [
+   "me.todo-delete"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "TODO"
+ },
+ {
+  "id": "FAV-01",
+  "method": "GET",
+  "path": "/api/v2/favtags",
+  "summary": "My favorite tags",
+  "params": "",
+  "body": "",
+  "response": "[{tags_id, tag}]",
+  "codes": "200,401",
+  "perm": "self",
+  "probes": [
+   "me.favtags"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "FAV"
+ },
+ {
+  "id": "FAV-02",
+  "method": "POST",
+  "path": "/api/v2/favtags",
+  "summary": "Add a favorite tag",
+  "params": "",
+  "body": "tag",
+  "response": "201",
+  "codes": "C",
+  "perm": "self",
+  "probes": [
+   "oap.favtags"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "FAV"
+ },
+ {
+  "id": "FAV-03",
+  "method": "DELETE",
+  "path": "/api/v2/favtags/{tag_id}",
+  "summary": "Remove a favorite tag",
+  "params": "",
+  "body": "",
+  "response": "204",
+  "codes": "D",
+  "perm": "self",
+  "probes": [
+   "oap.favtags"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "FAV"
+ },
+ {
+  "id": "STU-01",
+  "method": "GET",
+  "path": "/api/v2/storage_units",
+  "summary": "Storage locations",
+  "params": "hierarchy=true for the tree",
+  "body": "",
+  "response": "[{id, name, parent_id, full_path, children_count}]",
+  "codes": "200,401",
+  "perm": "any user",
+  "probes": [
+   "misc.storage"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "STU"
+ },
+ {
+  "id": "STU-02",
+  "method": "POST",
+  "path": "/api/v2/storage_units",
+  "summary": "Add a location",
+  "params": "",
+  "body": "name, parent_id?",
+  "response": "201",
+  "codes": "C",
+  "perm": "can_manage_inventory_locations or sysadmin",
+  "probes": [
+   "oap.storage"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "STU"
+ },
+ {
+  "id": "STU-03",
+  "method": "PATCH",
+  "path": "/api/v2/storage_units/{unit_id}",
+  "summary": "Rename or move a location",
+  "params": "",
+  "body": "name | parent_id",
+  "response": "200",
+  "codes": "W",
+  "perm": "as STU-02",
+  "probes": [
+   "oap.storage"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "STU"
+ },
+ {
+  "id": "STU-04",
+  "method": "DELETE",
+  "path": "/api/v2/storage_units/{unit_id}",
+  "summary": "Delete an empty location",
+  "params": "",
+  "body": "",
+  "response": "204",
+  "codes": "204,400,401,403,404",
+  "perm": "as STU-02",
+  "probes": [
+   "oap.storage"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "STU"
+ },
+ {
+  "id": "STU-05",
+  "method": "GET",
+  "path": "/api/v2/storage_units/{unit_id}",
+  "summary": "One storage location, with its full path",
+  "params": "",
+  "body": "",
+  "response": "{id, name, parent_id, full_path, level_depth, children_count}",
+  "codes": "200,401,404",
+  "perm": "any user",
+  "probes": [
+   "misc.storage"
+  ],
+  "notes": "2.x 5.6.12 answers it; 404 'Nothing to show with this id' when there is none",
+  "caps": [],
+  "family": "STU"
+ },
+ {
+  "id": "CMP-01",
+  "method": "GET",
+  "path": "/api/v2/compounds",
+  "summary": "Compounds in the team",
+  "params": "q?, limit?, offset?",
+  "body": "",
+  "response": "[compound objects]",
+  "codes": "200,400,401",
+  "perm": "member",
+  "probes": [
+   "misc.compounds"
+  ],
+  "notes": "A limit that is not a number or is outside 0 to 10000, or a negative offset, answers 400 (D31).",
+  "caps": [],
+  "family": "CMP"
+ },
+ {
+  "id": "CMP-02",
+  "method": "GET",
+  "path": "/api/v2/compounds/{compound_id}",
+  "summary": "Read one compound",
+  "params": "",
+  "body": "",
+  "response": "compound object (flattened identifiers and hazards, the same 62 names set or not)",
+  "codes": "R",
+  "perm": "member",
+  "probes": [
+   "oap.compound"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "CMP"
+ },
+ {
+  "id": "CMP-03",
+  "method": "POST",
+  "path": "/api/v2/compounds",
+  "summary": "Add a compound",
+  "params": "",
+  "body": "name, cas_number, smiles, ... (any compound field)",
+  "response": "201",
+  "codes": "C",
+  "perm": "member; can_manage_compounds when compounds_require_edit_rights",
+  "probes": [
+   "oap.compound"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "CMP"
+ },
+ {
+  "id": "CMP-04",
+  "method": "PATCH",
+  "path": "/api/v2/compounds/{compound_id}",
+  "summary": "Change a compound",
+  "params": "",
+  "body": "any compound field",
+  "response": "200",
+  "codes": "W",
+  "perm": "as CMP-03",
+  "probes": [
+   "oap.compound"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "CMP"
+ },
+ {
+  "id": "CMP-05",
+  "method": "DELETE",
+  "path": "/api/v2/compounds/{compound_id}",
+  "summary": "Delete a compound (state 3)",
+  "params": "",
+  "body": "",
+  "response": "204",
+  "codes": "D",
+  "perm": "as CMP-03",
+  "probes": [
+   "oap.compound"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "CMP"
+ },
+ {
+  "id": "CFG-01",
+  "method": "GET",
+  "path": "/api/v2/config",
+  "summary": "Site configuration",
+  "params": "",
+  "body": "",
+  "response": "{name: value} for every setting; secrets as '' with <name>_is_set: true (S01), and for a stored one <name>_unseals: false when it does not open under the server's secret-sealing key (D.2760)",
+  "codes": "200,401,403",
+  "perm": "sysadmin",
+  "probes": [
+   "site.config-read"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "CFG"
+ },
+ {
+  "id": "CFG-02",
+  "method": "PATCH",
+  "path": "/api/v2/config",
+  "summary": "Change site configuration",
+  "params": "",
+  "body": "{name: value, ...}",
+  "response": "200 + config",
+  "codes": "200,400,401,403",
+  "perm": "sysadmin",
+  "probes": [
+   "site.config",
+   "site.email",
+   "site.revisions",
+   "site.security",
+   "site.sso",
+   "site.storage"
+  ],
+  "notes": "Unknown names answer 400 naming them. Settings that only applied to password sign-in are stored and have no effect (SSO only).",
+  "caps": [],
+  "family": "CFG"
+ },
+ {
+  "id": "IDP-01",
+  "method": "GET",
+  "path": "/api/v2/idps",
+  "summary": "Identity providers with certificates and endpoints",
+  "params": "",
+  "body": "",
+  "response": "[idp objects]",
+  "codes": "200,401,403",
+  "perm": "sysadmin",
+  "probes": [
+   "site.idps"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "IDP"
+ },
+ {
+  "id": "IDP-02",
+  "method": "POST",
+  "path": "/api/v2/idps",
+  "summary": "Add an identity provider",
+  "params": "",
+  "body": "name, entityid, email_attr, *_attr, certs[], endpoints[]",
+  "response": "201",
+  "codes": "C",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.idp"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "IDP"
+ },
+ {
+  "id": "IDP-03",
+  "method": "GET",
+  "path": "/api/v2/idps/{idp_id}",
+  "summary": "Read one",
+  "params": "",
+  "body": "",
+  "response": "idp object",
+  "codes": "R",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.idp"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "IDP"
+ },
+ {
+  "id": "IDP-04",
+  "method": "PATCH",
+  "path": "/api/v2/idps/{idp_id}",
+  "summary": "Change one",
+  "params": "",
+  "body": "any idp field",
+  "response": "200",
+  "codes": "W",
+  "perm": "sysadmin",
+  "probes": [
+   "site.idp-edit"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "IDP"
+ },
+ {
+  "id": "IDP-05",
+  "method": "DELETE",
+  "path": "/api/v2/idps/{idp_id}",
+  "summary": "Remove one (refused while it is the only enabled one)",
+  "params": "",
+  "body": "",
+  "response": "204",
+  "codes": "204,400,401,403,404",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.idp"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "IDP"
+ },
+ {
+  "id": "IDP-06",
+  "method": "GET",
+  "path": "/api/v2/idps_sources",
+  "summary": "Metadata sources",
+  "params": "",
+  "body": "",
+  "response": "[{id, url, auto_refresh, enabled, last_fetched_at, signing_cert_sha256}]",
+  "codes": "200,401,403",
+  "perm": "sysadmin",
+  "probes": [
+   "site.idps-sources"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "IDP"
+ },
+ {
+  "id": "IDP-07",
+  "method": "POST",
+  "path": "/api/v2/idps_sources",
+  "summary": "Add a metadata source",
+  "params": "",
+  "body": "url, auto_refresh, signing_cert",
+  "response": "201",
+  "codes": "C",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.idp-source"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "IDP"
+ },
+ {
+  "id": "IDP-08",
+  "method": "PATCH",
+  "path": "/api/v2/idps_sources/{source_id}",
+  "summary": "Refresh or change a source",
+  "params": "",
+  "body": "action: refresh | enabled | auto_refresh; signing_cert (PEM or base64, empty clears)",
+  "response": "200",
+  "codes": "W",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.idp-source"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "IDP"
+ },
+ {
+  "id": "IDP-09",
+  "method": "DELETE",
+  "path": "/api/v2/idps_sources/{source_id}",
+  "summary": "Remove a source",
+  "params": "",
+  "body": "",
+  "response": "204",
+  "codes": "D",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.idp-source"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "IDP"
+ },
+ {
+  "id": "INF-01",
+  "method": "GET",
+  "path": "/api/v2/info",
+  "summary": "Instance information",
+  "params": "",
+  "body": "",
+  "response": "{compatibility_api_version (the 2.x version LabLynx OAP mirrors, '5.6.12'), compatibility_api_version_int, ts_balance, ts_limit, uploads_filesize_sum(_formatted), all_users_count, active_users_count, items_count, teams_count, compounds_count, experiments_count, experiments_timestamped_count, entities_timestamped_count_last_30_days} + additions: oap_version, oap_api_revision, oap_source_url, and, until 2027-01-28, the same three under their former names, server_time, timezone, read_only, caller_can_write",
+  "codes": "200,401",
+  "perm": "any signed-in user",
+  "probes": [
+   "site.info"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "INF",
+  "act_for": true
+ },
+ {
+  "id": "EXP-01",
+  "method": "GET",
+  "path": "/api/v2/exports",
+  "summary": "Background export queue",
+  "params": "",
+  "body": "",
+  "response": "[{id, created_at, requester_userid, state, format, real_name, filesize, hash, error}]",
+  "codes": "200,401",
+  "perm": "own exports; sysadmin all",
+  "probes": [
+   "site.jobs"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "EXP"
+ },
+ {
+  "id": "EXP-02",
+  "method": "POST",
+  "path": "/api/v2/exports",
+  "summary": "Queue an export",
+  "params": "",
+  "body": "format (csv|json|pdf|pdfa|zip|zipa|eln), experiments?, items?, experiments_templates?, items_types?, changelog?, json?",
+  "response": "201",
+  "codes": "C",
+  "perm": "member",
+  "probes": [
+   "oap.export-queue"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "EXP"
+ },
+ {
+  "id": "EXP-03",
+  "method": "GET",
+  "path": "/api/v2/exports/{export_id}",
+  "summary": "Export status or file",
+  "params": "format=binary",
+  "body": "",
+  "response": "export object or bytes",
+  "codes": "R",
+  "perm": "requester or sysadmin",
+  "probes": [
+   "oap.export-queue"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "EXP"
+ },
+ {
+  "id": "EXP-04",
+  "method": "DELETE",
+  "path": "/api/v2/exports/{export_id}",
+  "summary": "Delete an export",
+  "params": "",
+  "body": "",
+  "response": "204",
+  "codes": "D",
+  "perm": "requester or sysadmin",
+  "probes": [
+   "oap.export-queue"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "EXP"
+ },
+ {
+  "id": "RPT-01",
+  "method": "GET",
+  "path": "/api/v2/reports",
+  "summary": "Usage report (per team and user counts)",
+  "params": "format=csv?",
+  "body": "",
+  "response": "[{team, users, experiments, items, uploads size, ...}] or CSV",
+  "codes": "200,401,403",
+  "perm": "sysadmin",
+  "probes": [
+   "misc.reports"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "RPT"
+ },
+ {
+  "id": "BAT-01",
+  "method": "POST",
+  "path": "/api/v2/batch",
+  "summary": "Apply one action to many records",
+  "params": "",
+  "body": "action (forcelock|forceunlock|archive|unarchive|lock|unlock|updatecategory|updatestatus|updatecanread|updatecanwrite|addtag|delete|destroy|restore|updateowner|setcanread|setcanwrite), items_types[] (or items_categories[]), items_status[], experiments_categories[], experiments_status[], tags[], users[], experiments_tags[], items_tags[], users_experiments[], users_resources[], target?, userid and team (updateowner), can and can_base (setcanread, setcanwrite)",
+  "response": "201, the number of records changed in the id position (reproduced)",
+  "codes": "201,400,401,403,423",
+  "perm": "team admin",
+  "probes": [
+   "team.batch"
+  ],
+  "notes": "Every record changed is audited individually; the batch is one transaction. A locked record among those chosen answers 423 'This entry is locked.' to every action but forcelock, forceunlock, lock and unlock, and the description says how many are locked: nothing changes, and a team admin unlocks first. 2.x 5.6.12's own lists (experiments_tags, items_tags, users_experiments, users_resources) each choose one kind; its template lists are accepted empty and refused when they name anyone.",
+  "caps": [],
+  "family": "BAT"
+ },
+ {
+  "id": "IMP-01",
+  "method": "GET",
+  "path": "/api/v2/import",
+  "summary": "What the importer accepts",
+  "params": "",
+  "body": "",
+  "response": "{allowed_extensions:['.eln','.csv'], max_filesize, max_upload_size, max_upload_time}",
+  "codes": "200,401",
+  "perm": "member",
+  "probes": [
+   "me.import"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "IMP"
+ },
+ {
+  "id": "IMP-02",
+  "method": "POST",
+  "path": "/api/v2/import",
+  "summary": "Import a .eln (RO-Crate) or .csv file",
+  "params": "",
+  "body": "multipart: file, entity_type?, category?, owner?",
+  "response": "201, number created in the id position",
+  "codes": "201,400,401,403,413",
+  "perm": "member; creates as the caller",
+  "probes": [
+   "me.import"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "IMP"
+ },
+ {
+  "id": "INS-01",
+  "method": "POST",
+  "path": "/api/v2/instance",
+  "summary": "Send a test email through the site's mail server",
+  "params": "",
+  "body": "action: test, email",
+  "response": "200, or 400 with the mail server's own error, or the attempt's error if it could not be reached; with no mail server set, 400 'Could not send email! ...' (reproduced)",
+  "codes": "200,400,401,403",
+  "perm": "sysadmin",
+  "probes": [
+   "site.email-test"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "INS"
+ },
+ {
+  "id": "X-01",
+  "method": "PUT",
+  "path": "/api/v2/oap/teams/{team_id}/{lookup}/order",
+  "summary": "Reorder statuses or categories in one call",
+  "params": "",
+  "body": "{ids: [id, ...]} in the new order; every live id of the team's own entries exactly once; the list exactly as read is accepted: other teams' shared entries on it are left as they are, the team's archived or deleted entries may be named",
+  "response": "200 + the list as a read gives it, in the new order",
+  "codes": "200,400,401,403",
+  "perm": "as LKP-02",
+  "probes": [
+   "oap.lookup-reorder"
+  ],
+  "notes": "R12. Closes team.status-reorder and team.category-reorder. {lookup} is entries_status, items_status, entries_categories or items_categories (Charter 7.1, 7.2).",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-02",
+  "method": "GET",
+  "path": "/api/v2/oap/audit",
+  "summary": "Read the audit log",
+  "params": "since, until, category, actor, team, kind, record_id, target (an exact field name, such as status), api_key_id, limit (max 1000), cursor",
+  "body": "",
+  "response": "{events:[{id, at, actor_kind, actor_user_id, api_key_id, application, fullname, team_id, category, kind, record_id, target, old_value, new_value, detail, origin, orig_at}], next}",
+  "codes": "200,400,401,403",
+  "perm": "sysadmin: all; team admin: own team; others: records they can read",
+  "probes": [
+   "oap.audit-read"
+  ],
+  "notes": "R12. application names the application a limited key belongs to, set from the credential and empty for every other caller. api_key_id combines with the other filters and answers 400 when it is not a number. A category with no dot returns the row of that name and the family under it, so category=purge returns purge, purge.record and purge.event. An event's team is its own team, or, for a row copied from 2.x, which carries none, its record's team: team= finds those rows and a team admin reads them. With team and target=status a reader reads a team's status moves a page at a time (R80).",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-03",
+  "method": "GET",
+  "path": "/api/v2/oap/audit/verify",
+  "summary": "Verify the audit chain",
+  "params": "from?, to?",
+  "body": "",
+  "response": "{ok, checked, first_bad_id?, anchored_upto_id, retired_upto_ids, last_checkpoint}",
+  "codes": "200,401,403",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.audit-verify"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-04",
+  "method": "GET",
+  "path": "/api/v2/oap/session",
+  "summary": "The caller's session",
+  "params": "",
+  "body": "",
+  "response": "{userid, team, teams[], expires_at, csrf_token, read_only, can_write}",
+  "codes": "200,401",
+  "perm": "session",
+  "probes": [
+   "oap.session-read"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-05",
+  "method": "PATCH",
+  "path": "/api/v2/oap/session",
+  "summary": "Switch the current team",
+  "params": "",
+  "body": "team",
+  "response": "200 + session",
+  "codes": "200,400,401,403",
+  "perm": "member of that team",
+  "probes": [
+   "oap.team-switch"
+  ],
+  "notes": "R12, nav.switch-team.",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-06",
+  "method": "DELETE",
+  "path": "/api/v2/oap/session",
+  "summary": "Sign out",
+  "params": "slo=1 to also end the identity-provider session; next = a path on this site (as sign-in's next; any other site answers 400, before anything ends) where the provider's LogoutResponse returns the browser, carried as RelayState; default /",
+  "body": "",
+  "response": "200 {logout_url}",
+  "codes": "200,400,401",
+  "perm": "session",
+  "probes": [
+   "oap.signout"
+  ],
+  "notes": "R12, nav.signout. Revokes the session row; the cookie is cleared.",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-07",
+  "method": "GET",
+  "path": "/api/v2/oap/request_actions",
+  "summary": "Open requests across records",
+  "params": "target_userid (me|id), requester_userid, state, kind, action (10, 20, 30, 40, 50), scope (site)",
+  "body": "",
+  "response": "[request objects with kind, record title, team_id and team_name]",
+  "codes": "200,400,401,403",
+  "perm": "self; team admin for own team; scope=site: a sysadmin's session or own key, or a site-scope key, and nobody else; an application acting for a person: that person's own requests only (target_userid or requester_userid the person, no scope), with the read permission of the kind asked about (#103 v32 R65 (10)(f))",
+  "probes": [
+   "oap.request-actions"
+  ],
+  "notes": "scope=site is every request of every team in the state asked for, with no row cap; other modes stop at 1,000. With neither person named and no scope, the caller's own requests. team_id and team_name are the team of the request's record (R69).",
+  "caps": [],
+  "family": "X",
+  "act_for": true
+ },
+ {
+  "id": "X-08",
+  "method": "GET",
+  "path": "/api/v2/oap/changes",
+  "summary": "Change feed: records and what belongs to them changed since a cursor",
+  "params": "cursor (opaque; omit for 'now'), kinds?, team? (site scope), limit (max 1000)",
+  "body": "",
+  "response": "{changes:[{kind, id, team, op, at}], next_cursor}",
+  "codes": "200,400,401,403",
+  "perm": "only records the caller can read",
+  "probes": [
+   "oap.changes"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-09",
+  "method": "POST",
+  "path": "/api/v2/oap/query",
+  "summary": "Structured read-only query for reports and dashboards",
+  "params": "",
+  "body": "{from: kind (entries, items, entries_templates, items_types) or source (memberships, teams, events), select:[field|meta:<name>|category.title|status.title|owner.fullname|tags|uploads.names|links.<kind>.<field>|events.<field>], where:[{field, op: = != < <= > >= in like between is_null, value}], group_by?, aggregates?:[count|min|max|sum|avg], order_by?, limit (max 10000), cursor?, team?}. A source has its own fields. memberships: user, team, team.name, is_owner, is_admin, is_archived, user.fullname, user.firstname, user.lastname, user.email, user.created_at, user.last_login, user.validated, user.is_sysadmin. teams: id, name, orgid, visible, created_at, announcement, members.count, entries.count, items.count, events.count. events: id, team, team.name, item, item.title, entry, userid, user.fullname, title, start, end",
+  "response": "{columns:[...], rows:[[...]], next}",
+  "codes": "200,400,401,403,413",
+  "perm": "read (permission engine filter applied first). memberships: the caller's teams; a sysadmin or site-scope key every team. teams: the teams GET /api/v2/teams lists; on a team the caller is not in, only id, name and visible have a value; a sysadmin or site-scope key every field. events: items the caller may read, and only the caller's teams; a sysadmin's team key every readable item, a site-scope key every event. entries.count, items.count and events.count count what the caller may read",
+  "probes": [
+   "oap.query"
+  ],
+  "notes": "Replaces the direct database reads of the reporting, LabVista, dashboard and Ask LabLynx modules (R7). Read-only by construction; 413 when the plan exceeds the cost limit. Answers while the site is read-only: the POST body only says what to read. 'from' names a kind by the platform's own name (entries, items, entries_templates, items_types; #107 D.1382). memberships, teams and events are not records: they have their own closed field tables and the rules in perm, which never answer more than GET /api/v2/users, GET /api/v2/teams and GET /api/v2/events answer about the same rows, and a person less than GET /api/v2/events where an item in another team is readable.",
+  "caps": [],
+  "family": "X",
+  "act_for": true,
+  "job": true
+ },
+ {
+  "id": "X-10",
+  "method": "GET",
+  "path": "/api/v2/oap/teams/{team_id}/stats",
+  "summary": "Counts for one team",
+  "params": "",
+  "body": "",
+  "response": "{experiments, items, templates, resource_templates, members, admins, uploads_bytes, by_category:{...}, by_status:{...}}",
+  "codes": "R",
+  "perm": "team admin, sysadmin, site-scope key",
+  "probes": [
+   "oap.team-stats"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-11",
+  "method": "GET",
+  "path": "/api/v2/oap/{kind}/{id}/changelog",
+  "summary": "Paged change history with row ids and previous values",
+  "params": "cursor, limit",
+  "body": "",
+  "response": "{entries:[{id, created_at, target, old_value, content, fullname, userid, origin}], next}",
+  "codes": "R",
+  "perm": "read",
+  "probes": [
+   "oap.changelog"
+  ],
+  "notes": "{kind} is the platform's own name: entries, items, entries_templates or items_types (Charter 7.1, 7.2). A page holds 100 entries when no limit is given, and at most 1000; limit=0 asks for no limit, as on a record list. A limit that is not a number, below 0 or above 1000 answers 400; the cursor reads past a page.",
+  "caps": [],
+  "family": "X",
+  "act_for": true
+ },
+ {
+  "id": "X-12",
+  "method": "POST",
+  "path": "/api/v2/oap/{kind}/{id}/notes",
+  "summary": "Write a note into the record's history without changing the record",
+  "params": "",
+  "body": "{target, text}",
+  "response": "201",
+  "codes": "C",
+  "perm": "write",
+  "probes": [
+   "oap.history-note"
+  ],
+  "notes": "Generic history annotation; used by Change Reasons (see D21). {kind} is the platform's own name: entries, items, entries_templates or items_types (Charter 7.1, 7.2).",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-13",
+  "method": "POST",
+  "path": "/api/v2/oap/{kind}/batch-read",
+  "summary": "Read many records by id in one call",
+  "params": "",
+  "body": "{ids:[...], fields?:[...]}",
+  "response": "{records:[...], missing:[ids], refused:[ids]}",
+  "codes": "200,400,401",
+  "perm": "read, per record",
+  "probes": [
+   "oap.batch-read"
+  ],
+  "notes": "Answers while the site is read-only: the POST body only says what to read. {kind} is the platform's own name: entries, items, entries_templates or items_types (Charter 7.1, 7.2).",
+  "caps": [],
+  "family": "X",
+  "act_for": true
+ },
+ {
+  "id": "X-14",
+  "method": "POST",
+  "path": "/api/v2/oap/mail",
+  "summary": "Send an email through the site's mail server",
+  "params": "",
+  "body": "{to, subject, text, html?}",
+  "response": "202",
+  "codes": "202,400,401,403",
+  "perm": "sysadmin or site-scope key",
+  "probes": [
+   "oap.mail"
+  ],
+  "notes": "Queued in email_outbox; replaces reading SMTP settings out of the database (lablynxmail).",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-15",
+  "method": "GET",
+  "path": "/api/v2/oap/site/assets/{name}",
+  "summary": "Read a site asset (logo)",
+  "params": "",
+  "body": "",
+  "response": "the bytes",
+  "codes": "200,404",
+  "perm": "anyone (public asset)",
+  "probes": [
+   "oap.assets"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-16",
+  "method": "PUT",
+  "path": "/api/v2/oap/site/assets/{name}",
+  "summary": "Replace a site asset",
+  "params": "",
+  "body": "multipart file",
+  "response": "200",
+  "codes": "200,400,401,403,413",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.assets"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-17",
+  "method": "GET",
+  "path": "/api/v2/oap/sync",
+  "summary": "Sync status: direction, last run, lag, counts",
+  "params": "",
+  "body": "",
+  "response": "{direction, enabled, last_run, lag_p95_s, pending}",
+  "codes": "200,401,403",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.sync-status"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-18",
+  "method": "POST",
+  "path": "/api/v2/oap/sync/run",
+  "summary": "Run the sync or a reconciliation now",
+  "params": "",
+  "body": "{mode: sync|reconcile}",
+  "response": "202 {run_id}",
+  "codes": "202,401,403,409",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.sync-run"
+  ],
+  "notes": "409 while a run is active.",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-19",
+  "method": "PATCH",
+  "path": "/api/v2/oap/sync",
+  "summary": "Set the sync direction (off, A, B)",
+  "params": "",
+  "body": "{direction, enabled}",
+  "response": "200",
+  "codes": "200,400,401,403",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.sync-direction"
+  ],
+  "notes": "Refuses any value meaning both directions.",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-20",
+  "method": "POST",
+  "path": "/api/v2/oap/teams/{team_id}/purge",
+  "summary": "Permanently remove a team's records (demo reset)",
+  "params": "",
+  "body": "{kinds:[...], confirm: '<team name>'}",
+  "response": "200 {removed:{...}}",
+  "codes": "200,400,401,403",
+  "perm": "sysadmin, and only when site config allow_purge=1",
+  "probes": [
+   "oap.purge"
+  ],
+  "notes": "Off by default; refuses signed or timestamped records; the audit log keeps every purge: before anything is removed, one purge.record row per record (kind, id, title, owner, and how many comments, steps, uploads and links went with it), one purge.event row per scheduled event removed with a record (id, record_id, record_title, start, end, title, user_id), then the summary row. 'kinds' are the platform's own kind names (Charter 7.1, 7.2).",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-21",
+  "method": "GET",
+  "path": "/api/v2/oap/write-policy",
+  "summary": "Whether the site is read-only and who may write",
+  "params": "",
+  "body": "",
+  "response": "{read_only, banner, caller_can_write}",
+  "codes": "200,401",
+  "perm": "any signed-in user",
+  "probes": [
+   "oap.write-policy"
+  ],
+  "notes": "R44.",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-22",
+  "method": "PATCH",
+  "path": "/api/v2/oap/write-policy",
+  "summary": "Set read-only mode and its banner text",
+  "params": "",
+  "body": "{read_only, banner}",
+  "response": "200",
+  "codes": "200,400,401,403",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.write-policy"
+  ],
+  "notes": "R44.",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-23",
+  "method": "POST",
+  "path": "/api/v2/oap/teams/{team_id}/archive",
+  "summary": "Archive or restore a whole team (records, memberships, visibility)",
+  "params": "",
+  "body": "{action: archive|restore, confirm: '<team name>'}",
+  "response": "200 {action, team_id, records, memberships, visibility}",
+  "codes": "200,400,401,403,404",
+  "perm": "sysadmin, whatever their role in the team",
+  "probes": [
+   "oap.team-archive"
+  ],
+  "notes": "R58. Archive sets every record that is neither archived nor deleted to state 2, archives every active membership and hides the team; restore puts back exactly what that archive changed (oap.team_archives). A second identical call changes nothing and writes nothing. One audit event for the action plus one per record and membership changed. Refused under read-only (R44) unless write-exempt. Never deletes.",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-24",
+  "method": "GET",
+  "path": "/api/v2/oap/apikeys",
+  "summary": "Every live API key on the installation",
+  "params": "",
+  "body": "",
+  "response": "[{id, name, userid, fullname, team, team_name, created_at, last_used_at, can_write, site_scope, hash (always null), valid_until (null: no end)}]",
+  "codes": "200,401,403",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.site-keys"
+  ],
+  "notes": "#110 R6. The text of a key is never answered. Revoking is KEY-03, which already lets a sysadmin revoke any key.",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-25",
+  "method": "GET",
+  "path": "/api/v2/oap/health",
+  "summary": "Whether the installation is healthy",
+  "params": "",
+  "body": "",
+  "response": "{ok, checks: {database, migrations, file_store, api_key_pepper, secret_sealing_key}}, each \"ok\" or a reason; secret_sealing_key is named but not counted in ok (D.2760)",
+  "codes": "200,401,403",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.site-health"
+  ],
+  "notes": "#110 R4. The same four checks as /readyz, answered from anywhere. 200 even when ok is false, because the question was answered.",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-26",
+  "method": "GET",
+  "path": "/api/v2/oap/teams",
+  "summary": "Every team, with whether it is archived and its number of people",
+  "params": "",
+  "body": "",
+  "response": "[{id, name, orgid, visible, archived, members, created_at}]",
+  "codes": "200,401,403",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.site-teams"
+  ],
+  "notes": "#110 R7. archived: an archive (X-23) is open on the team. members counts active memberships. TEAM-01 answers unchanged, so this state has its own route.",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-27",
+  "method": "GET",
+  "path": "/api/v2/oap/{kind}/extra-fields",
+  "summary": "One answer for the extra fields of an area",
+  "params": "team",
+  "body": "",
+  "response": "{fields:[{name, types:{type:records}, groups:{name:records}, order:[group id, place], records, filled, teams:[{id, name, records, filled, choices, values:[{value, records}], more_values}]}]}",
+  "codes": "200,400,401,403",
+  "perm": "read (permission engine filter applied first): the live records the caller may read; a site-scope key all of them",
+  "probes": [
+   "oap.extra-fields"
+  ],
+  "notes": "{kind} is the platform's own name: entries, items, entries_templates or items_types. Every live record is read, with no sample, by one database statement. values are text, most common first, ties by lower-cased text, at most 500 for each field and each team; more_values says when a list was cut. order is the earliest placing any record gives the field: its group id, a million when it has none, then its place in the record's fields sorted by group, position and written order (R70).",
+  "caps": [],
+  "family": "X",
+  "act_for": true
+ },
+ {
+  "id": "X-28",
+  "method": "POST",
+  "path": "/api/v2/oap/application-keys",
+  "summary": "Make an application's key that may act for a person; its text is answered once",
+  "params": "",
+  "body": "app, scope (team|site), name, permissions? (a list of names, for an application with no package)",
+  "response": "{id, key}",
+  "codes": "201,400,401,403,409",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.application-keys"
+  ],
+  "notes": "An application has one live key: a second answers 409, and changing a scope means revoking the key with KEY-03 and making another. The apikey.create row names the application, the scope and the permissions (R65). An application on the record holds what its package and approval say, and sending permissions for it answers 400. One with no package on the record holds what permissions names, which replace any named before: left out means none, they count only when a person is named, and they are never a package's approval (R65 (8)). A key made for an application on the record is sealed on its wanted row, so PKG-06 carries it to the Host's key once (R71).",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-29",
+  "method": "GET",
+  "path": "/api/v2/oap/jobs",
+  "summary": "The background work: jobs by state, the schedules and the newest jobs",
+  "params": "state (queued|running|done|failed|dead), kind, limit (default 50, at most 500)",
+  "body": "",
+  "response": "{counts: {queued, running, done, failed, dead}, schedules: [{name, cron, job_kind, enabled, last_run_at, next_run_at, last_job_id, last_job_state}], jobs: [{id, kind, state, priority, attempts, max_attempts, run_at, created_at, finished_at, last_error}] newest first}",
+  "codes": "200,400,401,403",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.site-jobs"
+  ],
+  "notes": "Plan 1 (#103): the site administration scope names background jobs; before this the worker's queue and schedules were read only through /metrics on the server itself. A job's payload is never answered. A read, so it answers while the site is read-only.",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-30",
+  "method": "POST",
+  "path": "/api/v2/oap/jobs/{id}/retry",
+  "summary": "Run a failed or dead job again, with a reason",
+  "params": "",
+  "body": "{reason} (required, at most 500 characters)",
+  "response": "the job {id, kind, state: queued, priority, attempts: 0, max_attempts, run_at, created_at, finished_at: null, last_error}",
+  "codes": "200,400,401,403,404,409",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.job-retry"
+  ],
+  "notes": "John Jones, 2026-11-10 (q188, \"Yes, site admins, audited\"): a site administrator with a key that may write. The job is queued now with its attempts counted from nothing. One audit event job.retry names who and when, the state it left (old_value) and why (detail.reason), with the job's kind, its attempts and its last error. 400 with no reason; 404 for no such job; 409 for a job that is not failed or dead, or when the same work is already queued under the job's dedupe key. A job's payload is never answered.",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-31",
+  "method": "POST",
+  "path": "/api/v2/oap/{kind}/where-found",
+  "summary": "Where one word is found in the records the caller may read",
+  "params": "",
+  "body": "{word (1 to 500 characters), teams:[ids] (1 to 500), only?:[ids] (at most 20000), limit? (1 to 20000, default 20000)}",
+  "response": "{found: {id: [where it was found: the title, the write-up, a field, the reference number, the unique id, the category, the status, the owner, a note, a step, a tag, an attached file]}}",
+  "codes": "200,400,401",
+  "perm": "read: the caller's own permission rule is a condition of the statement",
+  "probes": [
+   "oap.where-found"
+  ],
+  "notes": "LabLynx.One's Search (#56 v3 R2, R3, R32): the parts of a record the structured query (X-09) cannot search (notes, steps, extra-field values, the names and comments of attached files), with the rest, in one answer per word. Live records only; deleted notes and steps and archived or deleted files are not searched; the contents of an attached file are never read. Case is ignored and a word is found inside a longer one; % and _ are characters. Nothing typed is kept or logged. Answers while the site is read-only: the POST body only says what to read. {kind} is the platform's own name: entries, items, entries_templates or items_types.",
+  "caps": [],
+  "family": "X",
+  "act_for": true
+ },
+ {
+  "id": "WEB-01",
+  "method": "GET",
+  "path": "/auth/saml/login",
+  "summary": "Start single sign-on",
+  "params": "idp?, next?",
+  "body": "",
+  "response": "302 to the identity provider",
+  "codes": "302,400",
+  "perm": "anyone",
+  "probes": [
+   "oap.sso"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "WEB"
+ },
+ {
+  "id": "WEB-02",
+  "method": "POST",
+  "path": "/auth/saml/acs",
+  "summary": "Receive the identity provider's assertion; set the session cookie",
+  "params": "",
+  "body": "SAMLResponse, RelayState",
+  "response": "302 to next",
+  "codes": "302,400,403",
+  "perm": "anyone with a valid assertion",
+  "probes": [
+   "oap.sso"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "WEB"
+ },
+ {
+  "id": "WEB-03",
+  "method": "GET",
+  "path": "/auth/saml/metadata",
+  "summary": "Service provider metadata",
+  "params": "",
+  "body": "",
+  "response": "XML",
+  "codes": "200",
+  "perm": "anyone",
+  "probes": [
+   "oap.sso"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "WEB"
+ },
+ {
+  "id": "WEB-04",
+  "method": "GET",
+  "path": "/auth/saml/sls",
+  "summary": "Single logout endpoint",
+  "params": "",
+  "body": "",
+  "response": "302",
+  "codes": "302,400",
+  "perm": "anyone",
+  "probes": [
+   "oap.signout"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "WEB"
+ },
+ {
+  "id": "WEB-05",
+  "method": "GET",
+  "path": "/healthz",
+  "summary": "Liveness",
+  "params": "",
+  "body": "",
+  "response": "{ok}",
+  "codes": "200",
+  "perm": "localhost (nginx denies outside)",
+  "probes": [
+   "oap.web-health"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "WEB"
+ },
+ {
+  "id": "WEB-06",
+  "method": "GET",
+  "path": "/readyz",
+  "summary": "Readiness: database, migrations at head, file store writable",
+  "params": "",
+  "body": "",
+  "response": "{ok, checks}",
+  "codes": "200,503",
+  "perm": "localhost",
+  "probes": [
+   "oap.web-health"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "WEB"
+ },
+ {
+  "id": "WEB-07",
+  "method": "GET",
+  "path": "/metrics",
+  "summary": "Prometheus metrics",
+  "params": "",
+  "body": "",
+  "response": "text",
+  "codes": "200",
+  "perm": "localhost",
+  "probes": [
+   "oap.web-health"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "WEB"
+ },
+ {
+  "id": "WEB-08",
+  "method": "GET",
+  "path": "/api/v2/openapi.json",
+  "summary": "The OpenAPI document FastAPI generates",
+  "params": "",
+  "body": "",
+  "response": "OpenAPI 3.1",
+  "codes": "200",
+  "perm": "anyone",
+  "probes": [
+   "oap.web-health"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "WEB"
+ },
+ {
+  "id": "WEB-09",
+  "method": "POST",
+  "path": "/auth/saml/handoff",
+  "summary": "On LabLynx.One's site: redeem a sign-in hand-over code and set the site's session cookie (#114 R45)",
+  "params": "",
+  "body": "code (form field)",
+  "response": "303 to the page the sign-in started on; a refusal is a plain page that sets no session",
+  "codes": "303,403,404",
+  "perm": "anyone holding the code and the matching binding cookie",
+  "probes": [
+   "oap.sso"
+  ],
+  "notes": "Answers only on a stack server's site (OAP_SITE_ADDRESS); anywhere else 404. Proved in oap/tests/unit/test_sso_stack_handoff.py.",
+  "caps": [],
+  "family": "WEB"
+ },
+ {
+  "id": "PKG-01",
+  "method": "POST",
+  "path": "/api/v2/oap/packages",
+  "summary": "Upload a package; it is stored as data and only its manifest is read",
+  "params": "",
+  "body": "multipart: file",
+  "response": "{id, name, version, kind, publisher, sha256, size, permissions, requires, depends, uploaded_by, uploaded_at, approval, asks, key, runtime, route, data_change, source_commit, outside, outside_purposes, units, backup, brand, unit_kinds}",
+  "codes": "201,401,403,409,422",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.pkg-upload"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "PKG"
+ },
+ {
+  "id": "PKG-02",
+  "method": "GET",
+  "path": "/api/v2/oap/packages",
+  "summary": "Every stored package",
+  "params": "",
+  "body": "",
+  "response": "[package]",
+  "codes": "200,401,403",
+  "perm": "sysadmin or the Host's key",
+  "probes": [
+   "oap.pkg-list"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "PKG"
+ },
+ {
+  "id": "PKG-03",
+  "method": "GET",
+  "path": "/api/v2/oap/packages/{package_id}",
+  "summary": "One stored package",
+  "params": "",
+  "body": "",
+  "response": "package",
+  "codes": "200,401,403,404",
+  "perm": "sysadmin or the Host's key",
+  "probes": [
+   "oap.pkg-read"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "PKG"
+ },
+ {
+  "id": "PKG-04",
+  "method": "GET",
+  "path": "/api/v2/oap/packages/{package_id}/archive",
+  "summary": "A package's stored bytes",
+  "params": "",
+  "body": "",
+  "response": "application/octet-stream",
+  "codes": "200,401,403,404",
+  "perm": "sysadmin or the Host's key",
+  "probes": [
+   "oap.pkg-archive"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "PKG"
+ },
+ {
+  "id": "PKG-05",
+  "method": "POST",
+  "path": "/api/v2/oap/packages/{package_id}/approve",
+  "summary": "Approve exactly what a package asks for",
+  "params": "",
+  "body": "permissions, asks?",
+  "response": "{approved_by, approved_at, sha256, permissions, asks, ceilings?, outside_left_out?: [{address, why}] (a named address leading to this server, not opened; D.2785)}",
+  "codes": "200,401,403,404,422",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.pkg-approve"
+  ],
+  "notes": "permissions and asks each name exactly what the package asks for: its permissions, and the sorted words of what else it asks (key:site-wide, key:act-for:team or site, runtime:node, opens:MemoryDenyWriteExecute, memory:N, tasks:N, data:stops-old). asks may be left out when the package asks nothing more (#111 R6, R21, R26, R27).",
+  "caps": [],
+  "family": "PKG"
+ },
+ {
+  "id": "PKG-06",
+  "method": "GET",
+  "path": "/api/v2/oap/wanted",
+  "summary": "What should be running; the Host's read also carries an application's key until it reports",
+  "params": "",
+  "body": "",
+  "response": "[{app, package_id, version, sha256, action, permissions, approved_permissions, approval, requested_at, approved_asks, platform_version, brand}]",
+  "codes": "200,401,403",
+  "perm": "sysadmin or the Host's key",
+  "probes": [
+   "oap.wanted-read"
+  ],
+  "notes": "app_key and app_key_ref appear on the Host's read only, until a successful report naming that app_key_ref clears them: the first key, or a key remade with X-28 (R71).",
+  "caps": [],
+  "family": "PKG"
+ },
+ {
+  "id": "PKG-07",
+  "method": "PUT",
+  "path": "/api/v2/oap/wanted/{app}",
+  "summary": "Say which package should be running for an application",
+  "params": "",
+  "body": "package_id, scope? (team|site)",
+  "response": "wanted row",
+  "codes": "200,400,401,403,404,409,422",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.wanted-set"
+  ],
+  "notes": "The key's scope is what the package asks for in key.act_for and an administrator approved; the apikey.create row names it, and site_wide when the package asks for a site-wide key. A live key takes the scope of the package now wanted, with its text unchanged (apikey.scope). scope, when sent, must be that scope: another answers 409, and a value that is no scope 400 (R71; #111 R21, R37). Anything the package asks that nobody approved answers 409, naming each.",
+  "caps": [],
+  "family": "PKG"
+ },
+ {
+  "id": "PKG-08",
+  "method": "DELETE",
+  "path": "/api/v2/oap/wanted/{app}",
+  "summary": "Ask for an application's removal; the row stays until the Host reports",
+  "params": "",
+  "body": "approve",
+  "response": "wanted row",
+  "codes": "200,401,403,404,422",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.wanted-remove"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "PKG"
+ },
+ {
+  "id": "PKG-09",
+  "method": "POST",
+  "path": "/api/v2/oap/host/keys",
+  "summary": "Make a key for LabLynx OAP Host; its text is answered once",
+  "params": "",
+  "body": "name",
+  "response": "{id, key}",
+  "codes": "201,400,401,403",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.host-key"
+  ],
+  "notes": "",
+  "caps": [],
+  "family": "PKG"
+ },
+ {
+  "id": "PKG-10",
+  "method": "POST",
+  "path": "/api/v2/oap/reports",
+  "summary": "Report what happened",
+  "params": "",
+  "body": "app, version, sha256, action, result, step, reason, left_behind, from_version, to_version, server_approval, app_key_ref?",
+  "response": "report row",
+  "codes": "201,401,403,422",
+  "perm": "the Host's key",
+  "probes": [
+   "oap.host-report"
+  ],
+  "notes": "The sealed key clears only on a report of success that names the sealing in app_key_ref. A report naming an older sealing or none, or a failed one, leaves it sealed (R71).",
+  "caps": [],
+  "family": "PKG"
+ },
+ {
+  "id": "PKG-11",
+  "method": "GET",
+  "path": "/api/v2/oap/reported",
+  "summary": "The last report for each application",
+  "params": "",
+  "body": "",
+  "response": "[{report row, running}]",
+  "codes": "200,401,403",
+  "perm": "sysadmin or the Host's key",
+  "probes": [
+   "oap.reported"
+  ],
+  "notes": "A key taken is not a report about a version, so it never takes the place of one. A key that could not be taken shows until a later report says it was (R71).",
+  "caps": [],
+  "family": "PKG"
+ },
+ {
+  "caps": [],
+  "family": "PKG",
+  "params": "app, state",
+  "body": "",
+  "notes": "Only as a top-level navigation. Nobody signed in: 302 to sign in. An API key, or an application with no approved api:identity.read or no address: 403. The host comes from the server's web settings, never from the request. Changes no data: a ticket is signed, not stored.",
+  "id": "PKG-12",
+  "method": "GET",
+  "path": "/api/v2/oap/application-tickets/start",
+  "summary": "Send a signed-in person back to an application's own address with a one-use ticket",
+  "response": "302 to https://<host>/#ticket=...&state=...",
+  "codes": "302,400,403",
+  "perm": "a person's session",
+  "probes": [
+   "oap.application-tickets.start"
+  ]
+ },
+ {
+  "caps": [],
+  "family": "PKG",
+  "params": "",
+  "body": "ticket, state",
+  "notes": "A ticket is good once, for one application and one state, and any try at it uses it up.",
+  "id": "PKG-13",
+  "method": "POST",
+  "path": "/api/v2/oap/application-tickets/redeem",
+  "summary": "An application's own key presents a ticket and learns who is signed in",
+  "response": "{userid, email, firstname, lastname}, and app_session, the application session's token, once, with teams, its team reach (ascending team ids), for a key with a scope",
+  "codes": "200,401,403",
+  "perm": "the application's own key, with api:identity.read",
+  "probes": [
+   "oap.application-tickets.redeem"
+  ]
+ },
+ {
+  "caps": [],
+  "family": "PKG",
+  "params": "",
+  "body": "",
+  "notes": "Read-only: no route changes an address.",
+  "id": "PKG-14",
+  "method": "GET",
+  "path": "/api/v2/oap/addresses",
+  "summary": "Where each application answers, from the server's web settings",
+  "response": "[{app, host, own_host}]",
+  "codes": "200,401,403",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.addresses"
+  ]
+ },
+ {
+  "id": "PKG-15",
+  "method": "GET",
+  "path": "/api/v2/oap/outside-addresses",
+  "summary": "The outside addresses approved for each application",
+  "params": "",
+  "body": "",
+  "response": "[{app, unit, address, purpose, reason, approval, made_by, made_at}]",
+  "codes": "200,401,403",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.outside-addresses"
+  ],
+  "notes": "#111 v18 R23, R24, R58 to R60. Read-only.",
+  "caps": [],
+  "family": "PKG"
+ },
+ {
+  "id": "PKG-16",
+  "method": "PUT",
+  "path": "/api/v2/oap/outside-addresses/{app}",
+  "summary": "Approve an outside address for an application, named by its package or under a purpose it declares",
+  "params": "",
+  "body": "address (host:port), purpose?, unit?, approve?",
+  "response": "the approved address",
+  "codes": "200,400,401,403,404,422",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.outside-address-approve"
+  ],
+  "notes": "An application not on the record answers 404; an address its package neither names nor allows under a declared purpose answers 422 (#111 v18 R23, R24, R58 to R60).",
+  "caps": [],
+  "family": "PKG"
+ },
+ {
+  "id": "PKG-17",
+  "method": "DELETE",
+  "path": "/api/v2/oap/outside-addresses/{app}",
+  "summary": "Withdraw an outside address from an application",
+  "params": "",
+  "body": "address, unit?",
+  "response": "{app, unit, address, purpose, withdrawn}",
+  "codes": "200,400,401,403,404",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.outside-address-withdraw"
+  ],
+  "notes": "An address not approved for that application answers 404 (#111 v18 R24).",
+  "caps": [],
+  "family": "PKG"
+ },
+ {
+  "id": "PKG-18",
+  "method": "GET",
+  "path": "/api/v2/oap/units",
+  "summary": "An application's own units, with what the Host last reported of each; every unit for a site administrator",
+  "params": "",
+  "body": "",
+  "response": "[unit]",
+  "codes": "200,401,403",
+  "perm": "the application's own key, or sysadmin",
+  "probes": [
+   "oap.units"
+  ],
+  "notes": "Any other key answers 403, a unit's own key included (#111 v19 R51 to R57, R61).",
+  "caps": [],
+  "family": "PKG"
+ },
+ {
+  "id": "PKG-19",
+  "method": "PUT",
+  "path": "/api/v2/oap/units/{unit_kind}/{name}",
+  "summary": "Ask for one of the application's own units: its teams, running or stopped",
+  "params": "",
+  "body": "teams, state (running|stopped)",
+  "response": "unit",
+  "codes": "200,400,401,403,422",
+  "perm": "the application's own key",
+  "probes": [
+   "oap.unit-put"
+  ],
+  "notes": "Only the application's own key, never a person's or an administrator's (403). An undeclared kind, a missing team, or two teams without an approved sharing answers 422 (#111 v19 R51 to R57).",
+  "caps": [],
+  "family": "PKG"
+ },
+ {
+  "id": "PKG-20",
+  "method": "DELETE",
+  "path": "/api/v2/oap/units/{unit_kind}/{name}",
+  "summary": "Remove one of the application's own units; its folder is kept and listed as left behind",
+  "params": "",
+  "body": "",
+  "response": "{state: removed, left_behind}",
+  "codes": "200,401,403,404",
+  "perm": "the application's own key",
+  "probes": [
+   "oap.unit-remove"
+  ],
+  "notes": "Only the application's own key (403 otherwise); a unit it does not have answers 404 (#111 v19 R54).",
+  "caps": [],
+  "family": "PKG"
+ },
+ {
+  "id": "PKG-21",
+  "method": "GET",
+  "path": "/api/v2/oap/unit-ceilings",
+  "summary": "Every application's unit kinds, ceilings and the memory they take at most",
+  "params": "",
+  "body": "",
+  "response": "{units_memory_mb, memory_mb_at_most, kinds: [...], sharing: [...]}",
+  "codes": "200,401,403",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.unit-ceilings"
+  ],
+  "notes": "Read-only (#111 v19 R55, R56).",
+  "caps": [],
+  "family": "PKG"
+ },
+ {
+  "id": "PKG-22",
+  "method": "PUT",
+  "path": "/api/v2/oap/unit-ceilings/{app}",
+  "summary": "Change the ceiling of one of an application's unit kinds",
+  "params": "",
+  "body": "kind, ceiling, approve?",
+  "response": "the kind's ceiling",
+  "codes": "200,400,401,403,404,422",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.unit-ceiling-set"
+  ],
+  "notes": "An application not on the record answers 404; a kind its package does not declare, or a ceiling over the installation's memory, answers 422 (#111 v19 R55, R56).",
+  "caps": [],
+  "family": "PKG"
+ },
+ {
+  "id": "PKG-23",
+  "method": "PUT",
+  "path": "/api/v2/oap/unit-sharing/{app}",
+  "summary": "Approve one unit serving exactly these teams",
+  "params": "",
+  "body": "unit, teams (two or more)",
+  "response": "the sharing approval",
+  "codes": "200,400,401,403,422",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.unit-sharing-approve"
+  ],
+  "notes": "Fewer than two teams answers 400; a team that is not there answers 422 (#111 v19 R57).",
+  "caps": [],
+  "family": "PKG"
+ },
+ {
+  "id": "PKG-24",
+  "method": "DELETE",
+  "path": "/api/v2/oap/unit-sharing/{app}",
+  "summary": "Withdraw a unit's sharing approval",
+  "params": "",
+  "body": "unit",
+  "response": "the withdrawn approval",
+  "codes": "200,400,401,403,404",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.unit-sharing-withdraw"
+  ],
+  "notes": "No sharing approved for that unit answers 404 (#111 v19 R57).",
+  "caps": [],
+  "family": "PKG"
+ },
+ {
+  "id": "PKG-25",
+  "method": "GET",
+  "path": "/api/v2/oap/store",
+  "summary": "What LabLynx's package store offers, as LabLynx OAP Host last read it, and the latest fetches",
+  "params": "",
+  "body": "",
+  "response": "{packages: [{name, version, released, size, sha256, kind, seal, seal_reason, installed, newer}], read_at, list_request, fetches: [request]}",
+  "codes": "200,401,403",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.store"
+  ],
+  "notes": "The platform never reaches the store: these are the Host's answers (#111 v26 R65). seal is verified, refused or unchecked, as the Host found it against this server's publisher file.",
+  "caps": [],
+  "family": "PKG"
+ },
+ {
+  "id": "PKG-26",
+  "method": "POST",
+  "path": "/api/v2/oap/store/requests",
+  "summary": "Ask LabLynx OAP Host to read the package store, or to fetch one version it listed",
+  "params": "",
+  "body": "kind (list|fetch), name?, version?",
+  "response": "request {id, kind, name, version, state, requested_by, requested_at, step, reason, finished_at}",
+  "codes": "201,401,403,422",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.store-ask"
+  ],
+  "notes": "A fetch names a version the last list offered and whose seal was not refused, else 422. The same request while one waits is that one. Audited as store.request (#111 v26 R65).",
+  "caps": [],
+  "family": "PKG"
+ },
+ {
+  "id": "PKG-27",
+  "method": "GET",
+  "path": "/api/v2/oap/store/requests",
+  "summary": "The requests to the package store the Host has not answered yet",
+  "params": "",
+  "body": "",
+  "response": "[{id, kind, name, version}]",
+  "codes": "200,401,403",
+  "perm": "sysadmin or the Host's key",
+  "probes": [
+   "oap.store-waiting"
+  ],
+  "notes": "What the Host reads on each pass; a waiting request changes the wanted record's stamp, so a held read answers at once (#111 v26 R4, R65).",
+  "caps": [],
+  "family": "PKG"
+ },
+ {
+  "id": "PKG-28",
+  "method": "POST",
+  "path": "/api/v2/oap/store/requests/{request_id}/listing",
+  "summary": "What the store offers, with each seal as the Host found it",
+  "params": "",
+  "body": "packages: [{name, version, released?, size?, sha256?, kind?, seal, seal_reason?, installed?, newer?}]",
+  "response": "request",
+  "codes": "200,401,403,404,409,422",
+  "perm": "the Host's key",
+  "probes": [
+   "oap.store-listing"
+  ],
+  "notes": "Answers a waiting list request once; 409 for one already answered. Audited as store.list (#111 v26 R65).",
+  "caps": [],
+  "family": "PKG"
+ },
+ {
+  "id": "PKG-29",
+  "method": "POST",
+  "path": "/api/v2/oap/store/requests/{request_id}/refusal",
+  "summary": "Why a request to the package store could not be done",
+  "params": "",
+  "body": "step, reason",
+  "response": "request",
+  "codes": "200,401,403,404,409,422",
+  "perm": "the Host's key",
+  "probes": [
+   "oap.store-refusal"
+  ],
+  "notes": "The step and reason are shown on the Applications screen. Audited as store.list or store.fetch with result refused (#111 v26 R65).",
+  "caps": [],
+  "family": "PKG"
+ },
+ {
+  "id": "PKG-30",
+  "method": "POST",
+  "path": "/api/v2/oap/store/requests/{request_id}/package",
+  "summary": "The version a fetch asked for, exactly as the Host checked it, kept as a package to approve",
+  "params": "sha256 (the SHA-256 the Host checked)",
+  "body": "the package's bytes (application/octet-stream)",
+  "response": "{request, package}",
+  "codes": "201,401,403,404,409,422",
+  "perm": "the Host's key",
+  "probes": [
+   "oap.store-package"
+  ],
+  "notes": "Only the manifest is read (R3). 422 when the manifest names another package or version, or the bytes are not the SHA-256 the Host checked; the request is then answered refused with the reason. The package waits for an administrator's approval like an uploaded one. Audited as store.fetch (#111 v26 R4, R65).",
+  "caps": [],
+  "family": "PKG"
+ },
+ {
+  "id": "PKG-31",
+  "method": "POST",
+  "path": "/api/v2/oap/files-check",
+  "summary": "Ask LabLynx OAP Host to check every installed version's files against its sealed package now",
+  "params": "",
+  "body": "",
+  "response": "{asked: the audit entry's id}",
+  "codes": "201,401,403",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.files-check-ask"
+  ],
+  "notes": "The request is an audit entry of its own (package.files_check_asked), so who asked and when is in the audit log; the Host reads the latest one on its next pass, and each result comes back as its report (#111 R66).",
+  "caps": [],
+  "family": "PKG"
+ },
+ {
+  "id": "PKG-32",
+  "method": "GET",
+  "path": "/api/v2/oap/files-check",
+  "summary": "The latest request to check the installed files",
+  "params": "",
+  "body": "",
+  "response": "{asked: the latest request's audit id, or 0}",
+  "codes": "200,401,403",
+  "perm": "sysadmin or the Host's key",
+  "probes": [
+   "oap.files-check"
+  ],
+  "notes": "Not cached. The Host compares the id with the last one it answered (#111 R66).",
+  "caps": [],
+  "family": "PKG"
+ },
+ {
+  "id": "X-32",
+  "method": "GET",
+  "path": "/api/v2/oap/identifier-scope",
+  "summary": "Whether record identifiers are off, given per team or across the site",
+  "params": "",
+  "body": "",
+  "response": "{scope: off|team|site} and, for a sysadmin, teams [{team, name, on, made_at}]",
+  "codes": "200,401",
+  "perm": "any",
+  "probes": [
+   "oap.identifier-scope-read"
+  ],
+  "notes": "Record identifiers (records/identifiers.py, migration 0018; asked for by LabLynx.One's #123, held from the Platform release LabLynx.One 3.0.0 requires by the scope switch, off by default). Off until a site administrator chooses team or site.",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-33",
+  "method": "PUT",
+  "path": "/api/v2/oap/identifier-scope",
+  "summary": "Set the identifier scope: off, team or site",
+  "params": "",
+  "body": "{scope}",
+  "response": "as X-32",
+  "codes": "200,400,401,403",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.identifier-scope-set"
+  ],
+  "notes": "Record identifiers (records/identifiers.py, migration 0018; asked for by LabLynx.One's #123, held from the Platform release LabLynx.One 3.0.0 requires by the scope switch, off by default). Audited as identifier.scope with the old and new scope. A change gives no record anything and changes no value given before.",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-34",
+  "method": "GET",
+  "path": "/api/v2/oap/teams/{team}/identifier-rule",
+  "summary": "A team's identifier rule",
+  "params": "",
+  "body": "",
+  "response": "{team, scope, rule, active, made_at, made_by, can_change}",
+  "codes": "200,400,401,403,404",
+  "perm": "member of the team or sysadmin",
+  "probes": [
+   "oap.identifier-rule-read"
+  ],
+  "notes": "Record identifiers (records/identifiers.py, migration 0018; asked for by LabLynx.One's #123, held from the Platform release LabLynx.One 3.0.0 requires by the scope switch, off by default). ",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-35",
+  "method": "PUT",
+  "path": "/api/v2/oap/teams/{team}/identifier-rule",
+  "summary": "Store a team's identifier rule",
+  "params": "",
+  "body": "{rule: {on, parts [text|year|link|sequence], separator, derived {separator, width}, start}}",
+  "response": "as X-34",
+  "codes": "200,400,401,403,404,409,422",
+  "perm": "admin of the team or sysadmin",
+  "probes": [
+   "oap.identifier-rule-set"
+  ],
+  "notes": "Record identifiers (records/identifiers.py, migration 0018; asked for by LabLynx.One's #123, held from the Platform release LabLynx.One 3.0.0 requires by the scope switch, off by default). Exactly one sequence part; 409 while the scope is off; 422 with the scope team when the rule's fixed text is empty or equals another team's. Audited as identifier.rule with the old and new rule.",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-36",
+  "method": "POST",
+  "path": "/api/v2/oap/teams/{team}/identifier-rule/preview",
+  "summary": "The identifier the next record would get under a rule, taking nothing",
+  "params": "",
+  "body": "{rule}? (the stored one when absent)",
+  "response": "{team, scope, next, number, derived}",
+  "codes": "200,400,401,403,404",
+  "perm": "member of the team or sysadmin",
+  "probes": [
+   "oap.identifier-preview"
+  ],
+  "notes": "Record identifiers (records/identifiers.py, migration 0018; asked for by LabLynx.One's #123, held from the Platform release LabLynx.One 3.0.0 requires by the scope switch, off by default). The same rendering and skipping of taken values a create uses.",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-37",
+  "method": "POST",
+  "path": "/api/v2/oap/{kind}/{id}/identifier",
+  "summary": "Change a record's identifier, with a reason",
+  "params": "kind: entries|items",
+  "body": "{value, reason}",
+  "response": "{id, value, old, reason}",
+  "codes": "200,400,401,403,404,409",
+  "perm": "admin of the record's team or sysadmin",
+  "probes": [
+   "oap.identifier-change"
+  ],
+  "notes": "Record identifiers (records/identifiers.py, migration 0018; asked for by LabLynx.One's #123, held from the Platform release LabLynx.One 3.0.0 requires by the scope switch, off by default). 400 with no reason (under 3 characters); 409 for a value given before, held or retired, whatever its case. The old value is retired for good. Audited as record.identifier (target custom_id) with old, new and detail.reason; the record's changelog carries the reason.",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-38",
+  "method": "GET",
+  "path": "/api/v2/oap/identifiers",
+  "summary": "Whether an identifier is free, held or retired",
+  "params": "value",
+  "body": "",
+  "response": "{value, state: free|held|retired}",
+  "codes": "200,400,401",
+  "perm": "any",
+  "probes": [
+   "oap.identifier-lookup"
+  ],
+  "notes": "Record identifiers (records/identifiers.py, migration 0018; asked for by LabLynx.One's #123, held from the Platform release LabLynx.One 3.0.0 requires by the scope switch, off by default). A value held by a deleted record answers retired: it is never given again.",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-39",
+  "method": "GET",
+  "path": "/api/v2/oap/identifiers/history",
+  "summary": "Identifiers given and changed, newest first",
+  "params": "team?",
+  "body": "",
+  "response": "[{id, at, team, kind, record, old, new, reason, how, by, userid}]",
+  "codes": "200,400,401,403,404",
+  "perm": "admin of the team, or sysadmin for every team",
+  "probes": [
+   "oap.identifier-history"
+  ],
+  "notes": "Record identifiers (records/identifiers.py, migration 0018; asked for by LabLynx.One's #123, held from the Platform release LabLynx.One 3.0.0 requires by the scope switch, off by default). Read from the audit log (record.identifier).",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-40",
+  "method": "POST",
+  "path": "/api/v2/oap/sequences/{name}/next",
+  "summary": "Take the next value of a named sequence, atomically",
+  "params": "name: lower-case letters, digits and . _ : -, not rid:",
+  "body": "",
+  "response": "{name, value}",
+  "codes": "200,400,401,403",
+  "perm": "sysadmin or an application's key",
+  "probes": [
+   "oap.sequence-next"
+  ],
+  "notes": "Record identifiers (records/identifiers.py, migration 0018; asked for by LabLynx.One's #123, held from the Platform release LabLynx.One 3.0.0 requires by the scope switch, off by default). Audited as sequence.next.",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-41",
+  "method": "GET",
+  "path": "/api/v2/oap/teams/{team_id}/member-names",
+  "summary": "The names of one team's active members",
+  "params": "",
+  "body": "",
+  "response": "[{userid, firstname, lastname}]",
+  "codes": "200,400,401,403,404",
+  "perm": "active member of the team; an application acting for a person with api:users.read",
+  "probes": [
+   "oap.team-member-names"
+  ],
+  "notes": "Each active member of the one team in the path, by user number, first name and last name, and nothing else: no email, sign-in or account time, flag or other team, and no member archived from the team or from the site. Only a team the caller is an active member of answers; any other answers as a team that does not exist (404), a site administrator included, and under a team-scope key acting only the key's team. Read-only, no body. Open to an application acting for a person (#103 R65 (10)(g)); each such read is audited as read.act_for with the team and the number of names. USR-01, USR-02 by number and X-09's memberships and teams sources stay closed to acting.",
+  "caps": [],
+  "family": "X",
+  "act_for": true
+ },
+ {
+  "id": "X-42",
+  "method": "GET",
+  "path": "/api/v2/oap/sessions",
+  "summary": "Your live sessions, the one in use marked current",
+  "params": "",
+  "body": "",
+  "response": "[{handle, current, team, created_at, last_seen_at, expires_at, user_agent}], newest first",
+  "codes": "200,400,401",
+  "perm": "session",
+  "probes": [
+   "oap.sessions-list"
+  ],
+  "notes": "3.0.2 review F-020 (D.3162). Every live session of the signed-in person. handle is 32 hex characters derived one way from the stored hash; no cookie, stored hash or CSRF token is ever answered. current is true for the session the request came with and, on a stack server, for the other session the same sign-in opened. The client address is not stored, so none is answered. An API key answers 400, as X-05 and X-06 do.",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-43",
+  "method": "DELETE",
+  "path": "/api/v2/oap/sessions",
+  "summary": "End every one of your sessions but the one in use",
+  "params": "",
+  "body": "",
+  "response": "200 {ended}",
+  "codes": "200,400,401,403",
+  "perm": "session",
+  "probes": [
+   "oap.sessions-end-others"
+  ],
+  "notes": "3.0.2 review F-020 (D.3162). Ends each session X-42 marks current: false. One auth.signout row per session ended, detail {by: self, userid}. A write: needs the CSRF token, and read_only refuses it (R44 names only signing out, switching team and a ticket). An API key answers 400.",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-44",
+  "method": "DELETE",
+  "path": "/api/v2/oap/sessions/{handle}",
+  "summary": "End one of your sessions by its handle",
+  "params": "",
+  "body": "",
+  "response": "200 {ended}",
+  "codes": "200,400,401,403,404",
+  "perm": "session",
+  "probes": [
+   "oap.sessions-end-one"
+  ],
+  "notes": "3.0.2 review F-020 (D.3162). Ends the session X-42 named by handle, and on a stack server the other session the same sign-in opened, as signing out there would. The session in use answers 400 (sign out with X-06 instead). A handle that is not one of the caller's live sessions, someone else's included, answers 404. One auth.signout row per session ended, detail {by: self, userid, session: handle}. Needs the CSRF token; read_only refuses it.",
+  "caps": [],
+  "family": "X"
+ },
+ {
+  "id": "X-45",
+  "method": "DELETE",
+  "path": "/api/v2/oap/users/{user}/sessions",
+  "summary": "End all of one person's sessions",
+  "params": "",
+  "body": "",
+  "response": "200 {ended}",
+  "codes": "200,400,401,403,404",
+  "perm": "sysadmin",
+  "probes": [
+   "oap.user-sessions-end"
+  ],
+  "notes": "3.0.2 review F-020 (D.3162). Ends every live session of the person, at every address. A team administrator is refused (403), as for deleting an account (USR-05): team administrators manage memberships, not a person's sign-ins. A read-only key answers 403. One auth.signout row per session ended, actor the sysadmin, detail {by: sysadmin, userid}. read_only refuses it unless the sysadmin is write_exempt.",
+  "caps": [],
+  "family": "X"
+ }
+]
