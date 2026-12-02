@@ -177,7 +177,22 @@ def remove(tx, p, actor, kind, rec_id, upload_id):
 
 def for_download(tx, p, kind, rec_id, upload_id):
     row = subs._record(tx, p, kind, rec_id, right=engine.READ, for_update=False)
-    return _upload(tx, row, upload_id, states=(1, 2))
+    up = _upload(tx, row, upload_id, states=(1, 2))
+    _not_a_hidden_copy(tx, p, row["rid"], up)
+    return up
+
+
+def _not_a_hidden_copy(tx, p, rid, up):
+    """#103 R117, #9 R40: a saved file that holds a value the reader can't see isn't given to them. A file the platform
+    made of the record itself (a signature or timestamp archive, kept immutable) holds every value the record had, so
+    on a record where something is hidden from the reader it is refused, with the reason."""
+    if not up.get("immutable"):
+        return
+    from ..records import private_links
+    meta = tx.val("SELECT metadata FROM oap.records WHERE rid = :r", r=rid)
+    closed, _hidden = private_links.hidden_fields(tx, p, meta if isinstance(meta, dict) else {})
+    if closed:
+        raise errors.forbidden("This file holds values copied from a linked record you can't open.")
 
 
 def by_storage_name(tx, p, storage_name):
@@ -188,6 +203,7 @@ def by_storage_name(tx, p, storage_name):
         raise errors.not_found()
     row = S.fetch(tx, p, K.BY_ID[up["kind_id"]], up["record_id"], full=False)
     engine.readable_or_raise(p, row, errors)
+    _not_a_hidden_copy(tx, p, up["rid"], up)
     return up
 
 

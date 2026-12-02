@@ -203,3 +203,27 @@ def test_what_a_reader_saves_never_clears_or_overwrites_what_is_hidden_from_them
     assert saved["Force"]["value"] == "120"
     assert saved["Strength"]["value"] == "250" and saved["Ratio"]["value"] == "2.5" and "state" not in saved["Strength"]
     assert "= 250 MPa on 2026-08-25]" in saved["Strength"]["description"]
+
+
+def test_a_saved_archive_of_the_record_is_not_given_to_a_reader_it_would_show_hidden_values_to(client, world, pool):
+    secret = _id(client.post("/api/v2/items", json={"title": "R117 archive", "canread": json.dumps({"base": 10})},
+                             headers=world.h("bea")))
+    rid = _experiment(client, world, pool, secret)
+    mine = _id(client.post("/api/v2/items", json={"title": "R117 archive open"}, headers=world.h("alice")))
+    shown = _experiment(client, world, pool, mine)
+    ups = {}
+    for r in (rid, shown):                    # as signing stores its archive: an immutable file on the record
+        with pool.tx() as tx:
+            tx.run("UPDATE oap.records SET canwrite_base = 30 WHERE kind_id = 1 AND id = :i", i=r)
+        up = client.post("/api/v2/experiments/%d/uploads" % r, files={"file": ("archive.pdf", b"%PDF archive 250 MPa")},
+                         headers=world.h("alice"))
+        assert up.status_code == 201, up.text
+        ups[r] = int(up.headers["location"].rsplit("/", 1)[1])
+        with pool.tx() as tx:
+            tx.run("UPDATE oap.uploads SET immutable = true WHERE id = :i", i=ups[r])
+    got = client.get("/api/v2/experiments/%d/uploads/%d" % (rid, ups[rid]), params={"format": "binary"},
+                     headers=world.h("alice"))
+    assert got.status_code == 403 and "linked record" in got.text
+    ok = client.get("/api/v2/experiments/%d/uploads/%d" % (shown, ups[shown]), params={"format": "binary"},
+                    headers=world.h("alice"))
+    assert ok.status_code == 200 and b"250 MPa" in ok.content
