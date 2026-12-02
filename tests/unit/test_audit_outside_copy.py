@@ -836,3 +836,32 @@ def test_the_admin_audit_screen_never_calls_an_incomplete_run_altered():
     with open(os.path.join(here, "admin", "js", "overview.js"), encoding="utf-8") as fh:
         ov = fh.read()
     assert "audit_copy" in ov and "restore_records" in ov and "update_hold" in ov
+
+
+# ------------------------------------------------------------------------------------ R89 (8): time limits
+def test_five_thousand_checkpoints_add_little_to_a_verification(fresh):
+    """On the stand-in, which has no network: what the comparison itself costs. The release server's run with real
+    storage is the release's own check."""
+    import time
+    with fresh.pool.tx() as tx:
+        tx.run("SELECT oap.audit_append(CAST(:p AS jsonb)) FROM generate_series(1, 5000)", p=db.jsonb({
+            "actor_kind": "system", "category": "test.event", "target": "t", "new_value": "x"}))
+        tx.run("INSERT INTO oap.audit_checkpoints (upto_id, upto_hash, verified_ok, verify_note) "
+               "SELECT id, hash, true, 'load test' FROM oap.audit_events ORDER BY id")
+    out = copier.copy_pending(fresh.pool, fresh.place)
+    assert out["worked"] and out["copied"] == 5000
+    t0 = time.monotonic()
+    with fresh.pool.tx(readonly=True) as tx:
+        V.verify(tx)
+    chain_only = time.monotonic() - t0
+    t0 = time.monotonic()
+    ans = compare.whole(fresh.pool, fresh.place)
+    whole_s = time.monotonic() - t0
+    assert ans["result"] == "PASS", ans["reason"]
+    assert whole_s - chain_only < 30, (whole_s, chain_only)
+
+
+def test_every_storage_call_has_a_time_limit():
+    link = O._Link("https://copy.example.org", "b", "us-east-1", "x/", "AKID", "s")
+    assert link.timeout == O.TIMEOUT_S and 0 < O.TIMEOUT_S <= 60
+    assert link._conn().timeout == O.TIMEOUT_S
