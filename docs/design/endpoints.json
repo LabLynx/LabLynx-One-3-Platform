@@ -2141,7 +2141,7 @@
   "summary": "Verify the audit chain",
   "params": "from?, to?",
   "body": "",
-  "response": "{ok, checked, first_bad_id?, anchored_upto_id, retired_upto_ids, last_checkpoint}",
+  "response": "{ok (true only for PASS), result (PASS|FAIL|INCOMPLETE|PARTIAL), checks {chain, checkpoints_in_chain, timestamp, copies_match, copies_clean, copies_read_back: pass|fail|incomplete|not_checked}, checked, first_bad_id?, reason, last_id, anchored_upto_id (only on PASS), retired_upto_ids, last_checkpoint, anchor_note, covered_upto_id, outside_copy {set_up, newest_copy, uncopied_checkpoint_ids, copying_began_at, restore_records, note} (null for PARTIAL)}; #103 R72, R89: the place's list is read first, then the database in one snapshot",
   "codes": "200,401,403",
   "perm": "sysadmin",
   "probes": [
@@ -2520,7 +2520,7 @@
   "summary": "Whether the installation is healthy",
   "params": "",
   "body": "",
-  "response": "{ok, checks: {database, migrations, file_store, api_key_pepper, secret_sealing_key}}, each \"ok\" or a reason; secret_sealing_key is named but not counted in ok (D.2760)",
+  "response": "{ok, checks: {database, migrations, file_store, api_key_pepper, secret_sealing_key}, audit_copy: {last_result, last_result_at, reason, anchor_note, restore_records, uncopied_checkpoints, last_copy_try_ok, newest_copy_at, update_hold}}, each check \"ok\" or a reason; secret_sealing_key is named but not counted in ok (D.2760); audit_copy is shown and never counted in ok (#103 R88 (5))",
   "codes": "200,401,403",
   "perm": "sysadmin",
   "probes": [
