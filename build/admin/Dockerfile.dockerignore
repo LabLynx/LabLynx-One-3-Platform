@@ -1,5 +1,7 @@
-# Only what the admin image copies. The build context is the repository root (build/images.json).
+# Only what the admin image copies. Its release context is staged by tools/release/image_context.py.
 *
-!oap/admin/
-!build/front/nginx.conf
+!build/admin/nginx.conf
 !build/admin/admin.conf
+!admin/
+**/__pycache__
+**/*.pyc

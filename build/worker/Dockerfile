@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# lablynx/lablynxone-worker: LabLynx OAP's background worker (Status row 674). Built from the repository root.
+# lablynx/lablynxone-worker: LabLynx OAP's background worker (Status row 674). Built from its staged release context (build/images.json).
 # Reproduces oap/deploy/oap-worker.service: the same code and packages as the api image, `python -m oap.cli worker`.
 # Settings come from the file OAP_ENV_FILE names (a Swarm secret in the stack); nothing secret is in the image.
 # Node.js 22.23.5 (node-platform, D.3382), the program alone: the record PDF draws a record's TeX with the MathJax files shipped in
@@ -11,7 +11,7 @@ FROM node:22.23.5-trixie-slim@sha256:f0960f8dc047f358e3fb428f36ccba21732194fa5f0
 FROM python:3.14.10-slim-trixie@sha256:22eafb370920ad8b429e0aec3fff433e0669968519f5d60469d83729c138b28b
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
-COPY oap/requirements.txt /tmp/requirements.txt
+COPY requirements.txt /tmp/requirements.txt
 # Platform 0.2.1 (A+ line 6, work list D.3028; D.3380): no critical or high finding with a fix available is left in the image.
 # The pinned base is the newest official python:3.14 image, but Debian's later security updates (zlib1g, DSA-6613-1;
 # libzstd1, perl-base, util-linux, OpenSSL...) reach it only when upstream rebuilds it, so this step installs every pending
@@ -37,15 +37,12 @@ RUN python -m venv /opt/lablynx/venvs/oap \
  && install -d -o 10001 -g 10001 -m 0750 /var/lib/oap
 
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
-COPY oap/ /opt/lablynx/oap/
-# D.1862: a RELEASE image (--build-arg PLATFORM_RELEASE=<version>) carries the same Platform code as the api's release
-# image: the held work taken out, refused if anything held is left or the version differs (see build/api/Dockerfile).
-ARG PLATFORM_RELEASE=
-COPY deploy-repo/ci/check_platform_holds.py deploy-repo/boundary.json /tmp/holds/
-RUN if [ -n "$PLATFORM_RELEASE" ]; then python3 /tmp/holds/check_platform_holds.py /opt/lablynx/oap \
-      --boundary /tmp/holds/boundary.json --strip --version "$PLATFORM_RELEASE" || exit 1; fi \
- && rm -rf /tmp/holds \
- && find / -xdev -type f \( -perm -4000 -o -perm -2000 \) -exec chmod u-s,g-s {} +
+COPY oap/ /opt/lablynx/oap/oap/
+# Held work (#123 R20) never enters a layer: for a RELEASE image, tools/release/image_context.py --release <version>
+# runs tools/check_platform_holds.py --strip --version on the staged copy BEFORE the build, so the context, and so
+# every layer, already lacks the held files, catalog entries and marked hooks, and the version is checked there. The
+# old step that copied the held work in and removed it in a later layer is gone (#114 R48 (4)). A demo-site build
+# stages without --release and keeps it. Only the package oap/ is copied, never the repository's other folders.
 
 ENV PATH=/opt/lablynx/venvs/oap/bin:$PATH
 WORKDIR /opt/lablynx/oap

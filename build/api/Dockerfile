@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# lablynx/lablynxone-api: LabLynx OAP's API (Status row 674). Built from the repository root (build/images.json).
-# Reproduces oap-api.service: the code at /opt/lablynx/oap, the exact packages of oap/requirements.txt in
+# lablynx/lablynxone-api: LabLynx OAP's API (Status row 674). Built from its staged release context (build/images.json).
+# Reproduces oap-api.service: the code at /opt/lablynx/oap, the exact packages of requirements.txt in
 # /opt/lablynx/venvs/oap, migrate before start, uvicorn on 8710 with two workers. Settings come from the file
 # OAP_ENV_FILE names (a Swarm secret in the stack); nothing secret is in the image.
 # No setuid or setgid file is left in the image (#118 v2 R2): a Swarm task cannot set no-new-privileges, so
@@ -14,7 +14,7 @@ FROM node:22.23.5-trixie-slim@sha256:f0960f8dc047f358e3fb428f36ccba21732194fa5f0
 FROM python:3.14.10-slim-trixie@sha256:22eafb370920ad8b429e0aec3fff433e0669968519f5d60469d83729c138b28b
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
-COPY oap/requirements.txt /tmp/requirements.txt
+COPY requirements.txt /tmp/requirements.txt
 # Platform 0.2.1 (A+ line 6, work list D.3028; D.3380): no critical or high finding with a fix available is left in the image.
 # The pinned base is the newest official python:3.14 image, but Debian's later security updates (zlib1g, DSA-6613-1;
 # libzstd1, perl-base, util-linux, OpenSSL...) reach it only when upstream rebuilds it, so this step installs every pending
@@ -53,32 +53,18 @@ RUN python -m venv /opt/lablynx/venvs/oap \
  && useradd --system --uid 10001 --gid 10001 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin oap \
  && install -d -o 10001 -g 10001 -m 0750 /var/lib/oap \
  && install -d -o 10001 -g 10001 -m 0700 /var/lib/oap-backups \
- && install -d /opt/lablynx/migration-stores && ln -s /opt/lablynx/oap /opt/lablynx/migration-stores/oap \
  && find / -xdev -type f \( -perm -4000 -o -perm -2000 \) -exec chmod u-s,g-s {} +
 
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
-COPY oap/ /opt/lablynx/oap/
-# D.1750, D.1860 (#123 R20): a RELEASE image (--build-arg PLATFORM_RELEASE=<version>, the build job's `release` verb)
-# carries no project held back from every release (boundary.json held_back, "platform"): the held files, catalog entries
-# and marked hooks are taken out of the image's copy, and the image is refused if anything held is left, or if the
-# code's own version (oap/oap/__init__.py) is not PLATFORM_RELEASE. A demo-site build leaves the argument empty: that is
-# where held work is shown. The check and the boundary are removed in the same step.
-ARG PLATFORM_RELEASE=
-COPY deploy-repo/ci/check_platform_holds.py deploy-repo/boundary.json /tmp/holds/
-RUN if [ -n "$PLATFORM_RELEASE" ]; then python3 /tmp/holds/check_platform_holds.py /opt/lablynx/oap \
-      --boundary /tmp/holds/boundary.json --strip --version "$PLATFORM_RELEASE" || exit 1; fi \
- && rm -rf /tmp/holds \
- && find / -xdev -type f \( -perm -4000 -o -perm -2000 \) -exec chmod u-s,g-s {} +
+COPY oap/ /opt/lablynx/oap/oap/
+# Held work (#123 R20) never enters a layer: for a RELEASE image, tools/release/image_context.py --release <version>
+# runs tools/check_platform_holds.py --strip --version on the staged copy BEFORE the build, so the context, and so
+# every layer, already lacks the held files, catalog entries and marked hooks, and the version is checked there. The
+# old step that copied the held work in and removed it in a later layer is gone (#114 R48 (4)). A demo-site build
+# stages without --release and keeps it. Only the package oap/ is copied, never the repository's other folders.
 COPY build/api/entry.sh /usr/local/bin/lablynxone-api-entry
-# #118 D.1572: LabLynx.One's half of a client's migration (scripts/client_migration_stores.py, R18 to R21), so it runs as
-# a one-off task of this image, with LabLynx.One scaled to zero:
-#   python /opt/lablynx/migration-stores/scripts/client_migration_stores.py --from <2.x data> --to <3.x oap-apps>
-# It finds its rule list, allow-list and LabDrive reader by the workspace's layout, so that layout is kept here, with
-# the platform's own code (and so its rule list) linked in rather than copied twice (the link is made in the RUN above,
-# so clearing setuid bits stays the last step of the last RUN). Standard library only.
-COPY scripts/client_migration_stores.py scripts/one_package_migrate.py /opt/lablynx/migration-stores/scripts/
-COPY deploy-repo/one-package/allow-list.json /opt/lablynx/migration-stores/deploy-repo/one-package/
-COPY eln-ai-studio/services/api/labdrive_store.py /opt/lablynx/migration-stores/eln-ai-studio/services/api/
+# No 2.x migration tool, store or allow-list is in this image (#114 R48 (3); release step 3.4): 2.x to 3.x migration
+# is a separate tool and project, outside LabLynx OAP's release.
 
 ENV PATH=/usr/lib/postgresql/18/bin:/opt/lablynx/venvs/oap/bin:$PATH
 WORKDIR /opt/lablynx/oap

@@ -40,7 +40,7 @@ RUN python -m venv /opt/lablynx/oap-host-env \
  && ln -s /run/secrets/oap_host_api_key /srv/oap-host/etc/oap-host/host.key \
  && ln -s /run/secrets/oap_host_provisioner_key /srv/oap-host/etc/oap-host/provisioner.key
 
-COPY oap/host/oap_host/ /opt/lablynx/oap-host-current/server/oap_host/
+COPY host/oap_host/ /opt/lablynx/oap-host-current/server/oap_host/
 # The runners' registry digests, written by lablynxone-build after it pushed them (task 789; swarm.py RUNNER_DIGESTS).
 COPY build/host/runner-digests.json /opt/lablynx/oap-host-current/runner-digests.json
 

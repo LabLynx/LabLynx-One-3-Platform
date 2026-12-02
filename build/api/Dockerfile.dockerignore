@@ -1,12 +1,7 @@
-# Only what the api image copies. The build context is the repository root (build/images.json).
+# Only what the api image copies. Its release context is staged by tools/release/image_context.py.
 *
+!requirements.txt
 !oap/
 !build/api/entry.sh
-!scripts/client_migration_stores.py
-!scripts/one_package_migrate.py
-!deploy-repo/one-package/allow-list.json
-!deploy-repo/ci/check_platform_holds.py
-!deploy-repo/boundary.json
-!eln-ai-studio/services/api/labdrive_store.py
 **/__pycache__
 **/*.pyc
