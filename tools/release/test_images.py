@@ -61,6 +61,10 @@ def base_images_for(repo, name, spec):
     return "build/base-images.json"
 
 
+# Key-shaped text is built here from pieces, so no key-shaped text is stored in this file.
+FAKE_BEGIN = "-----" + "BEGIN"
+
+
 class Fake:
     """A made-up repository with one image, app, built from app/ and a lock."""
 
@@ -273,7 +277,7 @@ class Staging(Base):
         self.refused(self.check(out), "missing from the context")
 
     def test_key_in_listed_file_refused(self):
-        f = Fake(self.tmp, files={"app/util.py": "K = '''-----BEGIN RSA PRIVATE KEY-----\nabc\n'''\n"})
+        f = Fake(self.tmp, files={"app/util.py": "K = '''" + FAKE_BEGIN + " RSA PRIVATE KEY-----\nabc\n'''\n"})
         _, out = self.ctx(f)
         self.refused(self.check(out), "a private key")
 
@@ -339,7 +343,7 @@ class Layers(Base):
     def test_private_key_in_base_layer_refused(self):
         _, out = self.ctx()
         layers, _ = good_layers(out)
-        layers[0] = BASE_LAYER + [("/etc/ssl/private/leak.txt", b"-----BEGIN OPENSSH PRIVATE KEY-----\n")]
+        layers[0] = BASE_LAYER + [("/etc/ssl/private/leak.txt", (FAKE_BEGIN + " OPENSSH PRIVATE KEY-----\n").encode())]
         self.refused(self.check(out, layers), "a private key")
 
     def test_listed_file_whited_out_refused(self):
