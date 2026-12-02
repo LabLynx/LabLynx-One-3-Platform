@@ -83,3 +83,85 @@ def test_r120_both_switches_are_on_for_a_new_team(pool):
         tid = tx.val("INSERT INTO oap.teams (name) VALUES ('R120 new team') RETURNING id")
         row = tx.one("SELECT users_canwrite_experiments, users_canwrite_resources FROM oap.teams WHERE id = :t", t=tid)
     assert row["users_canwrite_experiments"] and row["users_canwrite_resources"]
+
+
+# ------------------------------------------------------------------------- R120: every create checks the switch
+import os  # noqa: E402
+import re  # noqa: E402
+
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+@contextlib.contextmanager
+def switched_off(pool, world, field, team="A"):
+    with pool.tx() as tx:
+        tx.run("UPDATE oap.teams SET %s = false WHERE id = :t" % field, t=world.teams[team])   # this test's own constants
+    try:
+        yield
+    finally:
+        with pool.tx() as tx:
+            tx.run("UPDATE oap.teams SET %s = true WHERE id = :t" % field, t=world.teams[team])
+
+
+def _count(pool, kind_id):
+    with pool.tx(readonly=True) as tx:
+        return tx.val("SELECT count(*) FROM oap.records WHERE kind_id = :k", k=kind_id)
+
+
+@pytest.mark.parametrize("kind,field,kind_id", [("experiments", "users_canwrite_experiments", 1),
+                                                 ("items", "users_canwrite_resources", 2)])
+def test_r120_with_the_switch_off_a_member_creates_nothing_by_any_route_and_a_team_admin_still_can(
+        client, world, pool, kind, field, kind_id):
+    made = client.post("/api/v2/%s" % kind, json={"title": "before the switch"}, headers=world.h("alice"))
+    assert made.status_code == 201, made.text
+    src = int(made.headers["location"].rsplit("/", 1)[1])
+    ok = client.post("/api/v2/import", files={"file": ("in.csv", b"Title\nimported while on\n")},
+                     data={"entity_type": kind}, headers=world.h("alice"))
+    assert ok.status_code == 201, ok.text                                       # the import works with the switch on
+    with switched_off(pool, world, field):
+        before = _count(pool, kind_id)
+        assert client.post("/api/v2/%s" % kind, json={"title": "direct"}, headers=world.h("alice")).status_code == 403
+        assert client.post("/api/v2/%s/%d" % (kind, src), json={"action": "duplicate"},
+                           headers=world.h("alice")).status_code == 403
+        r = client.post("/api/v2/import", files={"file": ("in.csv", b"Title\nimported\n")}, data={"entity_type": kind},
+                        headers=world.h("alice"))
+        assert r.status_code in (400, 403)
+        assert _count(pool, kind_id) == before                                  # nothing made
+        assert client.post("/api/v2/%s" % kind, json={"title": "by the admin"},
+                           headers=world.h("admin")).status_code == 201
+
+
+def test_r120_records_are_made_only_where_the_switch_is_checked():
+    """Every INSERT into oap.records is in create() or duplicate(), and each checks CREATE_SETTING first; imports and
+    every other path go through create()."""
+    text = open(os.path.join(REPO, "oap", "records", "service.py"), encoding="utf-8").read()
+    funcs = re.split(r"\n(?=def )", text)
+    inserting = [f.split("(")[0][4:] for f in funcs if "INSERT INTO oap.records " in f or "INSERT INTO oap.records\n" in f]
+    assert sorted(inserting) == ["create", "duplicate"], inserting
+    for f in funcs:
+        if f.startswith(("def create(", "def duplicate(")):
+            assert f.index("CREATE_SETTING") < f.index("INSERT INTO oap.records")
+    for root, _dirs, files in os.walk(os.path.join(REPO, "oap")):
+        for name in files:
+            if name.endswith(".py") and not (root.endswith(os.path.join("oap", "records")) and name == "service.py"):
+                with open(os.path.join(root, name), encoding="utf-8") as fh:
+                    assert "INSERT INTO oap.records " not in fh.read(), name
+
+
+def test_r120_a_site_administrator_who_is_a_regular_member_follows_the_members_rule(client, world, pool, cfg):
+    from oap.auth import apikeys
+    with pool.tx() as tx:
+        tx.run("INSERT INTO oap.memberships (user_id, team_id, is_admin) VALUES (:u, :t, false) ON CONFLICT DO NOTHING",
+               u=world.users["sys"], t=world.teams["A"])
+        _kid, key = apikeys.create(tx, apikeys.read_pepper(cfg.api_key_pepper_file), world.users["sys"], world.teams["A"],
+                                   "sys in A", can_write=True)
+    h = {"Authorization": key}
+    try:
+        assert client.post("/api/v2/experiments", json={"title": "sysadmin in A, on"}, headers=h).status_code == 201
+        with switched_off(pool, world, "users_canwrite_experiments"):
+            r = client.post("/api/v2/experiments", json={"title": "sysadmin in A, off"}, headers=h)
+            assert r.status_code == 403 and "Only team admins" in r.text, r.text
+    finally:
+        with pool.tx() as tx:
+            tx.run("DELETE FROM oap.memberships WHERE user_id = :u AND team_id = :t", u=world.users["sys"],
+                   t=world.teams["A"])

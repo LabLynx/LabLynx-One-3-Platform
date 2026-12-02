@@ -201,9 +201,12 @@
    "partial": [
     "tests/unit/test_r119_r120_rights.py::test_r120_a_team_admin_changes_the_switch_others_cant_and_read_only_refuses_everyone",
     "tests/unit/test_r119_r120_rights.py::test_r120_both_switches_are_on_for_a_new_team",
-    "tests/unit/test_charter_v12_gaps.py::test_a64_every_route_not_marked_refuses_an_acting_request_including_one_added_now"
+    "tests/unit/test_charter_v12_gaps.py::test_a64_every_route_not_marked_refuses_an_acting_request_including_one_added_now",
+    "tests/unit/test_r119_r120_rights.py::test_r120_with_the_switch_off_a_member_creates_nothing_by_any_route_and_a_team_admin_still_can",
+    "tests/unit/test_r119_r120_rights.py::test_r120_records_are_made_only_where_the_switch_is_checked",
+    "tests/unit/test_r119_r120_rights.py::test_r120_a_site_administrator_who_is_a_regular_member_follows_the_members_rule"
    ],
-   "still_owed": "every create path (template, copy, import, /batch, Data Import, application, job) checked against the switch, a site administrator who is a regular member, the write lock (R115)"
+   "still_owed": "the write lock (R115, step 5.11); an application acting for a member, proved route by route; the audit entry's fields for a switch change"
   },
   "R121": {
    "checks": [
