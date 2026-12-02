@@ -219,3 +219,12 @@ def test_a_booking_takes_a_number(client, world, pool):
     assert a.status_code == b.status_code == 201, (a.text, b.text) and a.headers["location"] == b.headers["location"]
     with pool.tx(readonly=True) as tx:
         assert tx.val("SELECT count(*) FROM oap.events WHERE title = 'RN booking'") == 1
+
+
+def test_a_team_and_a_user_take_a_number(client, world, pool):
+    _twice(client, world, "/api/v2/teams", {"name": "RN team"}, who="sys")
+    _twice(client, world, "/api/v2/users", {"firstname": "Rn", "lastname": "Person", "email": "rn.person@example.com"},
+           who="sys")
+    with pool.tx(readonly=True) as tx:
+        assert tx.val("SELECT count(*) FROM oap.teams WHERE name = 'RN team'") == 1
+        assert tx.val("SELECT count(*) FROM oap.users WHERE email = 'rn.person@example.com'") == 1

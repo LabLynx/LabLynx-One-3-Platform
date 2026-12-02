@@ -11,6 +11,7 @@ from ...people import service as P
 from ...records import lookups as L
 from ...records import subs
 from .. import convertors  # noqa: F401  (registers {lookup})
+from ...records import request_numbers as RN
 from ..deps import Ctx, acts_for, acts_for_when, ctx, for_jobs
 
 router = APIRouter(prefix="/api/v2", tags=["teams and people"])
@@ -24,8 +25,10 @@ def list_teams(c: Ctx = Depends(ctx)):
 
 @router.post("/teams", status_code=201, summary="Create a team")
 def create_team(c: Ctx = Depends(ctx), body: Any = Body(None)):
+    body = body or {}
     with c.pool.tx() as tx:
-        tid = P.create_team(tx, c.principal, c.actor, body or {})
+        tid = RN.create_once(c, tx, "POST /api/v2/teams", c.principal.team_id, body,
+                             lambda: P.create_team(tx, c.principal, c.actor, body), lambda i: P.get_team(tx, c.principal, i))
     return Response(status_code=201, headers={"Location": c.location("teams/%d" % tid)})
 
 
@@ -88,8 +91,10 @@ def list_users(request: Request, c: Ctx = Depends(ctx)):
 
 @router.post("/users", status_code=201, summary="Create a user")
 def create_user(c: Ctx = Depends(ctx), body: Any = Body(None)):
+    body = body or {}
     with c.pool.tx() as tx:
-        uid = P.create_user(tx, c.principal, c.actor, body or {})
+        uid = RN.create_once(c, tx, "POST /api/v2/users", c.principal.team_id, body,
+                             lambda: P.create_user(tx, c.principal, c.actor, body), lambda i: P.get_user(tx, c.principal, i))
     return Response(status_code=201, headers={"Location": c.location("users/%d" % uid)})
 
 

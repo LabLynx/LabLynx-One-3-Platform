@@ -834,10 +834,10 @@
   "method": "POST",
   "path": "/api/v2/teams",
   "summary": "Create a team",
-  "params": "",
+  "params": "; header X-OAP-Request-Number (optional, a UUID made for this one create: a repeat makes nothing and answers the first result; another request under the same number answers 409; #103 R37)",
   "body": "name, orgid?, visible?",
   "response": "201",
-  "codes": "C",
+  "codes": "C,409",
   "perm": "sysadmin",
   "probes": [
    "oap.team-create"
@@ -1169,10 +1169,10 @@
   "method": "POST",
   "path": "/api/v2/users",
   "summary": "Create a user",
-  "params": "",
+  "params": "; header X-OAP-Request-Number (optional, a UUID made for this one create: a repeat makes nothing and answers the first result; another request under the same number answers 409; #103 R37)",
   "body": "email, firstname, lastname, usergroup (2 admin, 4 user), team, valid_until?",
   "response": "201",
-  "codes": "C",
+  "codes": "C,409",
   "perm": "sysadmin",
   "probes": [
    "site.user-create"

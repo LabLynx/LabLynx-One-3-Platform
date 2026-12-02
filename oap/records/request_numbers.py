@@ -83,14 +83,24 @@ def run(tx, p, settings, header_value, route, team_id, content, make, still_open
     queued = list(tx._audit) if tx._audit is not None else None
     try:
         make()
+    except errors.OAPError as ex:
+        tx.run("ROLLBACK TO SAVEPOINT request_number_checks")
+        if queued is not None:
+            tx._audit = queued
+        # Sign-in, team, permission, read_only, locks and the rest answer as for a new request. A 400 or 409 about the
+        # content (a name already used) is what the first request's own item causes, so it doesn't stop a repeat;
+        # the comparison below still refuses any request that isn't the same.
+        if ex.status not in (400, 409) or header_value is None or _parse(header_value) is None:
+            raise
     except BaseException:
         tx.run("ROLLBACK TO SAVEPOINT request_number_checks")
         if queued is not None:
             tx._audit = queued
         raise
-    tx.run("ROLLBACK TO SAVEPOINT request_number_checks")
-    if queued is not None:
-        tx._audit = queued
+    else:
+        tx.run("ROLLBACK TO SAVEPOINT request_number_checks")
+        if queued is not None:
+            tx._audit = queued
     number = _parse(header_value)
     if number is None:
         raise errors.bad("Incorrect value for X-OAP-Request-Number: a UUID")
