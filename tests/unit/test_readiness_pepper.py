@@ -87,8 +87,13 @@ def readyz(client):
 
 
 def health(client, headers=None, cookies=None):
+    """X-25's answer. It also carries audit_copy (#103 R88 (5)), which /readyz doesn't and which never counts in ok, so
+    it is checked here and set aside for the comparison with /readyz."""
     r = client.get("/api/v2/oap/health", headers=headers or {}, cookies=cookies or {})
-    return r.status_code, r.json()
+    body = r.json()
+    if r.status_code == 200:
+        assert isinstance(body.pop("audit_copy"), dict)
+    return r.status_code, body
 
 
 def every_key_answers(client, world):

@@ -75,7 +75,10 @@ def test_the_platform_steps_backup_runs_over_either(monkeypatch, tmp_path, param
         return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
     ran = []
     monkeypatch.setattr(step.subprocess, "run", run)
+    monkeypatch.setattr(step, "hold_audit_checkpoints", lambda p: ran.append(("hold", p)))     # #103 R90 (e)
     record = step.backup(params, str(keep), "before-update")
+    assert ran[0] == ("hold", params)                       # checkpoints are held before the dump is made
+    ran.pop(0)
     argv, kw = ran[0]
     assert argv[0] == "pg_dump" and "--host=" + host in argv and kw["env"].get("PGPASSWORD") == password
     assert record["size"] == 4

@@ -19,16 +19,16 @@ SUBJECT_PROBLEM = "LabLynx OAP: the audit log's outside copy needs attention"
 SUBJECT_FIXED = "LabLynx OAP: the audit log's outside copy is working again"
 
 
-def _latest(tx, kind, path):
-    return tx.val("SELECT payload->'result'" + path + " FROM oap.jobs WHERE kind = :k AND state = 'done' "
-                  "AND payload ? 'result' ORDER BY finished_at DESC, id DESC LIMIT 1", k=kind)
+def _latest_verify(tx):
+    return tx.val("SELECT payload->'result' FROM oap.jobs WHERE kind = 'audit-verify' AND state = 'done' "
+                  "AND payload ? 'result' ORDER BY finished_at DESC, id DESC LIMIT 1")
 
 
 def problem_now(tx, verify_result=None, copy_result=None):
     """The problem in words, or None. A result passed in is the job's own, not yet saved; anything else is the last
     finished job's."""
     if verify_result is None:
-        verify_result = _latest(tx, "audit-verify", "")
+        verify_result = _latest_verify(tx)
     if copy_result is None:
         a = tx.one("SELECT kind, payload->'result' AS r, finished_at FROM oap.jobs WHERE state = 'done' AND "
                    "((kind = 'audit-copy' AND payload ? 'result') OR (kind = 'audit-verify' AND "
