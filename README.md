@@ -102,7 +102,8 @@ and put a web server in front of it for anything else. Other commands:
 
 ```
 .venv/bin/python -m oap.cli fresh-compare    # does a fresh build of every migration match this database?
-.venv/bin/python -m oap.cli audit-verify     # walk the audit chain (--checkpoint records it)
+.venv/bin/python -m oap.cli audit-verify     # the audit chain and its outside copy: exit 0 PASS, 1 FAIL, 2 INCOMPLETE
+.venv/bin/python -m oap.cli audit-copy-check # the outside copy's setup test (docs/install-guide.md)
 .venv/bin/python -m oap.cli worker           # the background worker (--once for one pass)
 ```
 
