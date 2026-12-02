@@ -169,7 +169,7 @@ def verify(data, cert_body):
         raise RefreshError("This source's signing certificate could not be read: refused.") from None
 
 
-def apply(tx, actor, source_id, providers, verified=False):
+def apply(tx, actor, source_id, providers, verified=False, checked_only=False):
     """Writes what parse() read; returns the counts. Runs in the caller's transaction. `verified` says the document's
     signature was verified with the source's certificate; without it, a provider that has certificates keeps them."""
     added = updated = kept = certs_kept = endpoints_kept = 0
@@ -178,6 +178,18 @@ def apply(tx, actor, source_id, providers, verified=False):
         if row is not None and row["source_id"] != source_id:
             kept += 1                     # made by hand or by another source: never this source's to change (F-001)
             continue
+        if row is not None and checked_only:
+            # #103 R93 (3): on an installation with a setup record, a refresh that brings an enabled provider values
+            # nobody checked is refused whole, and the current values stay in use.
+            cur = tx.one("SELECT enabled FROM oap.idps WHERE id = :i", i=row["id"])
+            certs_now = sorted((r["purpose"], r["x509"]) for r in
+                               tx.all("SELECT purpose, x509 FROM oap.idp_certs WHERE idp_id = :i", i=row["id"]))
+            ends_now = sorted((r["is_slo"], r["binding"], r["location"]) for r in
+                              tx.all("SELECT is_slo, binding, location FROM oap.idp_endpoints WHERE idp_id = :i",
+                                     i=row["id"]))
+            if cur["enabled"] and (certs_now != sorted(pv["certs"] or []) or ends_now != sorted(pv["endpoints"] or [])):
+                raise errors.forbidden("The metadata names values for %s that haven't been checked; the refresh is "
+                                       "refused and the current values stay in use (#103 R93 (3))." % pv["entityid"])
         if row is None:
             idp_id = tx.val("INSERT INTO oap.idps (name, entityid, enabled, source_id) VALUES (:n, :e, false, :s) "
                             "RETURNING id", n=pv["name"], e=pv["entityid"], s=source_id)
@@ -225,7 +237,7 @@ def apply(tx, actor, source_id, providers, verified=False):
     return counts
 
 
-def refresh(pool, actor, source_id, allow_http=False, fetcher=None):
+def refresh(pool, actor, source_id, allow_http=False, fetcher=None, checked_only=False):
     """Fetch outside a transaction, then apply in one. Returns (source shape, counts)."""
     with pool.tx(readonly=True) as tx:
         src = tx.one("SELECT * FROM oap.idp_sources WHERE id = :i", i=source_id)
@@ -241,7 +253,7 @@ def refresh(pool, actor, source_id, allow_http=False, fetcher=None):
         log.error("metadata source %s was not applied: %s", source_id, ex)
         raise errors.OAPError(502, str(ex))
     with pool.tx() as tx:
-        counts = apply(tx, actor, source_id, providers, verified=bool(cert))
+        counts = apply(tx, actor, source_id, providers, verified=bool(cert), checked_only=checked_only)
         r = tx.one("SELECT * FROM oap.idp_sources WHERE id = :i", i=source_id)
     return (shape(r), counts)
 

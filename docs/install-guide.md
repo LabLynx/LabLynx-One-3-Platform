@@ -114,6 +114,25 @@ newest checkpoint kept and every copy it sets aside, adds the record with that k
 in the audit log. From then on every answer shows the restore record. *Updates*: from the update's backup until the
 update finishes or is undone, no checkpoint is saved or copied; verification runs when it ends.
 
+### The setup record
+
+A release installation has its own setup record, a JSON file on the server named by `OAP_SETUP_RECORD_FILE` (#103
+R93). No application, Host key or API route can change it; the platform only reads it. For each sign-in provider it
+lists the values the provider sends that really mean multi-factor, and where the provider's written confirmation is
+kept:
+
+```
+{"installation": "...", "providers": [{"entityid": "https://idp.example/...",
+  "mfa_values": [{"value": "...", "meaning": "..."}], "mfa_confirmation": "..."}]}
+```
+
+With a setup record in place, no provider is turned on at start, and turning one on, or changing its certificate,
+address or identifier, needs a `check` of those exact values in the same request (the API catalog's IDP-02 and IDP-04),
+made by someone other than the person making the change, and the provider's multi-factor values must be listed. A
+metadata refresh that would bring an enabled provider values nobody checked is refused, and the current values stay in
+use. The Sign-in providers read shows each provider's `mfa_values` as listed, not listed or unknown. An installation
+with no setup record (a demonstration or a test) answers unknown and keeps its present rules.
+
 ## Where applications answer
 
 Each application answers at a host of its own, never at the platform's. That comes from one file, root-owned, at

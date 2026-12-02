@@ -56,6 +56,11 @@ def audit_verify(ctx, job):
     return out
 
 
+def _has_setup_record(settings):
+    from ..people import setup_record as SR
+    return SR.load(settings) is not None
+
+
 def _update_hold(ctx):
     from .. import platform_step
     with ctx.pool.tx(readonly=True) as tx:
@@ -294,7 +299,7 @@ def idp_refresh(ctx, job):
     fetcher = getattr(ctx, "idp_fetcher", None)
     for sid in ids:
         try:
-            _src, counts = R.refresh(ctx.pool, SYSTEM, sid, fetcher=fetcher)
+            _src, counts = R.refresh(ctx.pool, SYSTEM, sid, fetcher=fetcher, checked_only=_has_setup_record(ctx.settings))
             done.append(dict(counts, source_id=sid))
         except Exception as ex:                                          # noqa: BLE001
             failed[str(sid)] = getattr(ex, "message", None) or type(ex).__name__

@@ -288,7 +288,7 @@ _CERT_PEM = re.compile(r"^[A-Za-z0-9+/=\s-]+$")
 def _idp_values(body, creating):
     vals = {}
     for k, v in body.items():
-        if k in ("id", "certs", "endpoints", "source", "created_at", "modified_at", "first_sign_in"):
+        if k in ("id", "certs", "endpoints", "source", "created_at", "modified_at", "first_sign_in", "check"):
             continue
         if k not in IDP_COLUMNS:
             raise errors.bad("Unknown identity provider field: %s" % k)
@@ -382,7 +382,17 @@ def _apply_first_sign_in(tx, p, idp_id, want):
         raise errors.bad(str(e))
 
 
-def create_idp(tx, p, actor, body):
+def _checked(tx, p, actor, record, body, entityid, certs_in_use, idp_id=None):
+    """R93 (3): on an installation with a setup record, the request carries a good check of these exact values; audited."""
+    from . import setup_record as SR
+    email = tx.val("SELECT email FROM oap.users WHERE id = :u", u=p.user_id) if p.user_id else ""
+    check = SR.require_check(record, p, body, entityid, certs_in_use, changer_email=email)
+    audit.write(tx, actor, "idp.check", target="idp", new=check["way"],
+                detail=dict(check, idp_id=idp_id, entityid=entityid))
+    return check
+
+
+def create_idp(tx, p, actor, body, record=None):
     _sysadmin(p)
     _writer(p)
     body = body or {}
@@ -391,6 +401,9 @@ def create_idp(tx, p, actor, body):
     certs, endpoints = _certs(body), _endpoints(body)
     if tx.val("SELECT 1 FROM oap.idps WHERE entityid = :e", e=vals["entityid"]):
         raise errors.bad("An identity provider with that entityid exists already")
+    if record is not None and vals.get("enabled"):
+        _checked(tx, p, actor, record, body, vals["entityid"], [x for _p, x in certs])
+        first = True if first is None else first        # the checked provider is named for first sign-ins (R94)
     idp_id = tx.val("INSERT INTO oap.idps (name, entityid) VALUES (:n, :e) RETURNING id",
                     n=vals["name"], e=vals["entityid"])
     _apply_idp(tx, idp_id, vals)
@@ -406,7 +419,7 @@ def _apply_idp(tx, idp_id, vals):
         tx.run("UPDATE oap.idps SET %s = :v, modified_at = now() WHERE id = :i" % ident(k, IDP_COLUMNS), v=v, i=idp_id)
 
 
-def patch_idp(tx, p, actor, idp_id, body):
+def patch_idp(tx, p, actor, idp_id, body, record=None):
     from . import site
     _sysadmin(p)
     _writer(p)
@@ -417,6 +430,16 @@ def patch_idp(tx, p, actor, idp_id, body):
     vals = _idp_values(body, False)
     first = _first_sign_in(body)
     certs, endpoints = _certs(body), _endpoints(body)
+    if record is not None:
+        enabled_after = vals.get("enabled", row["enabled"])
+        turning_on = vals.get("enabled") and not row["enabled"]
+        values_change = ("certs" in body or "endpoints" in body
+                         or ("entityid" in vals and vals["entityid"] != row["entityid"]))
+        if turning_on or (enabled_after and values_change):
+            in_use = [x for _p, x in certs] if "certs" in body else \
+                [r["x509"] for r in tx.all("SELECT x509 FROM oap.idp_certs WHERE idp_id = :i", i=idp_id)]
+            _checked(tx, p, actor, record, body, vals.get("entityid", row["entityid"]), in_use, idp_id=idp_id)
+            first = True if (turning_on and first is None) else first
     if vals.get("enabled") is False and row["enabled"] and \
             not tx.val("SELECT 1 FROM oap.idps WHERE enabled AND id <> :i", i=idp_id):
         raise errors.bad("This is the only enabled identity provider: enable another one first.")
@@ -426,7 +449,7 @@ def patch_idp(tx, p, actor, idp_id, body):
     for k, v in changed.items():
         audit.write(tx, actor, "config.update", target="idp.%s" % k, old=row[k], new=v, detail={"idp_id": idp_id})
     _apply_first_sign_in(tx, p, idp_id, first)
-    return site.get_idp(tx, p, idp_id)
+    return site.get_idp(tx, p, idp_id, record)
 
 
 def delete_idp(tx, p, actor, idp_id):

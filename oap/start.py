@@ -145,9 +145,15 @@ def sign_in_provider(pool, url, fetcher=None):
 def run(cfg, pool, pepper, fetcher=None):
     """Every step, each on its own. Returns what each did, for the log and the tests."""
     done = {}
+    from .people import setup_record as SR
+    try:
+        release = SR.load(cfg) is not None
+    except Exception:                         # noqa: BLE001 - a record that can't be read: never turn anything on
+        release = True
+    # #103 R93 (3): on an installation with a setup record, no provider is ever turned on automatically.
     steps = (("first_admin", lambda: first_admin(pool, cfg.first_admin_email)),
              ("host_key", lambda: host_key(pool, pepper(), cfg.host_key)),
-             ("sign_in_provider", lambda: sign_in_provider(pool, cfg.idp_metadata_url, fetcher=fetcher)))
+             ("sign_in_provider", lambda: [] if release else sign_in_provider(pool, cfg.idp_metadata_url, fetcher=fetcher)))
     for name, step in steps:
         try:
             done[name] = step()

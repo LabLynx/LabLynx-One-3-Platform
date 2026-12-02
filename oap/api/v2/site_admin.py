@@ -16,6 +16,7 @@ from ...records import batch as B
 from ...records import team_archive as TA
 from .. import old_names
 from ...people import site as SITE
+from ...people import setup_record as SR
 from ...records import request_numbers as RN
 from ..deps import Ctx, ctx, query_dict
 
@@ -109,14 +110,14 @@ def batch(c: Ctx = Depends(ctx), body: Any = Body(None)):
 @router.post("/api/v2/idps", status_code=201, summary="Add an identity provider")
 def create_idp(c: Ctx = Depends(ctx), body: Any = Body(None)):
     with c.pool.tx() as tx:
-        iid = CFG.create_idp(tx, c.principal, c.actor, body)
+        iid = CFG.create_idp(tx, c.principal, c.actor, body, record=SR.load(c.settings))
     return Response(status_code=201, headers={"Location": c.location("idps/%d" % iid)})
 
 
 @router.patch("/api/v2/idps/{idp_id}", summary="Change an identity provider")
 def patch_idp(idp_id: int, c: Ctx = Depends(ctx), body: Any = Body(None)):
     with c.pool.tx() as tx:
-        return CFG.patch_idp(tx, c.principal, c.actor, idp_id, body)
+        return CFG.patch_idp(tx, c.principal, c.actor, idp_id, body, record=SR.load(c.settings))
 
 
 @router.delete("/api/v2/idps/{idp_id}", status_code=204, summary="Remove an identity provider")
@@ -138,7 +139,7 @@ def patch_idp_source(source_id: int, c: Ctx = Depends(ctx), body: Any = Body(Non
     if isinstance(body, dict) and body.get("action") == "refresh":
         from ...people import idp_refresh
         CFG.may_refresh(c.principal)
-        src, _counts = idp_refresh.refresh(c.pool, c.actor, source_id)
+        src, _counts = idp_refresh.refresh(c.pool, c.actor, source_id, checked_only=SR.load(c.settings) is not None)
         return src
     with c.pool.tx() as tx:
         return CFG.patch_idp_source(tx, c.principal, c.actor, source_id, body)

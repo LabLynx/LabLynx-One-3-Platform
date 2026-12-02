@@ -39,20 +39,27 @@ def _idp_shape(r, first=None):
             "modified_at": timefmt.out(r["modified_at"]), "first_sign_in": _b(first is not None and r["id"] == first)}
 
 
-def list_idps(tx, p):
+def _with_mfa(shape, record):
+    """R95 (7): whether the provider's multi-factor values are listed, not listed or unknown; never the confirmation."""
+    from . import setup_record as SR
+    shape["mfa_values"] = SR.mfa_state(record, shape["entityid"])
+    return shape
+
+
+def list_idps(tx, p, record=None):
     _sysadmin(p)
     from ..auth.binding import first_provider
     first = first_provider(tx)
-    return [_idp_shape(r, first) for r in tx.all("SELECT * FROM oap.idps ORDER BY id")]
+    return [_with_mfa(_idp_shape(r, first), record) for r in tx.all("SELECT * FROM oap.idps ORDER BY id")]
 
 
-def get_idp(tx, p, idp_id):
+def get_idp(tx, p, idp_id, record=None):
     _sysadmin(p)
     r = tx.one("SELECT * FROM oap.idps WHERE id = :id", id=idp_id)
     if r is None:
         raise errors.not_found()
     from ..auth.binding import first_provider
-    return _idp_shape(r, first_provider(tx))
+    return _with_mfa(_idp_shape(r, first_provider(tx)), record)
 
 
 def list_idp_sources(tx, p):

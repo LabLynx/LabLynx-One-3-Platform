@@ -12,6 +12,7 @@ from ... import errors
 from ...people import admin as A
 from ...people import me as M
 from ...people import site as S
+from ...people import setup_record as SR
 from ...records import request_numbers as RN
 from ..deps import Ctx, acts_for, ctx
 
@@ -255,13 +256,13 @@ def delete_favtag(tag_id: int, c: Ctx = Depends(ctx)):
 @router.get("/idps", summary="Identity providers (sysadmin)")
 def list_idps(c: Ctx = Depends(ctx)):
     with c.pool.tx(readonly=True) as tx:
-        return S.list_idps(tx, c.principal)
+        return S.list_idps(tx, c.principal, SR.load(c.settings))
 
 
 @router.get("/idps/{idp_id}", summary="One identity provider (sysadmin)")
 def get_idp(idp_id: int, c: Ctx = Depends(ctx)):
     with c.pool.tx(readonly=True) as tx:
-        return S.get_idp(tx, c.principal, idp_id)
+        return S.get_idp(tx, c.principal, idp_id, SR.load(c.settings))
 
 
 @router.get("/idps_sources", summary="Identity provider metadata sources (sysadmin)")

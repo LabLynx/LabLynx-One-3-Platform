@@ -75,12 +75,12 @@
    "what": "how long reads wait for the audit chain's lock"
   },
   {
-   "built": false,
+   "built": true,
    "requirement": "#103 R93 (3)",
    "what": "the provider check fields"
   },
   {
-   "built": false,
+   "built": true,
    "requirement": "#103 R95 (7)",
    "what": "the provider multi-factor state"
   },
@@ -1193,10 +1193,10 @@
    "params": "",
    "path": "/api/v2/idps",
    "reason": null,
-   "response": "[idp objects]"
+   "response": "[idp objects]; mfa_values: listed | not_listed | unknown (#103 R95 (7); never the confirmation)"
   },
   {
-   "body": "name, entityid, email_attr, *_attr, certs[], endpoints[]",
+   "body": "name, entityid, email_attr, *_attr, certs[], endpoints[]; on an installation with a setup record (#103 R93 (3)), turning the provider on or changing its certs, endpoints or entityid also needs check: {way: signed_metadata|fingerprint, confirmed_by, confirmed_at, fingerprint, certificate_route (signed_metadata)} for those exact values, by someone other than the person making the change; refused otherwise and the current values stay in use; audited as idp.check",
    "codes": "C",
    "covered": true,
    "id": "IDP-02",
@@ -1215,10 +1215,10 @@
    "params": "",
    "path": "/api/v2/idps/{idp_id}",
    "reason": null,
-   "response": "idp object"
+   "response": "idp object; mfa_values: listed | not_listed | unknown (#103 R95 (7); never the confirmation)"
   },
   {
-   "body": "any idp field",
+   "body": "any idp field; on an installation with a setup record (#103 R93 (3)), turning the provider on or changing its certs, endpoints or entityid also needs check: {way: signed_metadata|fingerprint, confirmed_by, confirmed_at, fingerprint, certificate_route (signed_metadata)} for those exact values, by someone other than the person making the change; refused otherwise and the current values stay in use; audited as idp.check",
    "codes": "W",
    "covered": true,
    "id": "IDP-04",

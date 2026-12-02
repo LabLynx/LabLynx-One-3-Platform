@@ -121,13 +121,25 @@
    "checks": []
   },
   "R93": {
-   "checks": []
+   "checks": [],
+   "partial": [
+    "tests/unit/test_r93_r95_provider_check.py::test_turning_on_a_provider_without_a_good_check_is_refused_and_changes_nothing",
+    "tests/unit/test_r93_r95_provider_check.py::test_a_good_check_turns_it_on_is_audited_names_it_for_first_sign_ins_and_a_new_cert_needs_a_new_check",
+    "tests/unit/test_r93_r95_provider_check.py::test_a_refresh_bringing_an_enabled_provider_unchecked_values_is_refused_whole",
+    "tests/unit/test_r93_r95_provider_check.py::test_with_a_setup_record_start_turns_no_provider_on"
+   ],
+   "still_owed": "R93 (1), (2), (4) to (11): no built-in choice proved on release images, the setup record's contents and handover check, the first administrator's check, approval and end dates (5.9); (3) is built"
   },
   "R94": {
    "checks": []
   },
   "R95": {
-   "checks": []
+   "checks": [],
+   "partial": [
+    "tests/unit/test_r93_r95_provider_check.py::test_a_provider_whose_multi_factor_values_arent_listed_cant_be_turned_on",
+    "tests/unit/test_r93_r95_provider_check.py::test_the_read_says_listed_not_listed_or_unknown_and_never_the_confirmation"
+   ],
+   "still_owed": "R95 (1) to (6): the sign-in refusal without a multi-factor value, refused tries recorded, oap provider-mfa-values under an access grant (R114) (5.9); (7) is built"
   },
   "R96": {
    "checks": []
