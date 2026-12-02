@@ -4,7 +4,7 @@
 
 [project]
 name = "oap"
-version = "0.3.0"
+version = "1.0.0"
 description = "LabLynx Open Application Platform: a headless, generic content management system (database, HTTP API, Python backend)."
 license = "AGPL-3.0-only"
 license-files = ["LICENSE"]
