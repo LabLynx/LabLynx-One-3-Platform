@@ -483,6 +483,9 @@ class Probe:
     def delete(self, name):
         return self._refused(self._link.request("DELETE", name)[0])
 
+    def read_lock(self, name):
+        return self._refused(self._link.request("GET", name, query={"retention": ""})[0])
+
     def shorten_lock(self, name):
         body = ("<Retention xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Mode>GOVERNANCE</Mode>"
                 "<RetainUntilDate>%s</RetainUntilDate></Retention>"

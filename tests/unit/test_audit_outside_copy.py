@@ -513,16 +513,68 @@ def test_the_setup_test_passes_on_storage_that_keeps_every_rule(fresh, capsys):
     assert compare.whole(fresh.pool, fresh.place)["result"] == "PASS"
 
 
-@pytest.mark.parametrize("lax,check", [
-    ("add_can_list", "add_only_key_cannot_list"), ("add_can_read", "add_only_key_cannot_read"),
-    ("overwrite", "add_only_key_cannot_overwrite"), ("delete", "add_only_key_cannot_delete"),
-    ("shorten", "add_only_key_cannot_shorten_the_lock"), ("restore_with_add", "add_only_key_cannot_add_a_restore_record"),
-    ("elsewhere", "add_only_key_cannot_add_outside_its_place"), ("verify_can_add", "verification_key_cannot_add"),
-])
-def test_the_setup_test_fails_on_storage_that_lets_a_barred_step_through(fresh, lax, check):
-    fresh.storage.lax.add(lax)
+from audit_copy_stand_in import ALL, CORRECT  # noqa: E402
+
+# Every permission a key must not hold, and the check that must then fail (R87 (4), (5)).
+EXTRA = [("add", "list", "add_only_key_cannot_list"), ("add", "read", "add_only_key_cannot_read"),
+         ("add", "read-lock", "add_only_key_cannot_read_a_lock"),
+         ("add", "overwrite", "add_only_key_cannot_overwrite"), ("add", "delete", "add_only_key_cannot_delete"),
+         ("add", "add:restore", "add_only_key_cannot_add_a_restore_record"),
+         ("add", "add:elsewhere", "add_only_key_cannot_add_outside_its_place"),
+         ("verify", "add:setup-test", "verification_key_cannot_add"),
+         ("verify", "add:checkpoint", "verification_key_cannot_add_a_checkpoint"),
+         ("verify", "add:restore", "verification_key_cannot_add_a_restore_record"),
+         ("verify", "add:elsewhere", "verification_key_cannot_add_outside_its_place"),
+         ("verify", "delete", "verification_key_cannot_delete")]
+# Permissions that change nothing on their own: no key can shorten a compliance lock (the storage refuses it whatever
+# the key holds), and an overwrite needs an add permission the verification key doesn't have. The setup test still
+# tries them, and passes.
+HARMLESS_ALONE = [("add", "change-lock"), ("verify", "change-lock"), ("verify", "overwrite")]
+# Every permission a key must hold, and the check that must then fail.
+MISSING = [("add", "add:setup-test", "add_only_key_adds"), ("verify", "list", "verification_key_lists"),
+           ("verify", "read", "verification_key_reads"), ("verify", "read-lock", "locked_ten_years")]
+
+
+def test_the_setup_test_passes_on_storage_whose_keys_hold_exactly_what_r87_allows(fresh):
+    assert fresh.storage.keys == CORRECT
     res = copycheck.run(fresh.place)
-    assert res["passed"] is False and res["checks"][check] == "fail" and check in res["reason"]
+    assert res["passed"], res["reason"]
+
+
+def test_every_permission_a_key_could_hold_is_either_required_or_tried():
+    """So no permission can be granted wrongly without one of the cases below covering it."""
+    for role in ("add", "verify"):
+        named = {p for r, p, _c in EXTRA if r == role} | {p for r, p in HARMLESS_ALONE if r == role} | CORRECT[role]
+        assert named == ALL, (role, ALL - named)
+
+
+@pytest.mark.parametrize("role,permission,check", EXTRA)
+def test_the_setup_test_fails_on_each_permission_a_key_must_not_hold(fresh, role, permission, check):
+    fresh.storage.grant(role, permission)
+    res = copycheck.run(fresh.place)
+    assert res["passed"] is False and res["checks"][check] == "fail", res
+
+
+@pytest.mark.parametrize("role,permission", HARMLESS_ALONE)
+def test_a_permission_that_changes_nothing_alone_still_leaves_the_storage_safe(fresh, role, permission):
+    fresh.storage.grant(role, permission)
+    res = copycheck.run(fresh.place)
+    assert res["passed"], res["reason"]
+
+
+def test_overwrite_with_an_add_permission_on_the_verification_key_is_caught(fresh):
+    fresh.storage.grant("verify", "overwrite")
+    fresh.storage.grant("verify", "add:setup-test")
+    res = copycheck.run(fresh.place)
+    assert res["passed"] is False and res["checks"]["verification_key_cannot_overwrite"] == "fail"
+    assert res["checks"]["test_object_unchanged"] == "fail"
+
+
+@pytest.mark.parametrize("role,permission,check", MISSING)
+def test_the_setup_test_fails_on_each_permission_a_key_lacks(fresh, role, permission, check):
+    fresh.storage.revoke(role, permission)
+    res = copycheck.run(fresh.place)
+    assert res["passed"] is False and res["checks"][check] != "pass", res
 
 
 def test_the_setup_test_fails_when_the_lock_is_short(fresh):

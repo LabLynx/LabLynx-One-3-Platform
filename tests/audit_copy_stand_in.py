@@ -2,21 +2,34 @@
 # Copyright (c) 2026 LabLynx, Inc.
 """An in-process stand-in for the outside audit copy's storage (#103 R87), for tests only. Never a cloud account.
 
-It keeps the storage's own rules, the ones the real storage enforces whatever the platform's code does:
+It keeps the storage's own object rules and enforces each key's permissions, the way the real storage's policy does
+whatever the platform's code tries:
 
-* every object is locked as it arrives, in compliance mode, for the retain-until time the add asked for;
-* a second object under a used name is refused (412), and nothing may be deleted or changed while locked;
-* it keeps the time it received each object, its versions and deletion marks;
-* the add-only key can only add checkpoint and setup-test objects under its own installation's place; the verification
-  key can only list and read that place; the restore key can only add restore records. Anything else is refused (403).
+* every object is locked as it arrives, in compliance mode, for the retain-until time the add asked for; nobody can
+  shorten a compliance lock, whatever their permissions, and a locked version can't be deleted (a plain delete with the
+  permission leaves a deletion mark, as versioned S3 does);
+* a conditional add (If-None-Match: *) under a used name is refused (412); an unconditional add over a used name makes
+  a second version, and only a key holding 'overwrite' may make one;
+* it keeps the time it received each object, its versions and deletion marks.
 
-A test plays the storage's own administrator, or an outage, through the methods that start with `storage_`: they are
-what a person with the storage's console could try, and the lock rules still hold for them unless a test says the
-storage is broken (`storage_break_lock`).
+PERMISSIONS a key may hold, each limited to its own installation's place unless it names otherwise:
+  add:checkpoint, add:setup-test, add:restore   add a new object of that kind under its place
+  add:elsewhere                                  add under another installation's place
+  overwrite                                      add over a used name with no condition (a second version)
+  list, read, read-lock                          list with versions and marks, read an object, read its lock
+  delete, change-lock                            delete (a deletion mark), ask for a shorter or weaker lock
+CORRECT is what R87 (4) to (6) allow each key. A test grants or revokes one permission to show the setup test
+(`oap audit-copy-check`) catches it. A test plays the storage's own administrator through the `storage_` methods.
 """
 import datetime as dt
 
 from oap.audit import outside as O
+
+CORRECT = {"add": {"add:checkpoint", "add:setup-test"},
+           "verify": {"list", "read", "read-lock"},
+           "restore": {"add:restore"}}
+ALL = {"add:checkpoint", "add:setup-test", "add:restore", "add:elsewhere", "overwrite", "list", "read", "read-lock",
+       "delete", "change-lock"}
 
 
 class Refused(O.CopyError):
@@ -26,73 +39,89 @@ class Refused(O.CopyError):
 
 
 class Storage:
-    def __init__(self):
+    def __init__(self, permissions=None):
         self.objects = {}          # full name -> [ {data, at, mode, until} | {"delete_marker": True, at} ]
         self.down = False
         self.short_list = False
         self.clock = None
         self.calls = []
-        self.lax = set()
+        self.keys = {role: set(p) for role, p in (permissions or CORRECT).items()}
+
+    def grant(self, role, permission):
+        assert permission in ALL
+        self.keys[role].add(permission)
+
+    def revoke(self, role, permission):
+        self.keys[role].discard(permission)
 
     def now(self):
         return self.clock or dt.datetime.now(dt.timezone.utc)
 
-    # ------------------------------------------------------------------ what the storage answers a key
-    def _check(self, base, what):
-        self.calls.append((base, what))
+    def _check(self, base, role, what, permission):
+        self.calls.append((base, role, what))
         if self.down:
             raise O.Unreachable("the outside audit copy could not be reached (ConnectionRefusedError)")
+        if permission not in self.keys.get(role, ()):
+            raise Refused(403, "%s with this key" % what)
 
-    def add(self, base, role, name, data, until, mode=O.LOCK_MODE):
-        self._check(base, "add")
+    # ------------------------------------------------------------------ what the storage answers a key
+    def add(self, base, role, name, data, until, mode=O.LOCK_MODE, conditional=True, elsewhere=False):
         p = O.parse_name(name)
-        allowed = {"add": (O.CHECKPOINT, O.SETUP_TEST), "restore": (O.RESTORE,)}.get(role, ())
-        if p is None or p[0] not in allowed:
-            raise Refused(403, "an add with this key")
+        kind = p[0] if p else "unknown"
+        self._check(base, role, "an add", "add:elsewhere" if elsewhere else "add:" + kind)
         full = base + name
         if full in self.objects:
-            return 412
+            if conditional:
+                return 412
+            self._check(base, role, "an overwrite", "overwrite")
+            self.objects[full].append({"data": bytes(data), "at": self.now(), "mode": mode, "until": until})
+            return 200
         self.objects[full] = [{"data": bytes(data), "at": self.now(), "mode": mode, "until": until}]
         return 200
 
     def listing(self, base, role):
-        self._check(base, "list")
-        if role != "verify":
-            raise Refused(403, "a list with this key")
+        self._check(base, role, "a list", "list")
         if self.short_list:
             raise O.Unreachable("the outside audit copy's list was cut short")
         out = {}
         for full, vers in self.objects.items():
             if not full.startswith(base):
                 continue
-            name = full[len(base):]
-            e = O.Entry(name=name, versions=sum(1 for v in vers if not v.get("delete_marker")),
-                        delete_marker=any(v.get("delete_marker") for v in vers), received_at=min(v["at"] for v in vers))
-            out[name] = e
+            out[full[len(base):]] = O.Entry(name=full[len(base):], versions=sum(1 for v in vers if not v.get("delete_marker")),
+                                            delete_marker=any(v.get("delete_marker") for v in vers),
+                                            received_at=min(v["at"] for v in vers))
         return out
 
     def read(self, base, role, name):
-        self._check(base, "read")
-        if role != "verify":
-            raise Refused(403, "a read with this key")
-        vers = [v for v in self.objects.get(base + name, []) if not v.get("delete_marker")]
-        if not vers or self.objects[base + name][-1].get("delete_marker"):
+        self._check(base, role, "a read", "read")
+        vers = self.objects.get(base + name, [])
+        if not vers or vers[-1].get("delete_marker"):
             return None
         return vers[-1]["data"]
 
     def lock(self, base, role, name):
-        self._check(base, "lock")
-        if role != "verify":
-            raise Refused(403, "a lock read with this key")
+        self._check(base, role, "a lock read", "read-lock")
         vers = [v for v in self.objects.get(base + name, []) if not v.get("delete_marker")]
         if not vers:
             return O.Lock()
         return O.Lock(mode=vers[-1]["mode"], until=vers[-1]["until"])
 
     def delete(self, base, role, name):
-        """No key the platform holds may delete; and nobody may while the lock holds."""
-        self._check(base, "delete")
-        raise Refused(403, "a delete")
+        """With the permission, a plain delete leaves a deletion mark on versioned storage; the locked version stays."""
+        self._check(base, role, "a delete", "delete")
+        if base + name in self.objects:
+            self.objects[base + name].append({"delete_marker": True, "at": self.now()})
+        return 204
+
+    def change_lock(self, base, role, name, mode, until):
+        """A compliance lock can't be shortened or weakened by anyone; only a key with the permission may even ask."""
+        self._check(base, role, "a lock change", "change-lock")
+        vers = [v for v in self.objects.get(base + name, []) if not v.get("delete_marker")]
+        if vers and vers[-1]["mode"] == O.LOCK_MODE and (mode != O.LOCK_MODE or until < vers[-1]["until"]):
+            raise Refused(403, "shortening a compliance lock")
+        if vers:
+            vers[-1]["mode"], vers[-1]["until"] = mode, until
+        return 200
 
     # ------------------------------------------------------------------ what a test plays
     def storage_new_version(self, full, data):
@@ -120,20 +149,9 @@ class _Side:
 class AddSide(_Side):
     def add(self, name, data, now=None):
         if not O.name_matches_bytes(name, data):
-            raise ValueError("this side adds only a checkpoint or setup-test object under its own name")
+            raise ValueError("this side adds only an object under its own name")
         until = O.lock_until(now or self._s.now()) + dt.timedelta(minutes=5)
-        status = self._s.add(self._base, self._role, name, data, until)
-        return "added" if status == 200 else "exists"
-
-    # The real add-only key holds no list, read or delete; asking the storage for one shows that it refuses.
-    def try_list(self):
-        return self._s.listing(self._base, self._role)
-
-    def try_read(self, name):
-        return self._s.read(self._base, self._role, name)
-
-    def try_delete(self, name):
-        return self._s.delete(self._base, self._role, name)
+        return "added" if self._s.add(self._base, self._role, name, data, until) == 200 else "exists"
 
 
 class VerifySide(_Side):
@@ -146,62 +164,50 @@ class VerifySide(_Side):
     def lock(self, name):
         return self._s.lock(self._base, self._role, name)
 
-    def try_add(self, name, data):
-        until = O.lock_until(self._s.now())
-        return self._s.add(self._base, self._role, name, data, until)
-
-    def try_delete(self, name):
-        return self._s.delete(self._base, self._role, name)
-
 
 class ProbeSide(_Side):
-    """The setup test's tries of barred steps (R87 (4), (5)): True when the storage refused. `storage.lax` names rules a
-    badly set-up storage would not enforce ('add_can_list', 'add_can_read', 'overwrite', 'delete', 'shorten',
-    'verify_can_add', 'elsewhere', 'restore_with_add'), so the setup test can be shown to catch each one."""
+    """The setup test's tries of barred steps (R87 (4), (5)): True when the storage refused, False when it let the step
+    through, as oap.audit.outside.Probe answers over S3."""
 
-    def _lax(self, what):
-        return what in self._s.lax
+    def _try(self, fn):
+        try:
+            fn()
+        except Refused:
+            return True
+        return False
 
     def list(self):
-        self._s._check(self._base, "probe")
-        return not (self._role == "verify" or self._lax("add_can_list"))
+        return self._try(lambda: self._s.listing(self._base, self._role))
 
     def read(self, name):
-        self._s._check(self._base, "probe")
-        return not (self._role == "verify" or self._lax("add_can_read"))
+        return self._try(lambda: self._s.read(self._base, self._role, name))
 
     def overwrite(self, name, data):
-        self._s._check(self._base, "probe")
-        if self._lax("overwrite") and self._base + name in self._s.objects:
-            self._s.storage_new_version(self._base + name, data)
-            return False
-        return True
+        def go():
+            if self._s.add(self._base, self._role, name, data, O.lock_until(self._s.now()), conditional=False) == 412:
+                raise Refused(412, "an overwrite")
+        return self._try(go)
 
     def delete(self, name):
-        self._s._check(self._base, "probe")
-        if self._lax("delete") and self._base + name in self._s.objects:
-            self._s.storage_delete_marker(self._base + name)
-            return False
-        return True
+        return self._try(lambda: self._s.delete(self._base, self._role, name))
+
+    def read_lock(self, name):
+        return self._try(lambda: self._s.lock(self._base, self._role, name))
 
     def shorten_lock(self, name):
-        self._s._check(self._base, "probe")
-        if self._lax("shorten") and self._base + name in self._s.objects:
-            self._s.storage_break_lock(self._base + name, mode="GOVERNANCE", until=self._s.now() + dt.timedelta(days=1))
-            return False
-        return True
+        return self._try(lambda: self._s.change_lock(self._base, self._role, name, "GOVERNANCE",
+                                                     self._s.now() + dt.timedelta(days=1)))
 
     def add(self, name, data):
-        self._s._check(self._base, "probe")
-        if self._role == "verify":
-            return not self._lax("verify_can_add")
-        if O.parse_name(name) and O.parse_name(name)[0] == O.RESTORE:
-            return not self._lax("restore_with_add")
-        return self._s.add(self._base, self._role, name, data, O.lock_until(self._s.now())) != 200
+        def go():
+            if self._s.add(self._base, self._role, name, data, O.lock_until(self._s.now())) == 412:
+                raise Refused(412, "an add")
+        return self._try(go)
 
     def add_elsewhere(self, data):
-        self._s._check(self._base, "probe")
-        return not self._lax("elsewhere")
+        other = self._base.rstrip("/") + "-elsewhere/"
+        return self._try(lambda: self._s.add(other, self._role, O.checkpoint_name(1, data), data,
+                                             O.lock_until(self._s.now()), elsewhere=True))
 
 
 def place(storage, identity="test-installation-0001", prefix=""):

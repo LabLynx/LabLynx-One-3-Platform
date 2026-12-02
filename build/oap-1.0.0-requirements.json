@@ -37,12 +37,17 @@
    "checks": [
     "tests/unit/test_audit_outside_copy.py::test_the_add_only_side_adds_nothing_but_its_own_named_objects",
     "tests/unit/test_audit_outside_copy.py::test_the_setup_test_passes_on_storage_that_keeps_every_rule",
-    "tests/unit/test_audit_outside_copy.py::test_the_setup_test_fails_on_storage_that_lets_a_barred_step_through",
     "tests/unit/test_audit_outside_copy.py::test_the_setup_test_fails_when_the_lock_is_short",
     "tests/unit/test_audit_outside_copy.py::test_the_setup_test_with_storage_down_or_no_place_never_passes",
     "tests/unit/test_audit_outside_copy.py::test_the_s3_probe_judges_the_storages_answers",
     "tests/unit/test_audit_outside_copy_s3.py::test_add_once_lock_ten_years_list_and_read_back",
-    "tests/unit/test_audit_outside_copy_s3.py::test_the_setup_test_fails_on_storage_whose_keys_can_do_everything"
+    "tests/unit/test_audit_outside_copy_s3.py::test_the_setup_test_fails_on_storage_whose_keys_can_do_everything",
+    "tests/unit/test_audit_outside_copy.py::test_the_setup_test_passes_on_storage_whose_keys_hold_exactly_what_r87_allows",
+    "tests/unit/test_audit_outside_copy.py::test_every_permission_a_key_could_hold_is_either_required_or_tried",
+    "tests/unit/test_audit_outside_copy.py::test_the_setup_test_fails_on_each_permission_a_key_must_not_hold",
+    "tests/unit/test_audit_outside_copy.py::test_a_permission_that_changes_nothing_alone_still_leaves_the_storage_safe",
+    "tests/unit/test_audit_outside_copy.py::test_overwrite_with_an_add_permission_on_the_verification_key_is_caught",
+    "tests/unit/test_audit_outside_copy.py::test_the_setup_test_fails_on_each_permission_a_key_lacks"
    ]
   },
   "R88": {

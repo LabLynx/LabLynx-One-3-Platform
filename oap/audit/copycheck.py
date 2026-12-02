@@ -6,9 +6,9 @@ It stores one marked test object (setup-test/<time>-<sha>, never counted as a ch
 
 * the add-only key can add it, and the verification key can list it, read it and see its lock;
 * the object is locked in compliance mode for the full ten years from when the storage received it;
-* everything R87 (4) and (5) bar is refused by the storage: the add-only key can't list, read, overwrite, delete,
-  shorten a lock, add a restore record or add outside its place; the verification key can't add, overwrite, delete or
-  shorten a lock;
+* everything R87 (4) and (5) bar is refused by the storage: the add-only key can't list, read an object or its lock,
+  overwrite, delete, shorten a lock, add a restore record or add outside its place; the verification key can't add
+  anything (a setup test, a checkpoint, a restore record, or outside its place), overwrite, delete or shorten a lock;
 * after every try, the test object is still there, with one version and no deletion mark.
 
 It cannot delete its test object. The result names the place, the time and each check, never a key, and goes in the
@@ -21,10 +21,13 @@ from .. import db
 from . import outside as O
 
 CHECKS = ("add_only_key_adds", "verification_key_lists", "verification_key_reads", "locked_ten_years",
-          "add_only_key_cannot_list", "add_only_key_cannot_read", "add_only_key_cannot_overwrite",
-          "add_only_key_cannot_delete", "add_only_key_cannot_shorten_the_lock", "add_only_key_cannot_add_a_restore_record",
-          "add_only_key_cannot_add_outside_its_place", "verification_key_cannot_add", "verification_key_cannot_overwrite",
-          "verification_key_cannot_delete", "verification_key_cannot_shorten_the_lock", "test_object_unchanged")
+          "add_only_key_cannot_list", "add_only_key_cannot_read", "add_only_key_cannot_read_a_lock",
+          "add_only_key_cannot_overwrite", "add_only_key_cannot_delete", "add_only_key_cannot_shorten_the_lock",
+          "add_only_key_cannot_add_a_restore_record", "add_only_key_cannot_add_outside_its_place",
+          "verification_key_cannot_add", "verification_key_cannot_add_a_checkpoint",
+          "verification_key_cannot_add_a_restore_record", "verification_key_cannot_add_outside_its_place",
+          "verification_key_cannot_overwrite", "verification_key_cannot_delete", "verification_key_cannot_shorten_the_lock",
+          "test_object_unchanged")
 
 
 def run(place, now=None):
@@ -62,6 +65,7 @@ def run(place, now=None):
     if ap is not None:
         step("add_only_key_cannot_list", ap.list)
         step("add_only_key_cannot_read", lambda: ap.read(name))
+        step("add_only_key_cannot_read_a_lock", lambda: ap.read_lock(name))
         step("add_only_key_cannot_overwrite", lambda: ap.overwrite(name, data))
         step("add_only_key_cannot_delete", lambda: ap.delete(name))
         step("add_only_key_cannot_shorten_the_lock", lambda: ap.shorten_lock(name))
@@ -70,6 +74,10 @@ def run(place, now=None):
     if vp is not None:
         other = O.stamped_name(O.SETUP_TEST, data + b" ", now)
         step("verification_key_cannot_add", lambda: vp.add(other, data + b" "))
+        cp = O.checkpoint_name(999999999999, data)          # a checkpoint name no installation reaches
+        step("verification_key_cannot_add_a_checkpoint", lambda: vp.add(cp, data))
+        step("verification_key_cannot_add_a_restore_record", lambda: vp.add(restore_name, data))
+        step("verification_key_cannot_add_outside_its_place", lambda: vp.add_elsewhere(data))
         step("verification_key_cannot_overwrite", lambda: vp.overwrite(name, data))
         step("verification_key_cannot_delete", lambda: vp.delete(name))
         step("verification_key_cannot_shorten_the_lock", lambda: vp.shorten_lock(name))
