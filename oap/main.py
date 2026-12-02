@@ -270,6 +270,9 @@ def create_app(cfg=None):
             text += "# TYPE oap_blob_mismatches gauge\noap_blob_mismatches %d\n" % int(bad_blobs or 0)
             if chain_ok is not None:
                 text += "# TYPE oap_audit_chain_ok gauge\noap_audit_chain_ok %d\n" % (1 if chain_ok else 0)
+            from .audit import copier
+            with app.state.pool.tx(readonly=True) as tx:
+                text += copier.metrics_text(tx)          # the outside copy (#103 R88 (6))
         except Exception as e:  # noqa: BLE001 - the counters above still answer
             text += "# oap_jobs unavailable: %s\n" % type(e).__name__
         return PlainTextResponse(text)

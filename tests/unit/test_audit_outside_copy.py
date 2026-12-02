@@ -555,3 +555,51 @@ def test_the_s3_probe_judges_the_storages_answers(monkeypatch):
     assert p.list() is True and p.read("x") is False and p.overwrite("x", b"d") is True and p.delete("x") is False
     with pytest.raises(O.Unreachable):
         p.shorten_lock("x")
+
+
+# ------------------------------------------------------------------------------------------ R88 (6): /metrics
+def _metrics(fresh):
+    with fresh.pool.tx(readonly=True) as tx:
+        text = copier.metrics_text(tx)
+    return {ln.split()[0]: float(ln.split()[1]) for ln in text.splitlines() if ln and not ln.startswith("#")}
+
+
+def test_metrics_show_the_result_the_waiting_checkpoints_the_newest_copy_and_the_last_try(fresh):
+    ctx = runner.WorkerCtx(pool=fresh.pool, settings=fresh.cfg, store=None, log=logging.getLogger("t"))
+    fresh.events(2)
+    fresh.checkpoint()
+    m = _metrics(fresh)
+    assert m["oap_audit_checkpoints_uncopied"] == 1 and "oap_audit_whole_chain_result" not in m   # missing, not 0
+    assert "oap_audit_copy_last_try_ok" not in m and m["oap_audit_checkpoint_oldest_wait_seconds"] >= 0
+    fresh.cfg.audit_copy_place = fresh.place
+    with fresh.pool.tx() as tx:
+        jid = jobs.enqueue(tx, "audit-verify", {})
+    assert jobs.run_one(ctx, "w", ["audit-verify"]) == (jid, "done")
+    m = _metrics(fresh)
+    assert m["oap_audit_whole_chain_result"] == 2                          # compared before its own copy existed
+    assert m["oap_audit_checkpoints_uncopied"] == 0 and m["oap_audit_copy_last_try_ok"] == 1
+    assert abs(m["oap_audit_copy_newest_seconds"] - dt.datetime.now(dt.timezone.utc).timestamp()) < 120
+    assert "oap_audit_checkpoint_oldest_wait_seconds" not in m
+    fresh.storage.down = True
+    fresh.events(1)
+    fresh.checkpoint()
+    with fresh.pool.tx() as tx:
+        jid = jobs.enqueue(tx, "audit-copy", {}, dedupe_key="audit-copy")
+    assert jobs.run_one(ctx, "w", ["audit-copy"]) == (jid, "done")
+    m = _metrics(fresh)
+    with fresh.pool.tx(readonly=True) as tx:
+        total = tx.val("SELECT count(*) FROM oap.audit_checkpoints")
+    assert total == 2 and m["oap_audit_copy_last_try_ok"] == 0
+    assert m["oap_audit_checkpoints_uncopied"] == total                    # the list couldn't be read: all of them
+    fresh.storage.down = False
+    for _ in range(2):                                 # the first run copies what waited; the second compares it all
+        with fresh.pool.tx() as tx:
+            jid = jobs.enqueue(tx, "audit-verify", {})
+        jobs.run_one(ctx, "w", ["audit-verify"])
+    m = _metrics(fresh)
+    assert m["oap_audit_whole_chain_result"] == 0 and m["oap_audit_checkpoints_uncopied"] == 0
+
+
+def test_metrics_route_carries_the_outside_copy_lines(client):
+    text = client.get("/metrics").text
+    assert "oap_audit_checkpoints_uncopied " in text

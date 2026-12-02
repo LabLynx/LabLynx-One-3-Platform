@@ -79,3 +79,58 @@ def copy_pending(pool, place, now=None):
             "%d checkpoint(s) have no stored copy" % len(set(pending)) if pending else "a copy does not match its row",
             "copied": copied, "pending": pending, "problems": problems,
             "newest_copy_at": newest.isoformat() if newest else None, "first_copy_at": first.isoformat() if first else None}
+
+
+_RESULT_CODE = {"PASS": 0, "FAIL": 1, "INCOMPLETE": 2}
+
+
+def metrics_text(tx):
+    """The outside copy's lines for /metrics (#103 R88 (6)), from the worker's own finished jobs: the last whole-chain
+    result (0 PASS, 1 FAIL, 2 INCOMPLETE) and when it ended, the checkpoints with no copy, the time of the newest copy,
+    and whether the last try worked. A value with nothing behind it is left out, so monitoring sees it missing. They
+    show problems; they never prove the history."""
+    out = []
+    v = tx.one("SELECT payload->'result'->>'result' AS r, extract(epoch FROM finished_at) AS t FROM oap.jobs "
+               "WHERE kind = 'audit-verify' AND state = 'done' AND payload->'result' ? 'result' "
+               "ORDER BY finished_at DESC, id DESC LIMIT 1")
+    if v is not None and v["r"] in _RESULT_CODE:
+        out.append("# TYPE oap_audit_whole_chain_result gauge\noap_audit_whole_chain_result %d\n" % _RESULT_CODE[v["r"]])
+        out.append("# TYPE oap_audit_whole_chain_finished_seconds gauge\noap_audit_whole_chain_finished_seconds %d\n"
+                   % int(float(v["t"])))
+    # The last copy try: the audit-copy job's result, or the copy part of the nightly job's.
+    c = tx.one("SELECT CASE WHEN kind = 'audit-copy' THEN payload->'result' ELSE payload->'result'->'copy' END AS c, "
+               "finished_at FROM oap.jobs WHERE state = 'done' AND ((kind = 'audit-copy' AND payload ? 'result') OR "
+               "(kind = 'audit-verify' AND jsonb_typeof(payload->'result'->'copy') = 'object')) "
+               "ORDER BY finished_at DESC, id DESC LIMIT 1")
+    total = int(tx.val("SELECT count(*) FROM oap.audit_checkpoints") or 0)
+    waiting = None
+    if c is None or c["c"] is None:
+        uncopied = total
+    else:
+        res = c["c"]
+        if res.get("worked"):
+            waiting = 0
+        elif isinstance(res.get("pending"), list):
+            waiting = len(res["pending"])
+        else:
+            waiting = None
+        newer = int(tx.val("SELECT count(*) FROM oap.audit_checkpoints WHERE created_at > :t", t=c["finished_at"]) or 0)
+        uncopied = total if waiting is None else waiting + newer
+        out.append("# TYPE oap_audit_copy_last_try_ok gauge\noap_audit_copy_last_try_ok %d\n" % (1 if res.get("worked") else 0))
+        newest = res.get("newest_copy_at")
+        if newest:
+            t = dt.datetime.fromisoformat(newest)
+            out.append("# TYPE oap_audit_copy_newest_seconds gauge\noap_audit_copy_newest_seconds %d\n" % int(t.timestamp()))
+    oldest_wait = None
+    if uncopied:
+        if c is None or c["c"] is None or waiting is None:
+            oldest_wait = tx.val("SELECT extract(epoch FROM now() - min(created_at)) FROM oap.audit_checkpoints")
+        else:
+            oldest_wait = tx.val("SELECT extract(epoch FROM now() - min(created_at)) FROM oap.audit_checkpoints "
+                                 "WHERE created_at > :t OR id = ANY(CAST(:ids AS bigint[]))", t=c["finished_at"],
+                                 ids=[int(i) for i in (c["c"].get("pending") or [])])
+    out.append("# TYPE oap_audit_checkpoints_uncopied gauge\noap_audit_checkpoints_uncopied %d\n" % uncopied)
+    if oldest_wait is not None:
+        out.append("# TYPE oap_audit_checkpoint_oldest_wait_seconds gauge\noap_audit_checkpoint_oldest_wait_seconds %d\n"
+                   % int(float(oldest_wait)))
+    return "".join(out)
