@@ -370,7 +370,7 @@ different route, team or content answers 409 and makes nothing, and so does a re
 running past a short wait. Every check (sign-in, team, permission, read-only) runs first, as for a new request. A
 number belongs to the person (and the application the request comes through); the same number from someone else is a
 separate number. Numbers are kept for good and never appear in an answer or a log. Today the record, copy, step,
-comment, booking, to-do, group, compound, team and user creates take one (each catalog entry says so); a request
+comment, booking, to-do, group, compound, team, user, storage unit and request-action creates take one (each catalog entry says so); a request
 without one works as before.
 
 ## How fast you may call

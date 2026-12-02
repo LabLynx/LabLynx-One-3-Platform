@@ -640,10 +640,10 @@
   "method": "POST",
   "path": "/api/v2/{kind}/{id}/request_actions",
   "summary": "Ask someone to sign, review, timestamp, lock or archive",
-  "params": "",
+  "params": "; header X-OAP-Request-Number (optional, a UUID made for this one create: a repeat makes nothing and answers the first result; another request under the same number answers 409; #103 R37)",
   "body": "target_userid, target_action",
   "response": "201",
-  "codes": "C",
+  "codes": "C,409",
   "perm": "read; target must be able to read the record",
   "probes": [
    "exp.request-action"
@@ -1480,10 +1480,10 @@
   "method": "POST",
   "path": "/api/v2/storage_units",
   "summary": "Add a location",
-  "params": "",
+  "params": "; header X-OAP-Request-Number (optional, a UUID made for this one create: a repeat makes nothing and answers the first result; another request under the same number answers 409; #103 R37)",
   "body": "name, parent_id?",
   "response": "201",
-  "codes": "C",
+  "codes": "C,409",
   "perm": "can_manage_inventory_locations or sysadmin",
   "probes": [
    "oap.storage"

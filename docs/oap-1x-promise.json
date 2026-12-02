@@ -504,11 +504,11 @@
   },
   {
    "body": "target_userid, target_action",
-   "codes": "C",
+   "codes": "C,409",
    "covered": true,
    "id": "RQA-02",
    "method": "POST",
-   "params": "",
+   "params": "; header X-OAP-Request-Number (optional, a UUID made for this one create: a repeat makes nothing and answers the first result; another request under the same number answers 409; #103 R37)",
    "path": "/api/v2/{kind}/{id}/request_actions",
    "reason": null,
    "response": "201"
@@ -1065,11 +1065,11 @@
   },
   {
    "body": "name, parent_id?",
-   "codes": "C",
+   "codes": "C,409",
    "covered": true,
    "id": "STU-02",
    "method": "POST",
-   "params": "",
+   "params": "; header X-OAP-Request-Number (optional, a UUID made for this one create: a repeat makes nothing and answers the first result; another request under the same number answers 409; #103 R37)",
    "path": "/api/v2/storage_units",
    "reason": null,
    "response": "201"

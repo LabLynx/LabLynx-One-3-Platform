@@ -55,7 +55,9 @@ def reports(request: Request, c: Ctx = Depends(ctx)):
 @router.post("/api/v2/storage_units", status_code=201, summary="Add a location")
 def create_unit(c: Ctx = Depends(ctx), body: Any = Body(None)):
     with c.pool.tx() as tx:
-        uid = OPS.create_unit(tx, c.principal, c.actor, body)
+        uid = RN.create_once(c, tx, "POST /api/v2/storage_units", c.principal.team_id, body,
+                             lambda: OPS.create_unit(tx, c.principal, c.actor, body),
+                             lambda i: SITE.get_storage_unit(tx, c.principal, i))
     return Response(status_code=201, headers={"Location": c.location("storage_units/%d" % uid)})
 
 

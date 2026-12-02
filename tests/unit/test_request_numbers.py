@@ -228,3 +228,16 @@ def test_a_team_and_a_user_take_a_number(client, world, pool):
     with pool.tx(readonly=True) as tx:
         assert tx.val("SELECT count(*) FROM oap.teams WHERE name = 'RN team'") == 1
         assert tx.val("SELECT count(*) FROM oap.users WHERE email = 'rn.person@example.com'") == 1
+
+
+def test_a_storage_unit_and_a_request_action_take_a_number(client, world, pool):
+    _twice(client, world, "/api/v2/storage_units", {"name": "RN shelf"}, who="admin")
+    with pool.tx(readonly=True) as tx:
+        assert tx.val("SELECT count(*) FROM oap.storage_units WHERE name = 'RN shelf'") == 1
+    a = client.post("/api/v2/experiments", json={"title": "RN asks"}, headers=_h(world, "alice"))
+    rid = int(a.headers["location"].rsplit("/", 1)[1])
+    _twice(client, world, "/api/v2/experiments/%d/request_actions" % rid,
+           {"target_userid": world.users["bob"], "target_action": 10})
+    with pool.tx(readonly=True) as tx:
+        assert tx.val("SELECT count(*) FROM oap.request_actions WHERE target_user_id = :u AND state = 1",
+                      u=world.users["bob"]) == 1

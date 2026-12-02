@@ -12,7 +12,7 @@
    "partial": [
     "tests/unit/test_request_numbers.py::"
    ],
-   "still_owed": "the other create routes (uploads, procurement and other requests, imports, storage units, application data, the package routes the rule covers; tags and links if they can make twice); several-item requests and jobs; backup and restore of numbers proved. Done: records, copies, steps, comments, bookings, to-dos, groups, compounds, teams, users."
+   "still_owed": "uploads, procurement requests, imports, application data and the package routes the rule covers (tags and links if they can make twice); several-item requests and jobs; backup and restore of numbers proved. Done: records, copies, steps, comments, bookings, to-dos, groups, compounds, teams, users, storage units, request actions."
   },
   "R42": {
    "checks": []

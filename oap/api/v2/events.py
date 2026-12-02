@@ -71,10 +71,19 @@ def list_requests(kind: KindName, rec_id: int, c: Ctx = Depends(ctx)):
              summary="Ask someone to sign, review, timestamp, lock or archive")
 @acts_for
 def create_request(kind: KindName, rec_id: int, c: Ctx = Depends(ctx), body: Any = Body(None)):
+    body = body or {}
     with c.pool.tx() as tx:
-        ra = RQ.create(tx, c.principal, c.actor, K.get(kind), rec_id, body or {})
+        ra = RN.create_once(c, tx, "POST /api/v2/{kind}/{id}/request_actions %s %d" % (kind, rec_id), c.principal.team_id,
+                            body, lambda: RQ.create(tx, c.principal, c.actor, K.get(kind), rec_id, body),
+                            lambda i: _open_request(tx, c, kind, rec_id, i))
     return Response(status_code=201,
                     headers={"Location": c.location("%s/%d/request_actions/%d" % (kind, rec_id, ra))})
+
+
+def _open_request(tx, c, kind, rec_id, ra_id):
+    if not any(r["id"] == ra_id for r in RQ.list_on_record(tx, c.principal, K.get(kind), rec_id)):
+        from ... import errors
+        raise errors.not_found()
 
 
 @router.patch("/{kind:kind}/{rec_id}/request_actions/{ra_id}", summary="Mark a request done or cancel it")
