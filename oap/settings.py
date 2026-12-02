@@ -64,8 +64,8 @@ class Settings:
     rate_burst: int = 60            # requests in any one second, per key or session
     rate_sustained: int = 20        # refill per second; 0 in either turns the limits off (tests only)
     rate_downloads: int = 200       # file downloads per second
-    rate_site_burst: int = 600      # a site-scope key's own class (LabLynx.One's backend reads for everyone with one)
-    rate_site_sustained: int = 200
+    rate_site_burst: int = 0        # a site-scope key's own class (#103 R121); 0 is R42's numbers (rate_burst,
+    rate_site_sustained: int = 0    # rate_sustained) until a server sets its own
     export_max_mb: int = 1024       # the attachments one ZIP or .eln export may carry, in MB (written to a spool file)
     import_max_records: int = 10000  # the records one .eln import may create (as a CSV import's rows); 0 for no limit
     old_names_until: dt.date = OLD_NAMES_UNTIL     # see OLD_NAMES_UNTIL above

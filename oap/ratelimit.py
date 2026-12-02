@@ -23,8 +23,10 @@ never buy a fresh allowance by itself.
 A SITE-SCOPE KEY HAS A CLASS OF ITS OWN. LabLynx.One's backend makes every person's cross-team
 reads with one site-scope key, so that key's allowance is shared by everyone signed in. Once a request has shown that
 its key is site-scope (api/deps.py marks it after the key is checked), that caller is held to site_burst and
-site_sustained instead (settings OAP_RATE_SITE_BURST and OAP_RATE_SITE_SUSTAINED, 600 and 200 by default). Refusals
-are counted per caller as well as in total, and /metrics prints them by the first 12 hex digits of the caller's hash.
+site_sustained instead (settings OAP_RATE_SITE_BURST and OAP_RATE_SITE_SUSTAINED in the server's settings file; no API
+route changes them). Until a server sets its own numbers they are R42's, burst and sustained (#103 R121). Each key is
+counted separately. Refusals are counted per caller as well as in total, and /metrics prints them by the first 12 hex
+digits of the caller's hash, and a site-scope key's refusals also by the key's number, never its text.
 
 A CREDENTIAL THAT FAILS COUNTS AGAINST THE CLIENT'S ADDRESS. Each new credential text gets an allowance of its own, so
 guessing with a new key or cookie every time would never be slowed by the limits above (security code review of the
@@ -61,12 +63,14 @@ class _Caller:
 
 
 class Limiter:
-    def __init__(self, burst=60, sustained=20, downloads=200, clock=time.monotonic, site_burst=600, site_sustained=200):
+    def __init__(self, burst=60, sustained=20, downloads=200, clock=time.monotonic, site_burst=0, site_sustained=0):
         self.burst = int(burst)
         self.sustained = float(sustained)
         self.site_burst = int(site_burst) or int(burst)
         self.site_sustained = float(site_sustained) or float(sustained)
         self._site = set()                   # caller ids shown to be site-scope keys
+        self._site_key = {}                  # caller id -> the site-scope key's number (#103 R121)
+        self.refused_by_site_key = {}        # key number -> refusals
         self.refused_by = {}                 # caller id -> refusals
         self.downloads = int(downloads)
         self.clock = clock
@@ -155,16 +159,27 @@ class Limiter:
             self._count("a:" + host)
             return max(1, int(math.ceil(min(q.values()) + FAIL_WINDOW - now)))
 
-    def mark_site(self, who):
-        """This caller is a site-scope key: from its next request on it is held to the site class."""
+    def mark_site(self, who, key_id=None):
+        """This caller is a site-scope key: from its next request on it is held to the site class. key_id is the key's
+        number, by which /metrics counts its refusals."""
         with self._lock:
             self._site.add(who)
+            if key_id is not None:
+                self._site_key[who] = int(key_id)
 
     def is_site(self, who):
         return who in self._site
 
     def _count(self, who):
         self.refused_by[who] = self.refused_by.get(who, 0) + 1
+        kid = self._site_key.get(who)
+        if kid is not None:
+            self.refused_by_site_key[kid] = self.refused_by_site_key.get(kid, 0) + 1
+
+    def site_key_refusals(self):
+        """[(key number, refusals)] for site-scope keys (#103 R121)."""
+        with self._lock:
+            return sorted(self.refused_by_site_key.items())
 
     def refusals(self):
         """[(label, count)]: the caller's kind and the first 12 hex digits of its hash, never the credential."""

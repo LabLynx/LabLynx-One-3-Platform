@@ -90,3 +90,38 @@ def test_the_61st_request_in_a_second_answers_429(cfg, world):
         assert client.get("/api/v2/users/me", headers=world.h("bob")).status_code == 200   # another key
         assert client.get("/healthz").status_code == 200                                    # never limited
         assert "oap_rate_limited_total" in client.get("/metrics").text
+
+
+# ------------------------------------------------------------------------- #103 R121: site-scope keys' own limits
+def test_until_a_server_sets_its_own_numbers_the_site_class_is_r42s():
+    assert settings_mod.Settings().rate_site_burst == 0 and settings_mod.Settings().rate_site_sustained == 0
+    lim = Limiter(60, 20, 200, site_burst=settings_mod.Settings().rate_site_burst,
+                  site_sustained=settings_mod.Settings().rate_site_sustained)
+    assert (lim.site_burst, lim.site_sustained) == (60, 20.0)
+
+
+def test_each_site_scope_key_is_counted_separately_and_its_refusals_by_its_number():
+    c = Clock()
+    lim = Limiter(60, 20, 200, clock=c, site_burst=5, site_sustained=1)
+    a, b = "k:" + "ab" * 32, "k:" + "cd" * 32
+    lim.mark_site(a, 41)
+    lim.mark_site(b, 42)
+    assert all(lim.check(a) is None for _ in range(5)) and lim.check(a) >= 1
+    assert all(lim.check(b) is None for _ in range(5))                        # b's allowance is its own
+    lim.check(a)
+    assert lim.site_key_refusals() == [(41, 2)]
+
+
+def test_a_site_scope_keys_refusals_are_on_metrics_by_number_never_text(cfg, world, pool):
+    real = settings_mod.Settings(**{**cfg.__dict__, "rate_burst": 60, "rate_sustained": 20, "rate_site_burst": 3,
+                                    "rate_site_sustained": 1})
+    with pool.tx(readonly=True) as tx:
+        kid = tx.val("SELECT id FROM oap.api_keys WHERE name = 'site' ORDER BY id DESC LIMIT 1")
+    with TestClient(create_app(real)) as client:
+        site = world.h("sys_site")
+        got = [client.get("/api/v2/info", headers=site) for _ in range(10)]
+        refused = [r for r in got if r.status_code == 429]
+        assert refused and int(refused[0].headers["retry-after"]) >= 1
+        m = client.get("/metrics").text
+        assert 'oap_rate_limited_site_key_total{key="%d"}' % kid in m
+        assert world.keys["sys_site"] not in m

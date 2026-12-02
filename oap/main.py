@@ -251,6 +251,10 @@ def create_app(cfg=None):
                 "# TYPE oap_errors_5xx_total counter\noap_errors_5xx_total %d\n"
                 "# TYPE oap_rate_limited_total counter\noap_rate_limited_total %d\n"
                 % (m["requests"], m["errors_5xx"], app.state.limiter.refused))
+        site = app.state.limiter.site_key_refusals()   # #103 R121: a site-scope key's refusals by its number
+        if site:
+            text += "# TYPE oap_rate_limited_site_key_total counter\n" + "".join(
+                'oap_rate_limited_site_key_total{key="%d"} %d\n' % (k, n) for k, n in site)
         by = app.state.limiter.refusals()           # refusals per caller, by a short hash, never the key
         if by:
             text += "# TYPE oap_rate_limited_by_caller_total counter\n" + "".join(

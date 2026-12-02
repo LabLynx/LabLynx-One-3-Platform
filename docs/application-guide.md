@@ -361,6 +361,15 @@ for each ticket.
 Each read you make for a person leaves a row in the audit log that they can see, naming your application.
 
 <!-- lxnum-123: begin (Entry Numbering's record identifiers, held from a Platform release) -->
+## How fast you may call
+
+Every key and session has the same limits: at most 60 requests in any one second, refilled at 20 a second, and 200
+file downloads a second. A refused request answers 429 with `Retry-After` in whole seconds and uses none of your
+allowance. A site-scope key has a class of its own, set only in the server's settings file by
+`OAP_RATE_SITE_BURST` and `OAP_RATE_SITE_SUSTAINED` (no API route changes them); until a server sets its own numbers,
+they are the same 60 and 20. Each site-scope key is counted separately, and `/metrics` counts its refusals as
+`oap_rate_limited_site_key_total{key="<the key's number>"}`, never by its text.
+
 ## Record identifiers, sequences and changes with a reason
 
 Three capabilities for an application whose records need a number a person can quote: a unique identifier that is never

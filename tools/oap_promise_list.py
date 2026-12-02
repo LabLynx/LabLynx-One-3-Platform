@@ -53,7 +53,7 @@ LISTED_CHANGES = (
     {"what": "the provider multi-factor state", "requirement": "#103 R95 (7)", "route": None},
     {"what": "the fields and answers of R117, R119 and R120", "requirement": "#103 R117, R119, R120", "route": None},
     {"what": "R37's optional request number with its answers", "requirement": "#103 R37", "route": None},
-    {"what": "the site-scope key limits and refusal counts", "requirement": "#103 R121", "route": None},
+    {"what": "the site-scope key limits and refusal counts", "requirement": "#103 R121", "route": None, "built": True},
     {"what": "X-03's result, checks and outside_copy; X-25's audit_copy", "requirement": "#103 R89 (5), R88 (5)",
      "route": ("GET", "/api/v2/oap/audit/verify"), "built": True},
 )

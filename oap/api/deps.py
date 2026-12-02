@@ -261,7 +261,7 @@ def ctx(request: Request) -> Ctx:
         lim = request.app.state.limiter
         who = ratelimit.caller_id(request, sessions.cookie_name(request.app.state.settings))
         if not lim.is_site(who):
-            lim.mark_site(who)
+            lim.mark_site(who, p.api_key_id)
     request.state.user_id = p.user_id
     request.state.team = p.team_id
     if ratelimit.APP_SESSION in request.headers and not ratelimit.names_someone(request):

@@ -193,7 +193,13 @@
    "checks": []
   },
   "R121": {
-   "checks": []
+   "checks": [
+    "tests/unit/test_rate_limit.py::test_until_a_server_sets_its_own_numbers_the_site_class_is_r42s",
+    "tests/unit/test_rate_limit.py::test_each_site_scope_key_is_counted_separately_and_its_refusals_by_its_number",
+    "tests/unit/test_rate_limit.py::test_a_site_scope_keys_refusals_are_on_metrics_by_number_never_text",
+    "tests/unit/test_rate_limit.py::test_a_site_scope_key_has_a_class_of_its_own",
+    "tests/unit/test_rate_limit.py::test_the_site_key_class_is_read_from_the_settings_and_counted_on_metrics"
+   ]
   }
  },
  "left_out": {}
