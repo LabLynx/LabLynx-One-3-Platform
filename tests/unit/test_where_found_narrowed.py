@@ -45,7 +45,8 @@ def planted(client, world):
 
 def _answer(tx, word, teams, candidates):
     sql, params = F.statement(SITE, False, candidates=candidates)
-    rows = tx.all(sql, **dict(params, k=1, teams=teams, cap=F.MOST, w="%" + like_escape(word) + "%"))
+    rows = tx.all(sql, **dict(params, k=1, teams=teams, cap=F.MOST, w="%" + like_escape(word) + "%",
+                              r117_any=[]))                    # no value hidden from this caller (#103 R117)
     return {r["id"]: [F.LABELS[i] for i in range(12) if r["f%d" % i]] for r in rows}
 
 

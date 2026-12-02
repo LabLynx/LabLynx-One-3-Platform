@@ -21,6 +21,20 @@ def _meta(link_id):
         "Plain": {"type": "number", "value": "7", "description": "[fx: Force * 2 -> N, 0 dp]"}}}
 
 
+def _change_as_one_who_can_see(client, world, pool, rid, item, m):
+    """A change written by someone who can open the linked item (it is opened to every signed-in person meanwhile), so
+    the history holds the copied values; a reader who can't open it never overwrites them (keep_hidden)."""
+    with pool.tx() as tx:
+        before = tx.val("SELECT canread_base FROM oap.records WHERE kind_id = 2 AND id = :i", i=item)
+        tx.run("UPDATE oap.records SET canread_base = 40 WHERE kind_id = 2 AND id = :i", i=item)
+    try:
+        assert client.patch("/api/v2/experiments/%d" % rid, json={"metadata": json.dumps(m)},
+                            headers=world.h("sys")).status_code == 200
+    finally:
+        with pool.tx() as tx:
+            tx.run("UPDATE oap.records SET canread_base = :b WHERE kind_id = 2 AND id = :i", b=before or 30, i=item)
+
+
 def _experiment(client, world, pool, link_id):
     rid = _id(client.post("/api/v2/experiments", json={"title": "R117 test"}, headers=world.h("sys")))
     with pool.tx() as tx:                    # as the module saved it (a formula is a system administrator's to write)
@@ -68,8 +82,7 @@ def test_the_history_leaves_the_copied_value_out_too(client, world, pool):
     m = _meta(secret)
     m["extra_fields"]["Strength"]["value"] = "260"
     m["extra_fields"]["Strength"]["description"] = m["extra_fields"]["Strength"]["description"].replace("250", "260")
-    assert client.patch("/api/v2/experiments/%d" % rid, json={"metadata": json.dumps(m)},
-                        headers=world.h("sys")).status_code == 200
+    _change_as_one_who_can_see(client, world, pool, rid, secret, m)
     for entries in (client.get("/api/v2/experiments/%d" % rid, headers=world.h("alice")).json()["changelog"],
                     client.get("/api/v2/oap/entries/%d/changelog" % rid, headers=world.h("alice")).json()):
         entries = entries["entries"] if isinstance(entries, dict) else entries
@@ -81,8 +94,7 @@ def test_the_history_leaves_the_copied_value_out_too(client, world, pool):
     rid2 = _experiment(client, world, pool, mine)
     m2 = _meta(mine)
     m2["extra_fields"]["Strength"]["value"] = "260"
-    assert client.patch("/api/v2/experiments/%d" % rid2, json={"metadata": json.dumps(m2)},
-                        headers=world.h("sys")).status_code == 200
+    _change_as_one_who_can_see(client, world, pool, rid2, mine, m2)
     seen = client.get("/api/v2/experiments/%d" % rid2, headers=world.h("alice")).json()["changelog"]
     assert any(e["target"] == "metadata_Strength" and e["content"] for e in seen)
 
@@ -123,8 +135,7 @@ def test_the_extended_search_never_finds_a_record_by_a_value_the_reader_cant_see
     for rid, item in ((hidden, secret), (shown, mine)):              # values written as the module saves them
         m = _meta(item)
         m["extra_fields"]["Strength"]["value"] = "8642"
-        assert client.patch("/api/v2/experiments/%d" % rid, json={"metadata": json.dumps(m)},
-                            headers=world.h("sys")).status_code == 200
+        _change_as_one_who_can_see(client, world, pool, rid, item, m)
 
     def found(expr):
         r = client.get("/api/v2/experiments", params={"extended": expr, "limit": 200}, headers=world.h("alice"))
@@ -145,8 +156,7 @@ def test_where_found_never_says_a_word_is_in_a_field_the_reader_cant_see(client,
     for rid, item in ((hidden, secret), (shown, mine)):
         m = _meta(item)
         m["extra_fields"]["Strength"]["value"] = "9753"
-        assert client.patch("/api/v2/experiments/%d" % rid, json={"metadata": json.dumps(m)},
-                            headers=world.h("sys")).status_code == 200
+        _change_as_one_who_can_see(client, world, pool, rid, item, m)
     r = client.post("/api/v2/oap/entries/where-found", json={"word": "9753", "teams": [world.teams["A"]]},
                     headers=world.h("alice"))
     assert r.status_code == 200, r.text
@@ -165,8 +175,7 @@ def test_exports_and_printable_copies_leave_the_copied_value_out(client, world, 
     m = _meta(secret)
     m["extra_fields"]["Strength"]["value"] = "4826"
     m["extra_fields"]["Strength"]["description"] = m["extra_fields"]["Strength"]["description"].replace("250", "4826")
-    assert client.patch("/api/v2/experiments/%d" % rid, json={"metadata": json.dumps(m)},
-                        headers=world.h("sys")).status_code == 200
+    _change_as_one_who_can_see(client, world, pool, rid, secret, m)
     csv = client.get("/api/v2/experiments/%d" % rid, params={"format": "csv"}, headers=world.h("alice"))
     assert csv.status_code == 200 and "4826" not in csv.text
     pdf = client.get("/api/v2/experiments/%d" % rid, params={"format": "pdf"}, headers=world.h("alice"))
@@ -177,3 +186,20 @@ def test_exports_and_printable_copies_leave_the_copied_value_out(client, world, 
     assert eln.status_code == 200
     with zipfile.ZipFile(io.BytesIO(eln.content)) as z:
         assert not any(b"4826" in z.read(n) for n in z.namelist())
+
+
+def test_what_a_reader_saves_never_clears_or_overwrites_what_is_hidden_from_them(client, world, pool):
+    secret = _id(client.post("/api/v2/items", json={"title": "R117 save", "canread": json.dumps({"base": 10})},
+                             headers=world.h("bea")))
+    rid = _experiment(client, world, pool, secret)
+    with pool.tx() as tx:              # alice may write it, as a team member
+        tx.run("UPDATE oap.records SET canwrite_base = 30 WHERE kind_id = 1 AND id = :i", i=rid)
+    seen = json.loads(client.get("/api/v2/experiments/%d" % rid, headers=world.h("alice")).json()["metadata"])
+    seen["extra_fields"]["Force"]["value"] = "120"                  # she changes what she can see, and sends all back
+    r = client.patch("/api/v2/experiments/%d" % rid, json={"metadata": json.dumps(seen)}, headers=world.h("alice"))
+    assert r.status_code == 200, r.text
+    with pool.tx(readonly=True) as tx:
+        saved = tx.val("SELECT metadata FROM oap.records WHERE kind_id = 1 AND id = :i", i=rid)["extra_fields"]
+    assert saved["Force"]["value"] == "120"
+    assert saved["Strength"]["value"] == "250" and saved["Ratio"]["value"] == "2.5" and "state" not in saved["Strength"]
+    assert "= 250 MPa on 2026-08-25]" in saved["Strength"]["description"]

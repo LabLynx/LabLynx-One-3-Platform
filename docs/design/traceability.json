@@ -363,7 +363,7 @@
     "tests/unit/test_r117_private_links.py::"
    ],
    "owed": [],
-   "still_owed": "filters and searches on extra-field values (the extended grammar's field filters; a plain q search doesn't read extra-field values today), sorting and totals on them, exports, PDFs and saved files, the structured query, recalculation from frozen copies on save (#9 R81, R82), and recording the view before showing (R107, step 5.10). Done: every JSON record answer (REC-01 full or search, REC-03, the batch read) and the history (REC-03's changelog, X-11)."
+   "still_owed": "recalculation from frozen copies on save when the module is on (#9 R81, R82: the platform needs #9's formula evaluator), saved files that hold a copied value (a stored signature or timestamp archive) not given to that reader, and recording the view before showing (R107, step 5.10). Done: every JSON record answer, the history, the extended search and where-found, the structured query (filters, grouping, order, totals), exports and printable copies, and a reader's save never clears or overwrites a hidden value."
   },
   {
    "requirement": "#103 R118",

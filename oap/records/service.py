@@ -1194,7 +1194,10 @@ def apply_fields(tx, p, actor, kind, row, fields):
                    v=new, t=body_text(new), rid=row["rid"])
         elif col in ("metadata", "canread_target", "canwrite_target"):
             if col == "metadata":                    # #103 R102 (3): formulas are a system administrator's
-                from . import formulas
+                from . import formulas, private_links
+                new = private_links.keep_hidden(tx, p, old, new)     # #103 R117: never cleared by who can't see it
+                if old == new:
+                    continue
                 formulas.on_change(tx, p, actor, kind, row, old, new,
                                    signed=(tx.val("SELECT signature_count FROM oap.records WHERE rid = :r",
                                                   r=row["rid"]) or 0) > 0)

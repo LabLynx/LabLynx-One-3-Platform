@@ -177,3 +177,28 @@ def hidden_rids(tx, p, kind_id, names=()):
             if n in hidden:
                 by_name[n].append(r["rid"])
     return every, by_name
+
+
+def keep_hidden(tx, p, saved, incoming):
+    """What a reader saves never clears or overwrites what is hidden from them (#9 R40): for each field whose value they
+    can't see, the saved value (and state) is kept, and in every description the fx-used token of a linked record they
+    can't open is put back as saved. Returns the metadata to store."""
+    if not isinstance(saved, dict) or not isinstance(incoming, dict):
+        return incoming
+    closed, hidden = hidden_fields(tx, p, saved)
+    if not closed:
+        return incoming
+    out = copy.deepcopy(incoming)
+    old_f, new_f = _fields(saved), _fields(out)
+    for name, f in new_f.items():
+        if not isinstance(f, dict) or not isinstance(old_f.get(name), dict):
+            continue
+        before = old_f[name]
+        if name in hidden:
+            f["value"] = before.get("value")
+            f.pop("state", None)
+        desc, old_desc = f.get("description"), before.get("description")
+        if isinstance(desc, str) and isinstance(old_desc, str):
+            kept = {m.group(1).strip(): m.group(0) for m in _USED.finditer(old_desc) if m.group(1).strip() in closed}
+            f["description"] = _USED.sub(lambda m: kept.get(m.group(1).strip(), m.group(0)), desc)
+    return out
