@@ -144,6 +144,10 @@ def _export_records(params):
 def get_export(export_id: int, request: Request, c: Ctx = Depends(ctx)):
     with c.pool.tx(readonly=True) as tx:
         row = exq.get(tx, c.principal, export_id)
+        if request.query_params.get("format") == "binary" and row["state"] == 3 and row["sha256"] is not None:
+            # #103 R107 (2): the file holds what its records held when it was made, so each download asks again whether this
+            # person may still read every one of them; a record that is closed to them now refuses the whole download.
+            exq.check_readable(tx, c.principal, row["params"])
     if request.query_params.get("format") != "binary":
         return exq.shape(row)
     if row["state"] != 3 or row["sha256"] is None:
