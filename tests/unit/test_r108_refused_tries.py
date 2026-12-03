@@ -153,7 +153,7 @@ def test_only_the_protected_role_removes_and_only_after_the_chosen_time(pool, cf
     count = len(_all(pool))
     assert count >= 1
     assert cli.refused_remove(cfg, pool=pool, now=now) == {"removed": 0, "kept_why": "no end chosen"}   # no time chosen: never
-    cfg.refused_keep_days = 1
+    cfg.refused_hold_days = 1
     try:
         with pytest.raises(Exception, match="add-only"):
             cli.refused_remove(cfg, pool=pool, now=now + dt.timedelta(days=5))     # the platform's own account can't remove
@@ -175,7 +175,7 @@ def test_only_the_protected_role_removes_and_only_after_the_chosen_time(pool, cf
         out = cli.refused_remove(cfg, now=now + dt.timedelta(days=5))               # five days on, everything is
         assert out["removed"] == count and _all(pool) == []
     finally:
-        cfg.refused_keep_days = 0
+        cfg.refused_hold_days = 0
         cfg.refused_remover_url = ""
 
 

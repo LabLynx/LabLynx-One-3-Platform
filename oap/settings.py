@@ -73,7 +73,7 @@ class Settings:
     rate_site_sustained: int = 0    # rate_sustained) until a server sets its own
     # Refused tries (#103 R108): the numbers are set after they are measured, so they start as settings with these defaults.
     refused_groups_per_minute: int = 200   # new groups saved per minute; the rest go into one counted overflow group
-    refused_keep_days: int = 0             # how long refused tries are kept; 0 is no end until the client chooses one
+    refused_hold_days: int = 0             # how long refused tries are kept; 0 is no end until the client chooses one
     refused_remover_url: str = ""          # the protected account's connection, used only by `oap refused-remove`
     export_max_mb: int = 1024       # the attachments one ZIP or .eln export may carry, in MB (written to a spool file)
     import_max_records: int = 10000  # the records one .eln import may create (as a CSV import's rows); 0 for no limit
@@ -225,7 +225,7 @@ _MAP = {
     "OAP_RATE_SITE_BURST": "rate_site_burst",
     "OAP_RATE_SITE_SUSTAINED": "rate_site_sustained",
     "OAP_REFUSED_GROUPS_PER_MINUTE": "refused_groups_per_minute",
-    "OAP_REFUSED_KEEP_DAYS": "refused_keep_days",
+    "OAP_REFUSED_HOLD_DAYS": "refused_hold_days",
     "OAP_REFUSED_REMOVER_URL": "refused_remover_url",
     "OAP_EXPORT_MAX_MB": "export_max_mb",
     "OAP_IMPORT_MAX_RECORDS": "import_max_records",
@@ -248,7 +248,7 @@ _MAP = {
     "OAP_OUTBOUND_ALLOW": "outbound_allow",
 }
 LOOPBACK = ("127.0.0.1", "localhost")
-_INTS = {"pool_size", "db_wait_seconds", "rate_burst", "rate_sustained", "rate_downloads", "rate_site_burst", "rate_site_sustained", "refused_groups_per_minute", "refused_keep_days", "units_memory_mb", "export_max_mb", "import_max_records"}
+_INTS = {"pool_size", "db_wait_seconds", "rate_burst", "rate_sustained", "rate_downloads", "rate_site_burst", "rate_site_sustained", "refused_groups_per_minute", "refused_hold_days", "units_memory_mb", "export_max_mb", "import_max_records"}
 _OPT_IN = {"session_cookie_host_prefix", "act_writes_on_live_session"}      # off when empty as well: the change of names is asked for, never assumed
 _OFF = ("0", "false", "no", "off")
 

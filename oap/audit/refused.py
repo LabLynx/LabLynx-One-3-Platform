@@ -25,7 +25,7 @@ IF A BATCH CAN'T BE SAVED the request is still refused, and an alarm is raised: 
 
 ADD-ONLY. The platform's account can insert and read; migration 0032's trigger refuses every change and every removal for
 it. Only the protected role oap_refused_remover removes rows, through `oap refused-remove` (remove_before), and only older
-than the client's chosen time (Settings.refused_keep_days; 0, the default, is no end).
+than the client's chosen time (Settings.refused_hold_days; 0, the default, is no end).
 """
 import datetime as dt
 import logging

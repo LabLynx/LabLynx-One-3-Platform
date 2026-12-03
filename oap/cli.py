@@ -33,7 +33,7 @@
                                    the refused tries (#103 R108), grouped, with the counts of one group in different
                                    batches added together
     oap refused-remove             the protected account's job: removes refused tries older than the time the client
-                                   chose (OAP_REFUSED_KEEP_DAYS; none by default), connecting as OAP_REFUSED_REMOVER_URL
+                                   chose (OAP_REFUSED_HOLD_DAYS; none by default), connecting as OAP_REFUSED_REMOVER_URL
     oap audit-copy-check           the outside audit copy's setup test: both keys do what they should, the
                                    storage refuses everything they are barred from, and the test object is
                                    locked for ten years; recorded in the audit log; exit 0 only on a pass
@@ -481,12 +481,12 @@ def sign_in_binding(cfg, args):
 
 def refused_remove(cfg, pool=None, now=None):
     """`oap refused-remove` (#103 R108 (5)): remove refused tries saved before the client's chosen time. With no time
-    chosen (refused_keep_days 0, the default) nothing is removed. It connects as the protected account named in
+    chosen (refused_hold_days 0, the default) nothing is removed. It connects as the protected account named in
     refused_remover_url; the platform's own account is refused by the table, so a pool of its own never removes."""
     import dataclasses
     import datetime as dt
     from .audit import refused
-    days = int(cfg.refused_keep_days or 0)
+    days = int(cfg.refused_hold_days or 0)
     if days <= 0:
         return {"removed": 0, "kept_why": "no end chosen"}
     now = now or dt.datetime.now(dt.timezone.utc)

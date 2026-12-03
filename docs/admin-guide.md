@@ -536,7 +536,7 @@ adds nothing to the audit log or to the access entries. Each one is saved before
   `oap_refused_not_saved_total` on `/metrics` rises; the entry is saved with the next batch that can be.
 - **Adds only.** The platform's own account can add and read refused tries and can't change or remove one. The
   installation makes the protected role `oap_refused_remover`; `oap refused-remove` connects as it
-  (`OAP_REFUSED_REMOVER_URL`) and removes tries older than `OAP_REFUSED_KEEP_DAYS`. The default, 0, is no end: nothing is
+  (`OAP_REFUSED_REMOVER_URL`) and removes tries older than `OAP_REFUSED_HOLD_DAYS`. The default, 0, is no end: nothing is
   ever removed until the client chooses a time.
 
 ## Secrets
