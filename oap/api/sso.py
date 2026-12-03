@@ -24,6 +24,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from .. import errors, logs
 from ..audit import writer as audit
 from ..auth import binding, handoff, saml, sessions, signup
+from ..people import standing
 from . import old_names
 
 router = APIRouter(prefix="/auth/saml", tags=["single sign-on"])
@@ -205,25 +206,35 @@ def acs(request: Request, SAMLResponse: str = Form(""), RelayState: str = Form("
             logs.security_event(request, "auth.signin.refused", "assertion replayed")
             raise errors.OAPError(403, "This assertion has already been used: sign in again.")
     rid_ = getattr(request.state, "request_id", None)
+    waiting = False
     try:
         with pool.tx() as tx:
             user_id = binding.admit(tx, login_, rid_)
-            team = _team_for(tx, user_id, p.get("team"))
-            if team is None:
-                raise errors.forbidden("Your account is not a member of any team.")
-            ident = binding.identifier(tx, login_)
-            tx.run("UPDATE oap.users SET last_login_at = now() WHERE id = :u", u=user_id)
-            cookie = sessions.create(tx, pepper, user_id, team, idp_id=login_.idp_id, name_id=login_.name_id,
-                                     session_index=login_.session_index, user_agent=request.headers.get("user-agent"))
-            actor = audit.Actor(kind="user", user_id=user_id, team_id=team, request_id=rid_)
-            audit.write(tx, actor, "auth.signin", team_id=team, target="session",
-                        detail={"idp": login_.idp_id, "passive": False, "identifier": bool(ident)})
+            # #103 R93 (4a), R113 (2): an account waiting for approval or past its end date gets no session, and the
+            # person is told only that they can't sign in. An account this sign-in made stays, waiting (R113 (8)).
+            u = tx.one("SELECT validated, valid_until FROM oap.users WHERE id = :u", u=user_id)
+            waiting = not standing.in_standing(u["validated"], u["valid_until"])
+            if not waiting:
+                team = _team_for(tx, user_id, p.get("team"))
+                if team is None:
+                    raise errors.forbidden("Your account is not a member of any team.")
+                ident = binding.identifier(tx, login_)
+                tx.run("UPDATE oap.users SET last_login_at = now() WHERE id = :u", u=user_id)
+                cookie = sessions.create(tx, pepper, user_id, team, idp_id=login_.idp_id, name_id=login_.name_id,
+                                         session_index=login_.session_index,
+                                         user_agent=request.headers.get("user-agent"))
+                actor = audit.Actor(kind="user", user_id=user_id, team_id=team, request_id=rid_)
+                audit.write(tx, actor, "auth.signin", team_id=team, target="session",
+                            detail={"idp": login_.idp_id, "passive": False, "identifier": bool(ident)})
     except signup.Refused as refusal:      # nothing was created: the transaction rolled back
         raise errors.forbidden(refusal.message, refusal.hint or "")
     except binding.Refused as refusal:
         with pool.tx() as tx:      # the refused sign-in rolled back; its refusal is kept
             binding.write_refusal(tx, refusal, rid_)
         raise errors.forbidden(refusal.message)
+    if waiting:      # committed without a session: an account this sign-in made stays, waiting for approval
+        logs.security_event(request, "auth.signin.refused", "account not approved or past its end date")
+        raise errors.forbidden(standing.CANT_SIGN_IN)
     if p.get("handoff"):
         resp = _handoff_page(request, pepper, p, user_id, team, cookie)
     else:

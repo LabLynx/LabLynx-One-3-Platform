@@ -84,8 +84,11 @@ def create(tx, login, request_id=None):
     if team_id is None:
         raise Refused(NO_TEAM)
     first, last = _names(tx, login)
-    uid = tx.val("INSERT INTO oap.users (email, firstname, lastname, validated) VALUES (:e, :f, :l, true) "
-                 "ON CONFLICT (email) DO NOTHING RETURNING id", e=login.email, f=first, l=last)
+    # #103 R113 (8): while admin_validate is on, the account starts waiting for a site administrator's approval
+    from ..people.standing import new_accounts_wait
+    uid = tx.val("INSERT INTO oap.users (email, firstname, lastname, validated) VALUES (:e, :f, :l, :v) "
+                 "ON CONFLICT (email) DO NOTHING RETURNING id", e=login.email, f=first, l=last,
+                 v=not new_accounts_wait(tx))
     if uid is None:
         # Another sign-in for the same address made it a moment ago: that one is the account.
         uid = tx.val("SELECT id FROM oap.users WHERE email = :e AND deleted_at IS NULL AND archived_at IS NULL",

@@ -52,9 +52,16 @@ def resolve(tx, cookie_value):
                  h=hash_cookie(cookie_value), life=life)
     if row is None:
         return None
+    p = _principal.load(tx, row["user_id"], row["team_id"], via="session")
+    if p is None:
+        # #103 R93 (4a): a person no longer approved, past an end date, archived or deleted: the session ends at this
+        # request, and stays ended if the account is put right later (a new sign-in is needed)
+        tx.run("UPDATE oap.sessions SET revoked_at = now() WHERE id_hash = :h AND revoked_at IS NULL",
+               h=hash_cookie(cookie_value))
+        return None
     # #103 R42: no read, save, autosave, poll, key, ticket or reopened application session moves the idle expiry. Only
     # the activity signal does (activity() below, POST /api/v2/oap/session/activity).
-    return _principal.load(tx, row["user_id"], row["team_id"], via="session")
+    return p
 
 
 def activity(tx, cookie_value):
