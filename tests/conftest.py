@@ -20,6 +20,10 @@ os.environ["OAP_NO_AUTOAPP"] = "1"
 from oap import db, settings as settings_mod  # noqa: E402
 from oap.auth import apikeys  # noqa: E402
 from oap.db import scratch  # noqa: E402
+import private_cluster_guard  # noqa: E402  (refuses the shared PostgreSQL; tests/private_cluster_guard.py)
+
+private_cluster_guard.redirect_default_socket()
+private_cluster_guard.install()
 
 
 LOG_CAPTURE = os.environ.get("OAP_TEST_LOG_CAPTURE")
