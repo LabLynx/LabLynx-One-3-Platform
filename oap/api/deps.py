@@ -398,6 +398,7 @@ def ctx(request: Request) -> Ctx:
             lim.mark_site(who, p.api_key_id)
     request.state.user_id = p.user_id
     request.state.team = p.team_id
+    request.state.cred = ("key", p.api_key_id) if p.api_key_id else ("session", p.user_id)      # #103 R108: who a refusal is of
     if ratelimit.APP_SESSION in request.headers and not ratelimit.names_someone(request):
         raise errors.forbidden("An application session stands beside a request that names a person.")
     reading = _reading(request)

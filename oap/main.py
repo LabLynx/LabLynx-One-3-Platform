@@ -13,11 +13,13 @@ import uuid
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import __version__, bodycap, db, errors, logs, outbound, ratelimit, settings as settings_mod, timefmt
 from .api import old_names
 from .audit import reads as audited_reads
+from .audit import refused as refused_tries
 from .auth import apikeys, sessions
 from .db import migrate
 from .records import extra_fields
@@ -99,6 +101,8 @@ def create_app(cfg=None):
                     response = await call_next(request)
                     if request.state.read_row is not None and response.status_code < 300:
                         response = await audited_reads.recorded(request, response)
+                    # #103 R108: a refused try is saved before its refusal is sent, apart from the audit log
+                    await run_in_threadpool(refused_tries.after, request, response, app.state.pool, cfg)
                 if limited and names_someone and wait is None and not request.state.rate_counted:
                     counted(request)                         # refused or not a route's: the credential's own allowance
                 if credential and wait is None:              # a refused credential counts against the address (F-004)
@@ -129,6 +133,7 @@ def create_app(cfg=None):
 
     @app.exception_handler(errors.OAPError)
     async def oap_error(request: Request, exc: errors.OAPError):
+        request.state.refusal_message = exc.message
         return JSONResponse(exc.body(), status_code=exc.status, headers=exc.headers)
 
     @app.exception_handler(RequestValidationError)
@@ -252,6 +257,7 @@ def create_app(cfg=None):
                 "# TYPE oap_rate_limited_total counter\noap_rate_limited_total %d\n"
                 % (m["requests"], m["errors_5xx"], app.state.limiter.refused))
         from .db import lockwait
+        text += refused_tries.alarm_text()             # #103 R108: tries that could not be saved
         text += lockwait.WAITS.text()                  # #103 R107 (7): how long transactions wait for the chain's lock
         site = app.state.limiter.site_key_refusals()   # #103 R121: a site-scope key's refusals by its number
         if site:
@@ -278,6 +284,7 @@ def create_app(cfg=None):
             from .audit import copier
             with app.state.pool.tx(readonly=True) as tx:
                 text += copier.metrics_text(tx)          # the outside copy (#103 R88 (6))
+                text += refused_tries.metrics_text(tx)   # refused tries kept (#103 R108)
         except Exception as e:  # noqa: BLE001 - the counters above still answer
             text += "# oap_jobs unavailable: %s\n" % type(e).__name__
         return PlainTextResponse(text)
