@@ -31,7 +31,7 @@ from ...records import service as S
 from ...records import subs
 from .. import convertors  # noqa: F401
 from ...records import request_numbers as RN
-from ..deps import Ctx, acts_for, ctx, for_jobs, lock_deferred, lock_open, query_dict, reads_only
+from ..deps import Ctx, acts_for, ctx, for_jobs, lock_3a, lock_deferred, lock_open, query_dict, reads_only
 from .. import lockgate
 
 router = APIRouter(prefix="/api/v2/oap", tags=["additions"])
@@ -477,6 +477,15 @@ def user_sessions_end(user: str, c: Ctx = Depends(ctx)):
         rows = tx.all("UPDATE oap.sessions SET revoked_at = now() WHERE user_id = :u AND revoked_at IS NULL "
                       "AND expires_at > now() RETURNING user_id, team_id", u=uid)
         return _ended(tx, c, rows, "sysadmin")
+
+
+@router.post("/users/{user}/refuse", summary="Refuse an account (site administrator): it can't sign in until approved again")
+@lock_3a(lockgate.refuse)
+def user_refuse(user: str, c: Ctx = Depends(ctx), body: Any = Body(None)):
+    """#103 R113 (1), (2), (5), R115 (3a) (a). A refused request is a refused try (R108)."""
+    from ...people import admin as people_admin
+    with c.pool.tx() as tx:
+        return people_admin.refuse_account(tx, c.principal, c.actor, user, body)
 
 
 # ------------------------------------------------------------------------------ history notes

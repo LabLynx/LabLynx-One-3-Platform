@@ -5,7 +5,7 @@
 While the lock is on, customer records stay locked, and only these changes work, each with its usual permission, and
 each checked as a WHOLE request: one that also holds any other field, action or setting is refused and changes nothing.
 
-  (a) USR-04's action validate (approving an account) and its field valid_until.
+  (a) USR-04's action validate (approving an account) and its field valid_until, and X-62 (refusing an account).
   (b) CFG-02 for the idle limit and the total limit of R42 (autologout_time, cookie_validity_time) and no other setting.
   (c) The sign-in provider routes IDP-02, IDP-04, IDP-05, IDP-07, IDP-08 and IDP-09; R93 still applies.
   (d) KEY-03, revoking an API key, only by a signed-in site administrator, for any key, their own included.
@@ -19,7 +19,7 @@ each checked as a WHOLE request: one that also holds any other field, action or 
 (a) to (d) need a site administrator in their own signed-in session. A grant's key can do only (e)'s changes. The routes
 of (3a) work only while read_only is off (R115 (8)).
 
-NOT BUILT HERE (owed): the route that refuses an account (R113), which the catalog must name first; (e)'s use of (c)'s
+(a)'s refusal of an account is X-62 (R113). NOT BUILT HERE (owed): (e)'s use of (c)'s
 provider routes to replace a failed provider (C55), which needs the grant's provider details and the customer's
 confirmation; a grant key's use of (c) is refused until then.
 """
@@ -96,6 +96,15 @@ def usr04(c, body, kw):
     if extra or ("action" in body and body["action"] != "validate"):
         raise _refused(c, "While the lock is on, only approving an account (action validate) and its valid_until "
                           "can be changed, each alone or together, and nothing else in the same request.")
+
+
+def refuse(c, body, kw):
+    """(a): refusing an account (R113), by a site administrator in their own signed-in session, with nothing but its reason."""
+    _base(c)
+    _need_admin_session(c)
+    if isinstance(body, dict) and set(body) - {"reason"}:
+        raise _refused(c, "While the lock is on, refusing an account takes only its reason, and nothing else in the same "
+                          "request.")
 
 
 def usr03(c, body, kw):

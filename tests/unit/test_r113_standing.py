@@ -115,3 +115,4 @@ def test_an_ordinary_request_makes_the_warnings_by_itself(app, pool, cfg, world)
     app.state.pool._warned = None
     assert browser(app).get("/api/v2/users/me", headers={"Authorization": key}).status_code == 200
     assert [r["days"] for r in _count(pool, uid)] == [30]
+

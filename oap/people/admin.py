@@ -338,6 +338,39 @@ def _may_change_identity(tx, p, is_self):
                                "Ask a site administrator to change it.")
 
 
+REFUSE_REASON_MOST = 500
+
+
+def refuse_account(tx, p, actor, user, body):
+    """#103 R113 (1), (2), (5): a site administrator refuses an account; it can't sign in from then on, its sessions end at
+    their next request, and the person is told only that they can't sign in. Nobody refuses their own account, and a team
+    administrator can't. The refusal is one audit row: who refused it, whose account, the old and new approval and the
+    reason, if one is given. Approving it again is the validate action."""
+    _writer(p)
+    if not p.is_sysadmin:
+        raise errors.forbidden("Only a site administrator can refuse an account.")
+    try:
+        uid = int(user)
+    except (TypeError, ValueError):
+        raise errors.bad("Incorrect value for user")
+    if uid == p.user_id:
+        raise errors.forbidden(NOT_FOR_OWN_ACCOUNT)
+    body = body if isinstance(body, dict) else {}
+    if set(body) - {"reason"}:
+        raise errors.bad("Incorrect value: only reason can be given")
+    reason = body.get("reason")
+    if reason is not None and (not isinstance(reason, str) or len(reason) > REFUSE_REASON_MOST):
+        raise errors.bad("Incorrect value for reason: text, at most %d characters" % REFUSE_REASON_MOST)
+    row = _user(tx, uid, lock=True)
+    tx.run("UPDATE oap.users SET validated = false WHERE id = :u", u=uid)
+    tx.run("UPDATE oap.sessions SET revoked_at = now() WHERE user_id = :u AND revoked_at IS NULL", u=uid)
+    detail = {"userid": uid}
+    if reason and reason.strip():
+        detail["reason"] = reason.strip()
+    audit.write(tx, actor, "user.refuse", target="validated", old=bool(row["validated"]), new=False, detail=detail)
+    return {"userid": uid, "validated": False}
+
+
 def patch_user(tx, p, actor, user, body):
     """Change a user: fields, or one membership action (add, unreference, patchuser2team, validate,
     archive, unarchive). Answers the user as GET /users/{id} shows it to the caller."""

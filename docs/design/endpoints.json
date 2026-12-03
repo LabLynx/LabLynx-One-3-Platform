@@ -1387,7 +1387,7 @@
    "team.member-remove",
    "team.member-admin"
   ],
-  "notes": "Write lock (R115 (3a)): while the lock is on, only action validate and valid_until, by a site administrator in their own signed-in session; and, with a key made under an access grant, is_sysadmin or an active administrator's email exactly as the grant names them ((3a) (e)). A request holding anything else is refused whole.",
+  "notes": "Write lock (R115 (3a)): while the lock is on, only action validate and valid_until (and X-62, refusing an account), by a site administrator in their own signed-in session; and, with a key made under an access grant, is_sysadmin or an active administrator's email exactly as the grant names them ((3a) (e)). A request holding anything else is refused whole.",
   "caps": [],
   "family": "USR",
   "lock": "(3a)"
@@ -4049,5 +4049,22 @@
   "family": "X",
   "act_for": false,
   "lock": "open"
+ },
+ {
+  "id": "X-62",
+  "method": "POST",
+  "path": "/api/v2/oap/users/{user}/refuse",
+  "summary": "Refuse an account (site administrator only)",
+  "params": "",
+  "body": "{reason? (at most 500 characters)}",
+  "response": "{userid, validated: false}",
+  "codes": "200,400,401,403,404",
+  "perm": "site administrator, never for their own account",
+  "probes": [],
+  "notes": "#103 R113 (1), (2), (5); R115 (3a) (a). The account can't sign in from then on and its sessions end; the person is told only that they can't sign in, never which reason. One audit row (category user.refuse) holds who refused it, whose account, the old and new approval and the reason if given. A team administrator, or anyone for their own account, is refused, and the try is recorded as a refused try (R108). Approving the account again is USR-04's action validate. Listed as an addition in the 1.x promise (R91 (3)). Write lock (R115 (3a)): works, by a site administrator in their own signed-in session, with nothing but reason in the request.",
+  "caps": [],
+  "family": "X",
+  "act_for": false,
+  "lock": "(3a)"
  }
 ]
