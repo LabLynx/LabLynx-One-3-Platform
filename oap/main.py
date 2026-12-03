@@ -90,6 +90,9 @@ def create_app(cfg=None):
         scope.enter_context(app.state.pool.request())      # #103 R118: this request's transactions share one connection
         try:
             try:
+                from .people import standing      # #103 R113 (4): a request makes the warnings that are due before it is answered
+                if standing.sweep_due(app.state.pool):
+                    await run_in_threadpool(standing.maybe_warn, app.state.pool)
                 limited = not request.url.path.endswith(ratelimit.EXEMPT_PATHS)
                 names_someone = ratelimit.names_someone(request)
                 who = ratelimit.caller_id(request, sessions.cookie_name(cfg)) if limited else None
@@ -107,8 +110,6 @@ def create_app(cfg=None):
                         response = await audited_reads.recorded(request, response)
                     # #103 R108: a refused try is saved before its refusal is sent, apart from the audit log
                     await run_in_threadpool(refused_tries.after, request, response, app.state.pool, cfg)
-                    from .people import standing      # #103 R113 (4): warnings are made from stored dates by a request
-                    await run_in_threadpool(standing.maybe_warn, app.state.pool)
                 if limited and names_someone and wait is None and not request.state.rate_counted:
                     counted(request)                         # refused or not a route's: the credential's own allowance
                 if credential and wait is None:              # a refused credential counts against the address (F-004)

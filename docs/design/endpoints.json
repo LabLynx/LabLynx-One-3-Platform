@@ -2728,7 +2728,7 @@
   "probes": [
    "oap.site-health"
   ],
-  "notes": "#110 R4. The same four checks as /readyz, answered from anywhere. 200 even when ok is false, because the question was answered. accounts_ending (#103 R113 (4)) lists the accounts warned of an end date, soonest first; the warnings are made from the stored dates by this request if they are due.",
+  "notes": "#110 R4. The same four checks as /readyz, answered from anywhere. 200 even when ok is false, because the question was answered. accounts_ending (#103 R113 (4)) lists the accounts warned of an end date, soonest first; a request makes the warnings that are due from the stored dates before it is answered, so this read writes nothing.",
   "caps": [],
   "family": "X",
   "lock": "open",

@@ -102,15 +102,22 @@ def warn_due(tx, today=None):
     return [tuple(r) for r in made]
 
 
-def maybe_warn(pool, now=None):
-    """What a request starts: the sweep, at most once a minute for this pool and again whenever the date changes. Never
-    raises: a request does not fail because a warning could not be made; the next one makes it."""
+def sweep_due(pool, now=None):
+    """Whether a request should make the sweep now: not yet this minute, or the date (in the installation's zone) changed."""
     import time
-    today = timefmt.today()
     last = getattr(pool, "_warned", None)
     now = time.monotonic() if now is None else now
-    if last is not None and last[1] == today and now - last[0] < WARN_EVERY:
+    return last is None or last[1] != timefmt.today() or now - last[0] >= WARN_EVERY
+
+
+def maybe_warn(pool, now=None):
+    """What a request starts, before it is answered: the sweep, at most once a minute for this pool and again whenever the
+    date changes. Never raises: a request does not fail because a warning could not be made; the next one makes it."""
+    import time
+    if not sweep_due(pool, now):
         return False
+    today = timefmt.today()
+    now = time.monotonic() if now is None else now
     pool._warned = (now, today)
     try:
         with pool.tx() as tx:
@@ -130,9 +137,8 @@ def _notice(r, today):
 
 
 def notices(tx, user_id, today=None):
-    """The person's notices not yet shown. Makes the warnings that are due first."""
+    """The person's notices not yet shown (a read: the request that arrived made the warnings that were due)."""
     today = today or timefmt.today()
-    warn_due(tx, today)
     return [_notice(r, today) for r in tx.all(
         "SELECT w.id, w.valid_until, w.days FROM oap.end_date_warnings w JOIN oap.users u ON u.id = w.user_id "
         "WHERE w.user_id = :u AND w.notice_shown_at IS NULL AND u.valid_until = w.valid_until ORDER BY w.id", u=user_id)]
@@ -147,7 +153,6 @@ def notices_seen(tx, user_id, ids):
 def ending(tx, today=None):
     """For the site administrators' Overview: every account warned whose end date has not passed, soonest first."""
     today = today or timefmt.today()
-    warn_due(tx, today)
     return [{"userid": r["id"], "email": r["email"], "valid_until": r["valid_until"].isoformat(), "zone": zone_label(),
              "days_left": (r["valid_until"] - today).days, "warned_days": r["days"]}
             for r in tx.all("SELECT u.id, u.email, u.valid_until, min(w.days) AS days FROM oap.users u "

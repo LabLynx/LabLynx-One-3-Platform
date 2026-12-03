@@ -233,7 +233,7 @@ def health(request: Request, c: Ctx = Depends(ctx)):
     # The installation write lock (#103 R115 (7)): whether it is on, and the time writes end or ended, that no time is set,
     # or that it can't be read. Nothing else about it. Shown, never part of ok.
     from ...people import standing
-    with c.pool.tx() as tx:
+    with c.pool.tx(readonly=True) as tx:
         accounts_ending = standing.ending(tx)      # #103 R113 (4): the site administrators' list of warned accounts
     return {"ok": ok, "checks": checks, "audit_copy": audit_copy,
             "write_lock": writelock.health(c.pool, c.settings), "accounts_ending": accounts_ending}
@@ -330,7 +330,7 @@ def session_activity(request: Request, c: Ctx = Depends(ctx)):
 def notices(c: Ctx = Depends(ctx)):
     """#103 R113 (4): the person's notice at their next sign-in, made from the stored dates, never from mail or a job."""
     from ...people import standing
-    with c.pool.tx() as tx:
+    with c.pool.tx(readonly=True) as tx:
         return {"notices": standing.notices(tx, c.principal.user_id)}
 
 

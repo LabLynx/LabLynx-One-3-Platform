@@ -15,6 +15,7 @@ from ..audit import writer as audit
 from ..db import ident, jsonb
 from ..records import service as S
 from . import service as P
+from . import standing
 
 # Team fields and who may write them: a team admin changes settings; only a sysadmin changes name,
 # visible and orgid.
@@ -453,6 +454,8 @@ def patch_user(tx, p, actor, user, body):
         tx.run("UPDATE oap.users SET %s = :v WHERE id = :u" % ident(col, USER_COLUMNS), v=nv, u=uid)
         audit.write(tx, actor, "user.update", team_id=team_for_audit, target=col, old=old, new=nv,
                     detail={"userid": uid})
+        if col == "valid_until":
+            standing.warn_due(tx)          # #103 R113 (4): a new end date within 30 days is warned of at once
     if prefs or cleared & set(row["prefs"] or {}):
         cur = dict(row["prefs"] or {})
         for k, v in prefs.items():

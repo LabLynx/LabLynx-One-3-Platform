@@ -96,6 +96,7 @@ def health(client, headers=None, cookies=None):
     body = r.json()
     if r.status_code == 200:
         assert isinstance(body.pop("audit_copy"), dict)
+        assert isinstance(body.pop("accounts_ending"), list)      # #103 R113 (4): the warned accounts, never part of ok
         assert set(body.pop("write_lock")) == {"locked", "writes_until", "time"}     # #103 R115 (7), never part of ok
     return r.status_code, body
 

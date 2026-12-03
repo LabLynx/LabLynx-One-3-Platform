@@ -154,7 +154,7 @@ _HOLDS = re.compile(_ROW_LOCK.pattern + r"|\bpg_(try_)?advisory\w*\s*\(|\bLOCK\b
 _READS = ("SELECT", "WITH", "VALUES", "SHOW", "TABLE")
 
 
-def classify(sql):
+def statement_kind(sql):
     """(writes, holds): whether the statement might write, and whether it takes a lock or changes the session."""
     head = sql.lstrip()[:12].upper()
     if not head.startswith(_READS):
@@ -248,7 +248,7 @@ class Tx:
         read it as its own, so that connection is never used again."""
         if sql in _CHAIN_APPENDS and not self._chain_locked:
             self._take_chain_lock()
-        writes, holds = classify(sql)
+        writes, holds = statement_kind(sql)
         again = True
         while True:
             try:

@@ -82,6 +82,7 @@ def test_a_warning_is_made_at_30_and_at_7_days_from_the_stored_date_and_each_onl
 
 def test_the_person_sees_one_notice_at_their_next_sign_in_and_marking_it_seen_ends_it(app, pool, cfg, world):
     uid, key = _ending_person(pool, cfg, world, 20)
+    app.state.pool._warned = None            # the request that arrives makes the warning before it is answered
     b = browser(app)
     h = {"Authorization": key}
     n = b.get("/api/v2/oap/notices", headers=h).json()["notices"]
@@ -98,11 +99,13 @@ def test_a_changed_end_date_is_a_new_end_date_with_its_own_warning(app, pool, cf
         standing.warn_due(tx)
         tx.run("UPDATE oap.end_date_warnings SET notice_shown_at = now() WHERE user_id = :u", u=uid)
         tx.run("UPDATE oap.users SET valid_until = valid_until + 5 WHERE id = :u", u=uid)
+        standing.warn_due(tx)
     assert browser(app).get("/api/v2/oap/notices", headers={"Authorization": key}).json()["notices"][0]["days"] == 30
 
 
 def test_the_site_administrators_see_the_warned_accounts_on_overview_and_nobody_else_does(app, client, pool, cfg, world):
     uid, key = _ending_person(pool, cfg, world, 3)
+    client.app.state.pool._warned = None      # the request that arrives makes the warning before it is answered
     r = client.get("/api/v2/oap/health", headers=world.h("sys"))
     assert r.status_code == 200
     mine = [a for a in r.json()["accounts_ending"] if a["userid"] == uid]
@@ -116,3 +119,16 @@ def test_an_ordinary_request_makes_the_warnings_by_itself(app, pool, cfg, world)
     assert browser(app).get("/api/v2/users/me", headers={"Authorization": key}).status_code == 200
     assert [r["days"] for r in _count(pool, uid)] == [30]
 
+
+
+def test_setting_an_end_date_within_30_days_warns_at_once_and_a_get_never_writes(client, pool, world):
+    with pool.tx() as tx:
+        uid = tx.val("INSERT INTO oap.users (email, firstname, lastname, validated) VALUES ('setend@example.com', 'S', 'E', true) "
+                     "RETURNING id")
+        tx.run("INSERT INTO oap.memberships (user_id, team_id) VALUES (:u, :t)", u=uid, t=world.teams["A"])
+    until = (timefmt.today() + dt.timedelta(days=12)).isoformat()
+    r = client.patch("/api/v2/users/%d" % uid, headers=world.h("sys"), json={"valid_until": until})
+    assert r.status_code == 200, r.text
+    assert [w["days"] for w in _count(pool, uid)] == [30]
+    old = _audit(pool, "user.update", "valid_until")[-1]
+    assert (old["old_value"], old["new_value"]) == (None, until)
