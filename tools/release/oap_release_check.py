@@ -28,12 +28,25 @@ Inputs:
                             at least one condition, each with evidence, all for this release
   rulings (in the map)      #103 R111: each item in rulings_required has John Jones's recorded ruling; one that
                             compares needs an approved 3-only replacement (or is named in left_out); one that doesn't
-                            stays a full requirement with all its checks.
+                            stays a full requirement with all its checks. The list must hold R111's own four (R28, R42,
+                            R44, R49): a map that names fewer refuses.
+  comparisons (in the map)  #103 R111: every requirement and check R111 lists as comparing 3 with the earlier product is
+                            listed with its state. 'undecided' blocks: it stays required and no decision by John Jones is
+                            on record. 'replaced' needs his approval by name of a 3-only replacement that names what
+                            replaces it; 'moved' needs his approval by name of its move, unchanged, to another named
+                            release. A comparison is never in this release's in_release or left_out without that.
+  the checks themselves     #103 R111: no check is turned into a manual check or marked not required. Every check is a
+                            pytest node id under tests/, every map entry carries only the known fields, and no check's
+                            file reaches the earlier product (its database, its API settings, the workspace commands that
+                            read it, its demonstration site or its database driver).
+  --before-test-seal        #103 R111: only the R111 conditions above, with no runs. Exit 0 only when nothing is refused;
+                            the step that builds the first test-sealed copy runs this first and stops on a refusal.
 Exit 0 only when nothing is refused; every refusal is printed with what it names.
 """
 import argparse
 import json
 import os
+import re
 import sys
 import xml.etree.ElementTree as ET
 
@@ -41,6 +54,20 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 MAP = os.path.join(REPO, "build", "oap-1.0.0-requirements.json")
 APPROVER = "John Jones"
+
+# #103 v37 R111's own lists. Changing either is a change to the specification, not to the map.
+R111_UNSETTLED = ("R28", "R42", "R44", "R49")
+R111_COMPARISONS = ("R3", "R4", "R11", "R13", "R22", "R24", "R25", "R26", "R35", "R41", "R45", "R46", "R48", "R54",
+                    "R55", "R56", "R57", "R64", "R68", "R69", "R70", "R10", "R78",
+                    "A7", "A8", "A16", "A18", "A20", "A29", "A35", "A36", "A37", "A39", "A40", "A42", "A50", "A51",
+                    "A61", "A67", "A68", "A69", "A81", "A84")
+COMPARISON_STATES = ("undecided", "replaced", "moved")
+ENTRY_KEYS = {"checks", "partial", "still_owed", "owed_to_steps", "note", "decision"}
+CHECK_SHAPE = re.compile(r"^tests/[\w/]+\.py::[\w\[\]\-.,= ]*$")
+# What reaching the earlier product looks like in a test file: its database settings, its API settings, the workspace
+# commands that read or write it, its demonstration site, or its database driver.
+EARLIER_PRODUCT = re.compile(r"\bELN_DB_\w+|\bELN_API_(?:BASE|KEY)\b|\beln-(?:query|write)\b|demo-teams\.lablynx\.one|"
+                          r"^\s*(?:import|from)\s+(?:pymysql|MySQLdb|mysql)\b", re.M)
 
 
 def read_junit(path):
@@ -99,13 +126,16 @@ def requirement_refusals(rmap, runs):
 
 def ruling_refusals(rmap):
     """#103 R111: every item the map lists in rulings_required has John Jones's recorded ruling on whether it compares
-    3 with the old notebook. 'compares' needs an approved 3-only replacement (the item's entry in in_release carries its
+    3 with the earlier product. 'compares' needs an approved 3-only replacement (the item's entry in in_release carries its
     checks) or the item named in left_out; 'does_not_compare' keeps the item a full requirement with every test."""
     out = []
     required = rmap.get("rulings_required")
     rulings = rmap.get("rulings") or {}
     if not required:
         return ["R111: the map lists no item that needs a ruling"]
+    for req in R111_UNSETTLED:
+        if req not in required:
+            out.append("R111: %s needs John Jones's ruling and the map doesn't list it" % req)
     left = rmap.get("left_out", {})
     for req in required:
         ruling = rulings.get(req)
@@ -142,6 +172,82 @@ def ruling_refusals(rmap):
         if req not in required:
             out.append("R111: %s has a ruling but is not in rulings_required" % req)
     return out
+
+
+def comparison_refusals(rmap):
+    """#103 R111: every comparison R111 lists stays required until John Jones approves, by name, its 3-only
+    replacement or its move to another release. None is dropped, and none enters or leaves this release without that."""
+    comps = rmap.get("comparisons")
+    if not isinstance(comps, dict):
+        return ["R111: the map lists none of the comparisons R111 keeps required"]
+    out = []
+    left = rmap.get("left_out", {})
+    for item in R111_COMPARISONS:
+        c = comps.get(item)
+        if not c:
+            out.append("R111: %s compares 3 with the earlier product and the map doesn't list it" % item)
+            continue
+        state = c.get("state")
+        approved = c.get("approved_by") == APPROVER and c.get("approved_at") and c.get("source")
+        if state == "undecided":
+            out.append("R111: %s compares 3 with the earlier product and stays required: no decision by %s is on record"
+                       % (item, APPROVER))
+        elif state == "replaced":
+            if not approved:
+                out.append("R111: %s's 3-only replacement is not approved by %s by name" % (item, APPROVER))
+            if not c.get("by"):
+                out.append("R111: %s's replacement names no 3-only requirement or test" % item)
+            for rep_ in c.get("by") or []:
+                entry = rmap["in_release"].get(rep_)
+                if entry is not None and not entry.get("checks"):
+                    out.append("R111: %s's replacement %s has no checks in the map" % (item, rep_))
+        elif state == "moved":
+            if not approved:
+                out.append("R111: %s's move is not approved by %s by name" % (item, APPROVER))
+            if not c.get("to"):
+                out.append("R111: %s is moved and names no release it moves to" % item)
+        else:
+            out.append("R111: %s's state is %r, not one of %s" % (item, state, ", ".join(COMPARISON_STATES)))
+        if state != "replaced" and item in rmap["in_release"]:
+            out.append("R111: %s compares 3 with the earlier product and is in this release without an approved 3-only "
+                       "replacement" % item)
+        if state != "moved" and item in left:
+            out.append("R111: %s is a comparison and is left out without its move approved by name" % item)
+    for item in comps:
+        if item not in R111_COMPARISONS:
+            out.append("R111: %s is listed as a comparison but R111 doesn't name it" % item)
+    return out
+
+
+def check_refusals(rmap, repo=REPO):
+    """#103 R111: no check is turned into a manual check or marked not required, and none reaches the earlier product."""
+    out = []
+    files = {}
+    for req, spec in rmap["in_release"].items():
+        for key in sorted(set(spec) - ENTRY_KEYS):
+            out.append("R111: %s carries %r, which the map doesn't allow (no check is manual, skipped or not required)"
+                       % (req, key))
+        for check in (spec.get("checks") or []) + (spec.get("partial") or []):
+            if not isinstance(check, str) or not CHECK_SHAPE.match(check):
+                out.append("R111: %s's check %r is not a test (a pytest node id under tests/)" % (req, check))
+                continue
+            files.setdefault(check.split("::", 1)[0], set()).add(req)
+    for path, reqs in sorted(files.items()):
+        try:
+            with open(os.path.join(repo, path), encoding="utf-8") as fh:
+                text = fh.read()
+        except OSError:
+            continue                    # a missing file is refused when its check doesn't run
+        hit = EARLIER_PRODUCT.search(text)
+        if hit:
+            out.append("R111: %s (a check of %s) reaches the earlier product: %r"
+                       % (path, ", ".join(sorted(reqs)), hit.group(0).strip()))
+    return out
+
+
+def test_seal_refusals(rmap, repo=REPO):
+    """#103 R111: what must hold before the first test-sealed copy is built, and again at release."""
+    return ruling_refusals(rmap) + comparison_refusals(rmap) + check_refusals(rmap, repo)
 
 
 def qualification_refusals(cases, result, version):
@@ -204,7 +310,7 @@ def check(version, run_files, cases_path, result_path, evidence_path, map_path=M
         except (OSError, ET.ParseError) as ex:
             refusals.append("the %s run can't be read: %s" % (setup, type(ex).__name__))
     refusals += requirement_refusals(rmap, runs)
-    refusals += ruling_refusals(rmap)
+    refusals += test_seal_refusals(rmap)
     for label, path in (("#115 case list", cases_path), ("#115 result", result_path), ("Charter 10.6 evidence", evidence_path)):
         if not path or not os.path.exists(path):
             refusals.append("no %s" % label)
@@ -221,6 +327,8 @@ def check(version, run_files, cases_path, result_path, evidence_path, map_path=M
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="oap_release_check")
     ap.add_argument("--version", required=True)
+    ap.add_argument("--before-test-seal", action="store_true",
+                    help="#103 R111: only the conditions that must hold before the first test-sealed copy is built")
     ap.add_argument("--run", action="append", default=[], metavar="SETUP=FILE")
     ap.add_argument("--qualification-cases")
     ap.add_argument("--qualification-result")
@@ -229,6 +337,16 @@ def main(argv=None):
     ap.add_argument("--scan", action="append", default=[], metavar="FOLDER",
                     help="a staged package, image context, stack file folder or template folder to scan (R98)")
     args = ap.parse_args(argv)
+    if args.before_test_seal:
+        rmap = _load(args.map)
+        refusals = test_seal_refusals(rmap)
+        if args.version != rmap.get("version"):
+            refusals.insert(0, "the release is %s and the map says %s" % (args.version, rmap.get("version")))
+        for r in refusals:
+            print("refused: " + r)
+        print("OAP %s before the first test-sealed copy (#103 R111): %s (%d refusal(s))"
+              % (args.version, "PASS" if not refusals else "REFUSED", len(refusals)))
+        return 0 if not refusals else 1
     runs = dict(r.split("=", 1) for r in args.run if "=" in r)
     refusals = check(args.version, runs, args.qualification_cases, args.qualification_result, args.charter_evidence,
                      args.map, scan=args.scan)
