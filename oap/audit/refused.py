@@ -28,6 +28,7 @@ it. Only the protected role oap_refused_remover removes rows, through `oap refus
 than the client's chosen time (Settings.refused_hold_days; 0, the default, is no end).
 """
 import datetime as dt
+import json
 import logging
 import threading
 
@@ -51,6 +52,7 @@ KEEP_UNSAVED = 1000
 _lock = threading.Lock()
 _unsaved = []                  # tries whose batch could not be saved yet
 not_saved = 0                  # tries whose batch failed: the alarm's counter
+held_alarm = False            # an audit entry is held in the store and not yet entered (R115 (5))
 overflowed = 0                 # tries counted in an overflow group
 
 
@@ -118,6 +120,55 @@ def record(pool, settings, *, who_kind, who_ref, route, kind, team_id=None, now=
     return True
 
 
+def hold(tx, payload_json, at=None):
+    """Keep one audit entry (its JSON, as audit.payload_of makes it) in this store, in the caller's transaction, until it can be
+    entered in the chain (R115 (5)): a change of the write lock that moves the time earlier, or to now, takes effect even when
+    its entry can't be saved. The row is the store's own kind (KIND_LOCK_AUDIT_UNSAVED) with the entry as its payload, and
+    an alarm shows in the log and /metrics while any entry is still held."""
+    global held_alarm
+    at = at or dt.datetime.now(dt.timezone.utc)
+    batch = tx.val("SELECT nextval('oap.refused_batch_seq')")
+    tx.run("INSERT INTO oap.refused_tries (batch_id, minute, who_kind, who_ref, route, kind, n, first_at, last_at, payload) "
+           "VALUES (:b, :m, 'source', 'write_lock', 'audit entry held', :k, 1, :a, :a, CAST(:p AS jsonb))",
+           b=batch, m=_minute(at), k=KIND_LOCK_AUDIT_UNSAVED, a=at, p=payload_json)
+    held_alarm = True
+    log.error("audit entry held", extra={"oap": {"event": "audit entry held", "detail": "write lock"}})
+
+
+def held(tx):
+    """The held entries not yet entered in the chain, oldest first: (id, saved_at, payload)."""
+    return tx.all("SELECT r.id, r.saved_at, r.payload FROM oap.refused_tries r WHERE r.payload IS NOT NULL AND NOT EXISTS "
+                  "(SELECT 1 FROM oap.audit_events a WHERE a.category = 'write_lock.set' AND "
+                  "a.detail ->> 'held_refused_id' = r.id::text) ORDER BY r.id")
+
+
+def enter_held(pool):
+    """Enter every held entry in the chain, each in its own transaction naming the store row it came from (so none is entered
+    twice and the store row, which can't change, is matched by the entry). Returns how many were entered; an entry that
+    can't be entered yet stays held and the alarm stays on."""
+    global held_alarm
+    entered = 0
+    try:
+        with pool.tx(readonly=True) as tx:
+            rows = held(tx)
+    except Exception:  # noqa: BLE001 - nothing can be entered now
+        return 0
+    for r in rows:
+        payload = r["payload"] if isinstance(r["payload"], dict) else json.loads(r["payload"])
+        payload["detail"] = dict(payload.get("detail") or {}, held_refused_id=int(r["id"]),
+                                 happened_at=r["saved_at"].isoformat())
+        try:
+            with pool.tx() as tx:
+                tx.run("SELECT oap.audit_append(CAST(:p AS jsonb))", p=json.dumps(payload, separators=(",", ":")))
+            entered += 1
+        except Exception as exc:  # noqa: BLE001
+            log.error("held audit entry not entered", extra={"oap": {"event": "held audit entry not entered",
+                                                                      "detail": type(exc).__name__}})
+    if rows and entered == len(rows):
+        held_alarm = False
+    return entered
+
+
 def groups(tx, since=None):
     """The groups with their counts added across batches, newest minute first."""
     return tx.all("SELECT minute, who_kind, who_ref, route, kind, team_id, sum(n)::int AS n, min(first_at) AS first_at, "
@@ -137,7 +188,8 @@ def metrics_text(tx):
 
 def alarm_text():
     """The part of /metrics that needs no database, so the alarm shows when the store is the thing that is down."""
-    return ("# TYPE oap_refused_not_saved_total counter\noap_refused_not_saved_total %d\n" % not_saved)
+    return ("# TYPE oap_refused_not_saved_total counter\noap_refused_not_saved_total %d\n"
+            "# TYPE oap_audit_entries_held gauge\noap_audit_entries_held %d\n" % (not_saved, 1 if held_alarm else 0))
 
 
 def remove_before(con_tx, cutoff):

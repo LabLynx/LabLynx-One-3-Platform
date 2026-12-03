@@ -632,3 +632,138 @@ def test_3a_e_a_grant_without_the_provider_details_gets_no_provider_change(clien
         assert _refused(client.post("/api/v2/idps", headers=h, json={"name": "N", "entityid": "https://n.example/idp"}))
     finally:
         open_write_lock(cfg)
+
+
+# ---------------------------------------------------------------- R115 (5): an entry that can't be saved
+def _fail_audit_appends(monkeypatch):
+    import oap.db as dbmod
+    monkeypatch.setattr(dbmod, "AUDIT_APPEND", "SELECT 1/0")
+    monkeypatch.setattr(dbmod, "AUDIT_APPEND_MANY", "SELECT 1/0")
+    from oap.audit import refused
+    monkeypatch.setattr(refused, "enter_held", lambda pool: 0)        # the chain can't take anything meanwhile
+
+
+def _until(pool):
+    with pool.tx(readonly=True) as tx:
+        return tx.val("SELECT writes_until FROM oap.write_lock WHERE id = 1")
+
+
+def test_an_earlier_set_whose_entry_cannot_be_saved_takes_effect_and_its_entry_is_held(client, pool, cfg, monkeypatch):
+    from oap.audit import refused
+    open_write_lock(cfg)
+    before = _until(pool)
+    with pool.tx(readonly=True) as tx:
+        held_before = len(refused.held(tx))
+    n = client.get(PATH, headers=_core(cfg)).json()["number"]
+    with monkeypatch.context() as m:
+        _fail_audit_appends(m)
+        r = client.put(PATH, headers=_core(cfg), json={"writes_until": "now", "number": n})
+        assert r.status_code == 200 and r.json()["locked"] is True, r.text
+    assert _until(pool) != before
+    with pool.tx(readonly=True) as tx:
+        held = refused.held(tx)
+        assert len(held) == held_before + 1
+        assert held[-1]["payload"]["category"] == "write_lock.set"
+        assert tx.val("SELECT kind FROM oap.refused_tries WHERE id = :i", i=held[-1]["id"]) == refused.KIND_LOCK_AUDIT_UNSAVED
+    assert "oap_audit_entries_held 1" in client.get("/metrics").text
+    # Once the chain can take it, the entry is entered, once, and the alarm ends.
+    assert refused.enter_held(pool) >= 1               # the chain can take it now (the patch above has ended)
+    with pool.tx(readonly=True) as tx:
+        assert refused.held(tx) == []
+        assert tx.val("SELECT count(*) FROM oap.audit_events WHERE category = 'write_lock.set' AND "
+                      "detail ->> 'held_refused_id' = :i", i=str(held[-1]["id"])) == 1
+    assert refused.enter_held(pool) == 0
+    assert "oap_audit_entries_held 0" in client.get("/metrics").text
+    open_write_lock(cfg)
+
+
+def test_a_later_set_whose_entry_cannot_be_saved_is_refused_and_changes_nothing(client, pool, cfg, monkeypatch):
+    from oap.audit import refused
+    _lock_now(client, cfg)
+    before = _until(pool)
+    n = client.get(PATH, headers=_core(cfg)).json()["number"]
+    when = (dt.datetime.now(UTC) + dt.timedelta(days=30)).isoformat()
+    with monkeypatch.context() as m:
+        _fail_audit_appends(m)
+        r = client.put(PATH, headers=_core(cfg), json={"writes_until": when, "number": n})
+        assert r.status_code == 503 and "audit entry can't be saved" in r.text, r.text
+    assert _until(pool) == before
+    with pool.tx(readonly=True) as tx:
+        assert not [h for h in refused.held(tx) if h["payload"]["new_value"] and h["payload"]["new_value"][:4] == when[:4]
+                    and h["payload"]["new_value"][:10] == when[:10]]
+    n = client.get(PATH, headers=_core(cfg)).json()["number"]       # and the same set works once the entry can be saved
+    assert client.put(PATH, headers=_core(cfg), json={"writes_until": when, "number": n}).status_code == 200
+    open_write_lock(cfg)
+
+
+# ------------------------------------------------- #111 R72 (1): the first start waits for the first credential
+def test_the_first_start_is_refused_until_the_first_credential_is_complete(client, pool, cfg, tmp_path):
+    import copy
+    open_write_lock(cfg)                                    # the database now has its current credential, entry saved
+    with pool.tx(readonly=True) as tx:
+        cur = tx.val("SELECT credential_id FROM oap.write_lock WHERE id = 1")
+    c2 = copy.copy(cfg)
+    c2.write_lock_record_file = str(tmp_path / "record.json")
+    with pytest.raises(writelock.FirstCredentialIncomplete, match="names no current credential"):      # no record yet
+        writelock.first_credential_check(pool, c2)
+    writelock.write_record(c2.write_lock_record_file, cur + 1000, [])                                # a record that differs
+    with pytest.raises(writelock.FirstCredentialIncomplete, match="both show one current"):
+        writelock.first_credential_check(pool, c2)
+    writelock.write_record(c2.write_lock_record_file, cur, [])                                       # complete
+    assert writelock.first_credential_check(pool, c2) is None
+    # After a restore or a replacement the record lists an ended credential, and the installation starts (locked).
+    writelock.write_record(c2.write_lock_record_file, None, [cur - 1])
+    assert writelock.first_credential_check(pool, c2) is None
+
+
+def test_a_release_installation_does_not_start_without_its_first_credential(cfg, tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from oap import main
+    from oap.people import handover
+    monkeypatch.setattr(handover, "start_check", lambda cfg: None)
+    monkeypatch.setattr(handover, "is_release", lambda cfg: True)
+    monkeypatch.setattr("oap.db.audit_account.start_check", lambda pool, cfg: [])
+    import copy
+    c2 = copy.copy(cfg)
+    c2.write_lock_record_file = str(tmp_path / "none.json")
+    app = main.create_app(c2)
+    with pytest.raises(writelock.FirstCredentialIncomplete):
+        with TestClient(app):
+            pass
+
+
+# ---------------------------------------------------- R115 (7): each site administrator's one notice for each lock time
+def _set_until(client, cfg, when):
+    n = client.get(PATH, headers=_core(cfg)).json()["number"]
+    r = client.put(PATH, headers=_core(cfg), json={"writes_until": when.isoformat(), "number": n})
+    assert r.status_code == 200, r.text
+
+
+def _notices(client, pool, cfg, world, who):
+    s = _session(client, pool, cfg, world, who, "C" if who == "sys" else "A")
+    r = client.get("/api/v2/oap/notices", cookies=s["cookies"])
+    assert r.status_code == 200, r.text
+    return [n for n in r.json()["notices"] if n["kind"] == "write_lock"]
+
+
+def test_a_site_administrator_gets_one_notice_for_each_lock_time(client, pool, cfg, world):
+    now = dt.datetime.now(UTC)
+    try:
+        _set_until(client, cfg, now + dt.timedelta(days=30))
+        assert _notices(client, pool, cfg, world, "sys") == []                  # more than 48 hours away
+        _set_until(client, cfg, now + dt.timedelta(hours=40))
+        assert _notices(client, pool, cfg, world, "alice") == []                # not a site administrator
+        first = _notices(client, pool, cfg, world, "sys")
+        assert len(first) == 1 and first[0]["locked"] is False and "will end on" in first[0]["message"]
+        assert "license" not in first[0]["message"].lower()
+        assert _notices(client, pool, cfg, world, "sys") == []                  # once
+        with pool.tx(readonly=True) as tx:
+            n = tx.val("SELECT count(*) FROM oap.audit_events WHERE category = 'write_lock.notice' AND new_value = :v",
+                       v=first[0]["writes_until"])
+        assert n == 1
+        _set_until(client, cfg, now + dt.timedelta(hours=44))                   # a renewal: a new time, a new notice
+        assert len(_notices(client, pool, cfg, world, "sys")) == 1
+        _set_until(client, cfg, now + dt.timedelta(days=60))                    # a far renewal: nothing to say yet
+        assert _notices(client, pool, cfg, world, "sys") == []
+    finally:
+        open_write_lock(cfg)

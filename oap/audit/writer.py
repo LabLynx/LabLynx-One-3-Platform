@@ -44,11 +44,10 @@ def _text(v):
     return str(v)
 
 
-def write(tx, actor, category, *, kind_id=None, record_id=None, rid=None, team_id=None, target=None,
-          old=None, new=None, detail=None, at_once=False):
-    """One audit row in this transaction. In a transaction of Pool.tx the row is queued and appended just before COMMIT
-    (db.Tx) and this returns None; `at_once=True` appends it now and returns its id, for a caller that
-    needs the id (and the chain's site-wide lock from here to COMMIT, so only where the id is needed)."""
+def payload_of(actor, category, *, kind_id=None, record_id=None, rid=None, team_id=None, target=None,
+               old=None, new=None, detail=None):
+    """The JSON text of one audit row, exactly as write() would append it. A caller that has to keep an entry until it can
+    be entered (R115 (5)) holds this and enters it later (refused.enter_held)."""
     if actor.app_session is not None:
         detail = dict(detail or {}, app_session=actor.app_session)
     payload = {
@@ -58,7 +57,16 @@ def write(tx, actor, category, *, kind_id=None, record_id=None, rid=None, team_i
         "old_value": _text(old), "new_value": _text(new), "detail": detail, "request_id": actor.request_id,
         "application": actor.application,
     }
-    payload = jsonb({k: v for k, v in payload.items() if v is not None})
+    return jsonb({k: v for k, v in payload.items() if v is not None})
+
+
+def write(tx, actor, category, *, kind_id=None, record_id=None, rid=None, team_id=None, target=None,
+          old=None, new=None, detail=None, at_once=False):
+    """One audit row in this transaction. In a transaction of Pool.tx the row is queued and appended just before COMMIT
+    (db.Tx) and this returns None; `at_once=True` appends it now and returns its id, for a caller that
+    needs the id (and the chain's site-wide lock from here to COMMIT, so only where the id is needed)."""
+    payload = payload_of(actor, category, kind_id=kind_id, record_id=record_id, rid=rid, team_id=team_id,
+                         target=target, old=old, new=new, detail=detail)
     queue = getattr(tx, "queue_audit", None)
     if not at_once and queue is not None and queue(payload):
         return None

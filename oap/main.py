@@ -45,6 +45,8 @@ def create_app(cfg=None):
         if handover.is_release(cfg):
             from .db import audit_account       # #103 R103: the platform's account can't turn the audit protections off
             audit_account.start_check(app.state.pool, cfg)
+            from . import writelock         # #111 R72 (1): the first start waits for the first write-lock credential
+            writelock.first_credential_check(app.state.pool, cfg)
         hook = getattr(started.state, "at_start", None)
         if hook is not None:
             hook()

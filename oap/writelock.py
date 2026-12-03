@@ -33,12 +33,17 @@ import datetime as dt
 import hashlib
 import hmac
 import json
+import logging
 import os
 import secrets
 import time
 
-from . import errors
+from . import errors, timefmt
+from .audit import refused as refused_store
 from .audit import writer as audit
+
+log = logging.getLogger("oap.writelock")
+
 
 LOCKED_MESSAGE = "This installation is locked against changes."
 SET_WINDOW = 25.0               # seconds from giving a number to a set that needs it (#10 R101)
@@ -103,6 +108,40 @@ def write_record(path, current, ended):
         fh.flush()
         os.fsync(fh.fileno())
     os.replace(tmp, path)
+
+
+class FirstCredentialIncomplete(RuntimeError):
+    """LabLynx OAP's first start is refused until the write-lock credential is complete (#111 R72 (1))."""
+
+
+def first_credential_check(pool, settings):
+    """#111 R72 (1) (5): on a new installation, the first start is refused until the setup command has made the first
+    credential and saved its audit entry, and the protected record and the database both show it as the current one. This
+    is for a new installation only: once the record lists an ended credential (a manual restore marks them, a replacement
+    ends one), the installation starts, locked, and (R72 (2)) refuses what is missing. Raises FirstCredentialIncomplete;
+    reads only."""
+    rec = read_record(getattr(settings, "write_lock_record_file", ""))
+    if rec is not None and rec["ended"]:
+        return None
+    problem = None
+    try:
+        with pool.tx(readonly=True) as tx:
+            cur = tx.val("SELECT credential_id FROM oap.write_lock WHERE id = 1")
+            live = tx.val("SELECT id FROM oap.write_lock_credentials WHERE ended_at IS NULL ORDER BY id DESC LIMIT 1")
+            entry = tx.val("SELECT 1 FROM oap.audit_events WHERE category = 'write_lock.credential' AND new_value = :n "
+                           "LIMIT 1", n=str(live)) if live is not None else None
+    except Exception:  # noqa: BLE001 - an unready database is the health answer's to name, not a reason to refuse here
+        return None
+    if rec is None or rec["current"] is None:
+        problem = "the protected credential record names no current credential"
+    elif live is None or live != rec["current"] or cur != live:
+        problem = "the record and the database don't both show one current credential"
+    elif entry is None:
+        problem = "the first credential's audit entry isn't saved"
+    if problem:
+        raise FirstCredentialIncomplete("The first write-lock credential isn't complete (%s), so LabLynx OAP doesn't start. "
+                                        "Run `oap setup-write-lock-credential` first (#111 R72 (1))." % problem)
+    return None
 
 
 def end_every_credential(path):
@@ -240,7 +279,43 @@ def state(pool, settings, clock=None, save=True):
                 row = row2
             except Exception:  # noqa: BLE001 - a failed save never damages the last good one
                 pass
+        if refused_store.held_alarm:
+            refused_store.enter_held(pool)          # R115 (5): held entries go into the chain as soon as they can
     return row, evaluate(row, clock, record)
+
+
+NOTICE_HOURS = 48
+NOTICE_KEY = "write_lock_notice_%d"          # site_config: the lock time a site administrator has had their one notice for
+
+
+def administrator_notice(pool, settings, user_id, clock=None):
+    """R115 (7): each site administrator gets ONE notice for each lock time, at their next sign-in in its last 48 hours (and
+    while it is on), with an audit entry. A renewal that sets a later time is a new time with its own notice. The notice is
+    a display of the time: no license fact, no application. Returns the notice, or None when there is none to give now.
+    The check and the mark are one statement, so two requests at once give it once."""
+    clock = clock or CLOCK
+    row, ev = state(pool, settings, clock, save=False)
+    if row is None or row["writes_until"] is None:
+        return None
+    until = row["writes_until"]
+    if clock.wall() < until - dt.timedelta(hours=NOTICE_HOURS):
+        return None
+    name, stamp = NOTICE_KEY % user_id, _iso(until)
+    with pool.tx() as tx:
+        made = tx.val("INSERT INTO oap.site_config (name, value) VALUES (:n, :v) ON CONFLICT (name) DO UPDATE SET "
+                      "value = EXCLUDED.value, updated_at = now() WHERE oap.site_config.value IS DISTINCT FROM "
+                      "EXCLUDED.value RETURNING 1", n=name, v=stamp)
+        if not made:
+            return None
+        audit.write(tx, SYSTEM, "write_lock.notice", target="write_lock", new=stamp,
+                    detail={"userid": user_id, "locked": bool(ev["locked"])})
+    from .people import standing
+    when = "%s (%s)" % (timefmt.out(until), standing.zone_label())
+    text = ("Changes to records ended on %s. Records can still be viewed and exported." % when if ev["locked"] else
+            "Changes to records will end on %s, and the time has not been renewed. After that, records can still be "
+            "viewed and exported, but not changed." % when)
+    return {"id": "write-lock:" + stamp, "kind": "write_lock", "writes_until": stamp, "locked": bool(ev["locked"]),
+            "message": text}
 
 
 def is_locked(pool, settings, clock=None):
@@ -355,6 +430,7 @@ def _refused_set(pool, num, why):
 def read_for_core(pool, settings, num, clock=None):
     """GET: the time and a new one-use number (which ends the one before it). No number is given that can't be saved."""
     clock = clock or CLOCK
+    refused_store.enter_held(pool)
     nonce = secrets.token_urlsafe(24)
     with pool.tx() as tx:
         row = tick(tx, clock, force=False)
@@ -376,21 +452,14 @@ def _instant(v, name):
     return t
 
 
-def set_by_core(pool, settings, num, body, clock=None):
-    """PUT: set the time (R115 (4), (5), (6)). Body {writes_until (a time, or "now"), issued_at?, note?, number}. The check
-    and the saved change are one step under the row's lock. Returns the new state."""
-    clock = clock or CLOCK
-    if not isinstance(body, dict) or set(body) - {"writes_until", "issued_at", "note", "number"}:
-        raise errors.bad("Send writes_until, number and, when there is one, issued_at and note, and nothing else")
-    number = body.get("number")
-    if not isinstance(number, str) or not number:
-        _refused_set(pool, num, "no number")
-        raise errors.forbidden("The set needs the newest number from GET.")
-    note = body.get("note")
-    if note is not None and (not isinstance(note, str) or len(note) > NOTE_MOST):
-        raise errors.bad("Incorrect value for note: at most %d characters" % NOTE_MOST)
-    issued = _instant(body["issued_at"], "issued_at") if body.get("issued_at") is not None else None
+def _apply_set(pool, clock, num, number, body, issued, note, hold):
+    """One try at the set, in one transaction. hold=False saves the audit entry with the change, so a failure to save it rolls
+    the change back. hold=True is the second try after that failed: a change that moves the time earlier, or to now, takes
+    effect and its entry is kept in R108's store until it can be entered (R115 (5)); a change that moves it later makes
+    nothing and is reported as one. Returns (refused, read_only_wanted, moved_later)."""
     refused = None
+    later = False
+    wanted = False
     with pool.tx() as tx:
         row = tick(tx, clock, force=True)
         if row is None:
@@ -415,6 +484,8 @@ def set_by_core(pool, settings, num, body, clock=None):
                 refused = "a later time more than 25 seconds after its number, or a time that can't be counted"
             elif issued is not None and row["last_issue_at"] is not None and issued < row["last_issue_at"]:
                 refused = "an issue time earlier than the last one accepted"
+        if refused is None and hold and later:
+            raise _Rollback()
         if refused is None:
             sets = {"u": until, "n": note, "c": num}
             sql = "UPDATE oap.write_lock SET writes_until = :u, note = :n, waiting = false, credential_id = :c"
@@ -422,17 +493,56 @@ def set_by_core(pool, settings, num, body, clock=None):
                 sql += ", latest_seen = :i, last_issue_at = :i, count_boot = :b, count_mono = :m"
                 sets.update(i=issued, b=clock.boot(), m=clock.mono())
             tx.run(sql + " WHERE id = 1", **sets)
-            audit.write(tx, audit.Actor(kind="system"), "write_lock.set", target="write_lock",
-                        old=_iso(row["writes_until"]), new=_iso(until),
-                        detail={"credential": num, "note": note, "issue_time_sent": issued is not None})
+            kw = dict(target="write_lock", old=_iso(row["writes_until"]), new=_iso(until),
+                      detail={"credential": num, "note": note, "issue_time_sent": issued is not None})
+            if hold:
+                refused_store.hold(tx, audit.payload_of(audit.Actor(kind="system"), "write_lock.set", **kw),
+                                   at=clock.wall())
+            else:
+                audit.write(tx, audit.Actor(kind="system"), "write_lock.set", **kw)
             wanted = bool(row["read_only_wanted"])
-        else:
-            wanted = False
+    return refused, wanted, later
+
+
+class _Rollback(Exception):
+    pass
+
+
+
+def set_by_core(pool, settings, num, body, clock=None):
+    """PUT: set the time (R115 (4), (5), (6)). Body {writes_until (a time, or "now"), issued_at?, note?, number}. The check
+    and the saved change are one step under the row's lock. Returns the new state."""
+    clock = clock or CLOCK
+    if not isinstance(body, dict) or set(body) - {"writes_until", "issued_at", "note", "number"}:
+        raise errors.bad("Send writes_until, number and, when there is one, issued_at and note, and nothing else")
+    number = body.get("number")
+    if not isinstance(number, str) or not number:
+        _refused_set(pool, num, "no number")
+        raise errors.forbidden("The set needs the newest number from GET.")
+    note = body.get("note")
+    if note is not None and (not isinstance(note, str) or len(note) > NOTE_MOST):
+        raise errors.bad("Incorrect value for note: at most %d characters" % NOTE_MOST)
+    issued = _instant(body["issued_at"], "issued_at") if body.get("issued_at") is not None else None
+    try:
+        refused, wanted, later_set = _apply_set(pool, clock, num, number, body, issued=issued, note=note,
+                                                hold=False)
+    except errors.OAPError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - the audit entry could not be saved, so the whole step rolled back (R115 (5))
+        log.error("write lock audit entry not saved", extra={"oap": {"event": "write lock audit entry not saved",
+                                                                      "detail": type(exc).__name__}})
+        try:
+            refused, wanted, later_set = _apply_set(pool, clock, num, number, body, issued=issued, note=note, hold=True)
+        except _Rollback:
+            refused_store.record(pool, settings, who_kind="key", who_ref=num,
+                                 route="PUT /api/v2/oap/installation-write-lock", kind=refused_store.KIND_WRITE_LOCK_SET)
+            raise errors.OAPError(503, "The set is refused: its audit entry can't be saved. Try again.")
     if refused is not None:
         _refused_set(pool, num, refused)
         raise errors.forbidden("The set is refused: %s. Get a new number and try again." % refused)
     if wanted:
         apply_wanted_read_only(pool, settings, clock)
+    refused_store.enter_held(pool)
     with pool.tx(readonly=True) as tx:
         row = tx.one(ROW)
     ev = evaluate(row, clock, read_record(getattr(settings, "write_lock_record_file", "")))

@@ -334,7 +334,13 @@ def notices(c: Ctx = Depends(ctx)):
     """#103 R113 (4): the person's notice at their next sign-in, made from the stored dates, never from mail or a job."""
     from ...people import standing
     with c.pool.tx(readonly=True) as tx:
-        return {"notices": standing.notices(tx, c.principal.user_id)}
+        out = standing.notices(tx, c.principal.user_id)
+    if c.principal.is_sysadmin and c.principal.via == "session":
+        from ... import writelock        # #103 R115 (7): a site administrator's one notice for each lock time
+        n = writelock.administrator_notice(c.pool, c.settings, c.principal.user_id)
+        if n is not None:
+            out.append(n)
+    return {"notices": out}
 
 
 @router.post("/notices/seen", summary="Mark notices as shown, so each is shown once")
