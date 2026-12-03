@@ -378,6 +378,57 @@ class Layers(Base):
         layers[0] = BASE_LAYER + [("/etc/ssl/private/leak.txt", fake_key("OPENSSH PRIVATE KEY").encode())]
         self.refused(self.check(out, layers), "a private key")
 
+    # KNOWN BASE-LAYER KEYS (task 1177, third dry run): the exact public key a pinned base carries may be named, with its
+    # SHA-256, and is then excused in a base layer only; every other case is still refused.
+    KNOWN_PATH = "/etc/ssl/private/ssl-cert-snakeoil.key"
+
+    def known_ctx(self, removed, sha=None):
+        key = fake_key("PRIVATE KEY").encode()
+        fake = Fake(self.tmp)
+        fake.spec["known_base_keys"] = [{"path": self.KNOWN_PATH, "sha256": sha or hashlib.sha256(key).hexdigest(),
+                                         "why": "made when the pinned base was built; the same for everyone", "removed": removed}]
+        fake.w("boundary.json", json.dumps({"images": {"app": fake.spec}}))
+        run("git", *ID, "-C", fake.repo, "commit", "-q", "-am", "known key")
+        _, out = self.ctx(fake)
+        layers, _ = good_layers(out)
+        layers[0] = BASE_LAYER + [(self.KNOWN_PATH, key)]
+        return out, layers, key
+
+    def test_known_base_key_exact_bytes_pass(self):
+        out, layers, _ = self.known_ctx(removed=False)
+        p = self.check(out, layers)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+
+    def test_known_base_key_other_bytes_refused(self):
+        out, layers, _ = self.known_ctx(removed=False)
+        layers[0] = BASE_LAYER + [(self.KNOWN_PATH, fake_key("PRIVATE KEY", 4).encode())]
+        self.refused(self.check(out, layers), "a private key")
+
+    def test_known_base_key_in_a_build_layer_refused(self):
+        out, layers, key = self.known_ctx(removed=False)
+        layers[2].append(("/etc/ssl/private/other.pem", key))
+        self.refused(self.check(out, layers), "a private key")
+
+    def test_known_base_key_to_remove_still_there_refused(self):
+        out, layers, _ = self.known_ctx(removed=True)
+        self.refused(self.check(out, layers), "a known base key it must remove")
+
+    def test_known_base_key_removed_passes(self):
+        out, layers, _ = self.known_ctx(removed=True)
+        layers[2].append(("/etc/ssl/private/.wh.ssl-cert-snakeoil.key", b""))
+        p = self.check(out, layers)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+
+    def test_known_base_key_absent_from_base_refused(self):
+        out, layers, _ = self.known_ctx(removed=False)
+        layers[0] = BASE_LAYER
+        self.refused(self.check(out, layers), "is in no base layer")
+
+    def test_known_base_key_entry_without_hash_refused(self):
+        with self.assertRaises(L.Refused):
+            L.validate_spec("app", dict(Fake(self.tmp).spec, known_base_keys=[
+                {"path": self.KNOWN_PATH, "sha256": "not-a-hash", "why": "x", "removed": True}]))
+
     def test_listed_file_whited_out_refused(self):
         _, out = self.ctx()
         layers, _ = good_layers(out)

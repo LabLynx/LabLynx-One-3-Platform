@@ -37,6 +37,13 @@ RUN set -eu; \
     for p in libkrb5-3 libgssapi-krb5-2 libk5crypto3 libkrb5support0; do \
       dpkg --compare-versions "$(dpkg-query -W -f='${Version}' "$p")" ge "1.21.3-5+deb13u2" || { echo "$p is older than 1.21.3-5+deb13u2"; exit 1; }; done; \
     postgres -V | grep -E "\(PostgreSQL\) 18\.7( |$)"
+# The ssl-cert package's placeholder key and certificate, made once when the official image was built, so the same for
+# everyone who pulls it (third dry run, 2026-12-03, task 1177). PostgreSQL here never uses them: the image starts with its
+# stock settings and TLS off. They are deleted, the build is refused if either is still there or if the stock settings
+# turn TLS on, and the release's layer check refuses the final image if the key is still in it (known_base_keys).
+RUN rm -f /etc/ssl/private/ssl-cert-snakeoil.key /etc/ssl/certs/ssl-cert-snakeoil.pem \
+ && ! test -e /etc/ssl/private/ssl-cert-snakeoil.key && ! test -e /etc/ssl/certs/ssl-cert-snakeoil.pem \
+ && ! grep -Eq '^[[:space:]]*ssl[[:space:]]*=[[:space:]]*on' /usr/share/postgresql/postgresql.conf.sample
 RUN rm -f /usr/local/bin/gosu \
  && ! command -v gosu \
  && find / -xdev -type f \( -perm -4000 -o -perm -2000 \) -exec chmod u-s,g-s {} +
