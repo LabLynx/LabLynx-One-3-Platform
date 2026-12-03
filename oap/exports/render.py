@@ -26,6 +26,7 @@ import zipfile
 from .. import errors, timefmt
 from ..files import store as fstore
 from ..perms import engine
+from ..records import evaluator
 from ..records import kinds as K
 from ..records import service as S
 from . import eln
@@ -106,6 +107,9 @@ def to_csv(recs):
                 row.append("" if v is None else v)
         for name in extra_names:
             v = (ef.get(name) or {}).get("value") if isinstance(ef.get(name), dict) else ef.get(name)
+            said = evaluator.words(ef.get(name))          # #9 R25, R77: a result with no number says so in words
+            if said is not None:
+                v = said
             row.append("" if v is None else (json.dumps(v) if isinstance(v, (list, dict)) else v))
         w.writerow(row)
     return ("﻿" + buf.getvalue()).encode("utf-8")
@@ -268,6 +272,10 @@ def to_pdf(recs, title, archival=False, attached=None):
                 if isinstance(v, (list, dict)):
                     v = json.dumps(v)
                 unit = spec.get("unit") if isinstance(spec, dict) else None
+                said = evaluator.words(spec)              # #9 R25, R77: a result with no number says so in words
+                if said is not None:
+                    doc.field(name, said)
+                    continue
                 doc.field(name, ("%s %s" % (v, unit)) if unit and v not in (None, "") else ("" if v is None else v))
         if r.get("steps"):
             doc.subheading("Steps")

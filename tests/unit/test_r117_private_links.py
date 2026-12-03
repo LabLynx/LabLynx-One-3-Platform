@@ -201,7 +201,9 @@ def test_what_a_reader_saves_never_clears_or_overwrites_what_is_hidden_from_them
     with pool.tx(readonly=True) as tx:
         saved = tx.val("SELECT metadata FROM oap.records WHERE kind_id = 1 AND id = :i", i=rid)["extra_fields"]
     assert saved["Force"]["value"] == "120"
-    assert saved["Strength"]["value"] == "250" and saved["Ratio"]["value"] == "2.5" and "state" not in saved["Strength"]
+    # Strength (its input unchanged) is kept as saved; Ratio, which reads Force, is worked out again in the same save
+    # from Strength's saved answer (250 / 120), as #103 R117's recalculation says (tests/unit/test_r117_recalculation.py)
+    assert saved["Strength"]["value"] == "250" and saved["Ratio"]["value"] == "2.1" and "state" not in saved["Strength"]
     assert "= 250 MPa on 2026-08-25]" in saved["Strength"]["description"]
 
 
