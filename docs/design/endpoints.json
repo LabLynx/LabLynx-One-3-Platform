@@ -2786,7 +2786,7 @@
   "probes": [
    "oap.application-keys"
   ],
-  "notes": "An application has one live key: a second answers 409, and changing a scope means revoking the key with KEY-03 and making another. The apikey.create row names the application, the scope and the permissions (R65). An application on the record holds what its package and approval say, and sending permissions for it answers 400. One with no package on the record holds what permissions names, which replace any named before: left out means none, they count only when a person is named, and they are never a package's approval (R65 (8)). A key made for an application on the record is sealed on its wanted row, so PKG-06 carries it to the Host's key once (R71). Write lock (R115 (3), (9)): open only for (3)'s key replacement of Core's or the Notebook's application key; every other use is locked. The replacement isn't built yet, so every use is locked while the lock is on.",
+  "notes": "An application has one live key: a second answers 409, and changing a scope means revoking the key with KEY-03 and making another. The apikey.create row names the application, the scope and the permissions (R65). An application on the record holds what its package and approval say, and sending permissions for it answers 400. One with no package on the record holds what permissions names, which replace any named before: left out means none, they count only when a person is named, and they are never a package's approval (R65 (8)). A key made for an application on the record is sealed on its wanted row, so PKG-06 carries it to the Host's key once (R71). Write lock (R115 (3), (9)): open only for (3)'s key replacement of Core's or Entries' application key; every other use is locked. The replacement isn't built yet, so every use is locked while the lock is on.",
   "caps": [],
   "family": "X",
   "lock": "open"
@@ -3024,7 +3024,7 @@
   "probes": [
    "oap.pkg-upload"
   ],
-  "notes": "Write lock (R115 (3)): open only for sealed LabLynx Core, Notebook and OAP packages at a version the two sealed records list (#111 R67 (1)); until that check is built, locked while the lock is on.",
+  "notes": "Write lock (R115 (3)): open only for sealed LabLynx Core, Entries and OAP packages at a version the two sealed records list (#111 R67 (1)); until that check is built, locked while the lock is on.",
   "caps": [],
   "family": "PKG",
   "lock": "open"
@@ -3099,7 +3099,7 @@
   "probes": [
    "oap.pkg-approve"
   ],
-  "notes": "permissions and asks each name exactly what the package asks for: its permissions, and the sorted words of what else it asks (key:site-wide, key:act-for:team or site, runtime:node, opens:MemoryDenyWriteExecute, memory:N, tasks:N, data:stops-old). asks may be left out when the package asks nothing more (#111 R6, R21, R26, R27). Write lock (R115 (3)): open only for sealed LabLynx Core, Notebook and OAP packages at a version the two sealed records list (#111 R67 (1)); until that check is built, locked while the lock is on.",
+  "notes": "permissions and asks each name exactly what the package asks for: its permissions, and the sorted words of what else it asks (key:site-wide, key:act-for:team or site, runtime:node, opens:MemoryDenyWriteExecute, memory:N, tasks:N, data:stops-old). asks may be left out when the package asks nothing more (#111 R6, R21, R26, R27). Write lock (R115 (3)): open only for sealed LabLynx Core, Entries and OAP packages at a version the two sealed records list (#111 R67 (1)); until that check is built, locked while the lock is on.",
   "caps": [],
   "family": "PKG",
   "lock": "open"
@@ -3136,7 +3136,7 @@
   "probes": [
    "oap.wanted-set"
   ],
-  "notes": "The key's scope is what the package asks for in key.act_for and an administrator approved; the apikey.create row names it, and site_wide when the package asks for a site-wide key. A live key takes the scope of the package now wanted, with its text unchanged (apikey.scope). scope, when sent, must be that scope: another answers 409, and a value that is no scope 400 (R71; #111 R21, R37). Anything the package asks that nobody approved answers 409, naming each. Write lock (R115 (3)): open only for sealed LabLynx Core, Notebook and OAP packages at a version the two sealed records list (#111 R67 (1)); until that check is built, locked while the lock is on.",
+  "notes": "The key's scope is what the package asks for in key.act_for and an administrator approved; the apikey.create row names it, and site_wide when the package asks for a site-wide key. A live key takes the scope of the package now wanted, with its text unchanged (apikey.scope). scope, when sent, must be that scope: another answers 409, and a value that is no scope 400 (R71; #111 R21, R37). Anything the package asks that nobody approved answers 409, naming each. Write lock (R115 (3)): open only for sealed LabLynx Core, Entries and OAP packages at a version the two sealed records list (#111 R67 (1)); until that check is built, locked while the lock is on.",
   "caps": [],
   "family": "PKG",
   "lock": "open"
@@ -3302,7 +3302,7 @@
   "probes": [
    "oap.outside-address-approve"
   ],
-  "notes": "An application not on the record answers 404; an address its package neither names nor allows under a declared purpose answers 422 (#111 v18 R23, R24, R58 to R60). Write lock (R115 (3)): open only for sealed LabLynx Core, Notebook and OAP packages at a version the two sealed records list (#111 R67 (1)); until that check is built, locked while the lock is on.",
+  "notes": "An application not on the record answers 404; an address its package neither names nor allows under a declared purpose answers 422 (#111 v18 R23, R24, R58 to R60). Write lock (R115 (3)): open only for sealed LabLynx Core, Entries and OAP packages at a version the two sealed records list (#111 R67 (1)); until that check is built, locked while the lock is on.",
   "caps": [],
   "family": "PKG",
   "lock": "open"
@@ -3558,7 +3558,7 @@
   "probes": [
    "oap.store-package"
   ],
-  "notes": "Only the manifest is read (R3). 422 when the manifest names another package or version, or the bytes are not the SHA-256 the Host checked; the request is then answered refused with the reason. The package waits for an administrator's approval like an uploaded one. Audited as store.fetch (#111 v26 R4, R65). Write lock (R115 (3)): open only for sealed LabLynx Core, Notebook and OAP packages at a version the two sealed records list (#111 R67 (1)); until that check is built, locked while the lock is on.",
+  "notes": "Only the manifest is read (R3). 422 when the manifest names another package or version, or the bytes are not the SHA-256 the Host checked; the request is then answered refused with the reason. The package waits for an administrator's approval like an uploaded one. Audited as store.fetch (#111 v26 R4, R65). Write lock (R115 (3)): open only for sealed LabLynx Core, Entries and OAP packages at a version the two sealed records list (#111 R67 (1)); until that check is built, locked while the lock is on.",
   "caps": [],
   "family": "PKG",
   "lock": "open"

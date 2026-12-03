@@ -7,7 +7,7 @@ and the Python backend code those need. Its server has no screens. Its administr
 LabLynx OAP Admin, are a separate browser program that ships with it and reaches it only through the
 API. It is licensed AGPL-3.0. It is a black box: anyone may build applications on it under any license
 they choose, provided they do not fork it. It is written from its own specification and contains no
-code copied or adapted from any other electronic lab notebook. Earlier documents use two
+code copied or adapted from any other electronic laboratory record system. Earlier documents use two
 older names for it; both are retired (Charter Article 4.3).
 
 **LabLynx.One.** LabLynx's proprietary product. It runs on top of LabLynx OAP and reaches it only

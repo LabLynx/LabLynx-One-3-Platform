@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the 2.x notebook's names; a line naming one of the platform's own routes is not covered
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the earlier product's names; a line naming one of the platform's own routes is not covered
 """GET /api/v2/oap/request_actions, open to an application acting for a person, for that person's own requests only.
 
-On an installation with no site-scope key, the Notebook's Sign-offs ("Waiting on me", "Raised by me") could not read
+On an installation with no site-scope key, Entries' Sign-offs ("Waiting on me", "Raised by me") could not read
 anyone's open signing requests: the route was closed to acting. Now an acting read answers when it names the person as the
 target or as the requester (an id or "me") and asks no scope; anything else gets the one refusal a closed route gives.
 Under a team-scope key only the team named answers. It needs the read permission of the kind it asks about."""

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - the findings' tests make, share, link and book records through the Compatibility API (Charter Article 8), whose paths and fields keep the 2.x notebook's names
+# oap-vocabulary: compatibility-api - the findings' tests make, share, link and book records through the Compatibility API (Charter Article 8), whose paths and fields keep the earlier product's names
 """The security code review of released 3.0.2: the Platform findings fixed for Platform 0.3.x,
 one test (or a few) per finding, each failing on Platform 0.2.0's code. Single sign-on is driven end to end through
 HTTP against the local test identity provider (tests/saml_idp_local.py), as tests/unit/test_sso.py does."""

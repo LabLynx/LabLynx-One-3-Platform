@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - the findings' tests make, share, link and book records through the Compatibility API (Charter Article 8), whose paths and fields keep the 2.x notebook's names
+# oap-vocabulary: compatibility-api - the findings' tests make, share, link and book records through the Compatibility API (Charter Article 8), whose paths and fields keep the earlier product's names
 """The security code review of the 0.3.0 test copy (run 36039987, 2026-11-26): the Platform findings fixed for
 Platform 0.3.x, one test (or a few) per finding, each failing on the test copy's code."""
 import os

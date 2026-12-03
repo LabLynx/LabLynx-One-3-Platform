@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - the account is changed through the Compatibility API (Charter Article 8), whose paths and fields keep the 2.x notebook's names
+# oap-vocabulary: compatibility-api - the account is changed through the Compatibility API (Charter Article 8), whose paths and fields keep the earlier product's names
 """A sysadmin's change of
 an account's email address, which selects the account at sign-in when binding is off, needed no recent sign-in, unlike
 making an API key. From a browser it now needs a sign-in in the last 15 minutes; a key is not asked. The stale-session

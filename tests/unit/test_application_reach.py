@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths keep the 2.x notebook's names
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths keep the earlier product's names
 """What an application may ask of the API beyond records. Written before the code, as its contract (Charter 17.5).
 
 Today a permission reaches only the two record kinds, a job's team reads and the ticket route. What these add, for whoever

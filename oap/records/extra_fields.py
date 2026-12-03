@@ -100,7 +100,7 @@ def _statement(reach_sql, named, team):
 
 
 def _clean(value):
-    """One value as a person reads it, or None. The notebook holds extra fields HTML-escaped, so a record that reads
+    """One value as a person reads it, or None. The earlier product holds extra fields HTML-escaped, so a record that reads
     "<2.0 mg/L" may be held as "&lt;2.0 mg/L": unescaped once, never twice, and trimmed of every kind of space."""
     if value is None:
         return None

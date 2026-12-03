@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives records and their parts through the Compatibility API (Charter Article 8), whose paths and fields keep the 2.x notebook's names
+# oap-vocabulary: compatibility-api - drives records and their parts through the Compatibility API (Charter Article 8), whose paths and fields keep the earlier product's names
 """A write's audit rows are appended in one statement.
 
 The chain's site-wide lock is taken by the first audit row a transaction appends and held to COMMIT (an earlier fix moved the

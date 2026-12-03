@@ -53,7 +53,7 @@ WHAT IT SUPPORTS
              styles, opacity, even-odd fill. (images.py, svg.py)
   Tables     table(): column widths as shares, heading rows repeated on each page, fill modes.
              (table.py)
-  HTML       write_html(), for notebook write-ups: paragraphs, headings h1-h6, lists (nested),
+  HTML       write_html(), for entry write-ups: paragraphs, headings h1-h6, lists (nested),
              tables (with rich cells: sub/superscripts, line breaks, paragraphs, lists, nested
              tables, images), bold, italic, underline, links, pre and code, blockquote, hr, img,
              sub, sup. Its layout, rules and limits are in htmlflow.py's docstring.

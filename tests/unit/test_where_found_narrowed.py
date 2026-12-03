@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives records and their parts through the Compatibility API (Charter Article 8), whose paths and fields keep the 2.x notebook's names
-# TARGETS: any (the Platform's own unit test, on its test database; touches no notebook)
+# oap-vocabulary: compatibility-api - drives records and their parts through the Compatibility API (Charter Article 8), whose paths and fields keep the earlier product's names
+# TARGETS: any (the Platform's own unit test, on its test database; touches no application)
 """Where-found first gathers the records that can hold the word from indexes.
 
 * For words in every one of the twelve places, and for words that only the stored text holds (HTML markup in the main

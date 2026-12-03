@@ -70,7 +70,7 @@ def lock_open(endpoint):
 
 
 def lock_open_when(allowed, why):
-    """'open' for one use only (X-28's key replacement, R115 (3); the package routes, for the sealed Core, Notebook and
+    """'open' for one use only (X-28's key replacement, R115 (3); the package routes, for the sealed Core, Entries and
     LabLynx OAP packages the two sealed records list). `allowed(request)` says whether this request is that use; every
     other use is locked."""
     def mark(endpoint):
@@ -115,11 +115,11 @@ def _not_yet(_request):
     return False
 
 
-# R115 (3): while locked, the package routes work only for sealed LabLynx Core, Notebook and OAP packages at a version the
+# R115 (3): while locked, the package routes work only for sealed LabLynx Core, Entries and OAP packages at a version the
 # two sealed records for the installation list (#111 R67 (1)). Those records aren't held here yet, so no package route
 # passes the lock until they are.
 PACKAGES_UNDER_LOCK = (_not_yet, "the check against the two sealed records (#111 R67 (1)) isn't built")
-# R115 (3): X-28 is open only for the key replacement of Core's or the Notebook's application key, after the Host's
+# R115 (3): X-28 is open only for the key replacement of Core's or Entries' application key, after the Host's
 # latest report says that key is missing or refused. That replacement isn't built, so every use of X-28 is locked.
 KEY_REPLACEMENT_UNDER_LOCK = (_not_yet, "X-28's key replacement of R115 (3) (i), (ii) isn't built")
 

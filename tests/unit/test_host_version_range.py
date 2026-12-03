@@ -68,7 +68,7 @@ def test_an_install_outside_the_range_is_refused_naming_both(running):
 
 def test_a_platform_patch_keeps_every_package_supported_and_a_minor_past_the_range_does_not():
     apps = {"lablynx-one": {"version": "3.0.3", "requires": {"oap": RANGE}},
-            "notebook": {"version": "1.0.2", "requires": {"oap": RANGE}}}
+            "legacyapp": {"version": "1.0.2", "requires": {"oap": RANGE}}}
     _Stub("0.3.0", apps).check_support("0.3.1")
     with pytest.raises(Refused) as e:
         _Stub("0.3.0", apps).check_support("0.4.0")

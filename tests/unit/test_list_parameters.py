@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives record, people and compound lists through the Compatibility API (Charter Article 8), whose paths and parameters keep the 2.x notebook's names
+# oap-vocabulary: compatibility-api - drives record, people and compound lists through the Compatibility API (Charter Article 8), whose paths and parameters keep the earlier product's names
 """A mistyped list never quietly reads as another list: an approved divergence from 2.x.
 
 On 2.x an unknown order or sort, a limit that is not a number and a limit over 10,000 fall back to the default without

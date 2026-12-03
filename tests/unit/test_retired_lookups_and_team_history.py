@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives statuses, categories and records through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the 2.x notebook's names; the audit log read is the platform's own route
+# oap-vocabulary: compatibility-api - drives statuses, categories and records through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the earlier product's names; the audit log read is the platform's own route
 """A retired status stays readable, and a team's history is read in pages.
 
   * GET /api/v2/teams/{id}/experiments_status with state=all also lists the team's retired statuses and categories,

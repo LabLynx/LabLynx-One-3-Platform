@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the 2.x notebook's names; a line naming one of the platform's own routes is not covered
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the earlier product's names; a line naming one of the platform's own routes is not covered
 """The structured read-only query: fields, conditions, grouping, paging, the
 permission filter applied first, refusal of anything outside the closed tables, the READ ONLY
 transaction, and 413 for a plan over the cost limit or a run over the time limit."""
@@ -161,10 +161,10 @@ def test_a_runaway_query_is_stopped_at_the_time_limit(client, world, recs, cfg, 
     assert _q(client, world, select=["title"], limit=1).status_code == 200
 
 
-def test_the_notebooks_narrowing_shapes(client, world, recs):
-    """The where entries the Notebook's reportdata sends to narrow a Query or tile read: a yes/no
-    field = true or false, and a moment or a date compared with a 'YYYY-MM-DD' bound. Each answers as the Notebook's own
-    filter expects, so a narrowed read never drops a row the Notebook would keep."""
+def test_entries_narrowing_shapes(client, world, recs):
+    """The where entries Entries' reportdata sends to narrow a Query or tile read: a yes/no
+    field = true or false, and a moment or a date compared with a 'YYYY-MM-DD' bound. Each answers as Entries' own
+    filter expects, so a narrowed read never drops a row Entries would keep."""
     def titles(*where):
         r = _q(client, world, select=["title"], where=list(where), order_by=["title"])
         assert r.status_code == 200, r.text
@@ -178,8 +178,8 @@ def test_the_notebooks_narrowing_shapes(client, world, recs):
                   {"field": "date", "op": "<=", "value": "2026-05-17"}) == ["Q beta", "Q gamma"]
 
 
-def test_the_notebooks_grouped_count_and_named_value_shapes(client, world, recs):
-    """What the Notebook sends for a count tile and for a status or category filter, with
+def test_entries_grouped_count_and_named_value_shapes(client, world, recs):
+    """What Entries sends for a count tile and for a status or category filter, with
     the site-scope key as a dashboard reads: the records of a team grouped by status.title and category.title with
     count, which must add up, group for group, to the rows the same where reads one by one; and status.title `in` the
     values it holds, which must read exactly the rows holding them, and nothing for a value none holds."""

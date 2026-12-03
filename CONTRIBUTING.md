@@ -40,8 +40,8 @@ A pull request is ready when:
 ## Clean room
 
 LabLynx OAP is written from its own specification and the API contract, and contains no code copied or
-adapted from any other electronic lab notebook. Do not contribute code copied or adapted from another
-electronic lab notebook, or from any source whose license does not allow it.
+adapted from any other electronic laboratory record system. Do not contribute code copied or adapted from another
+electronic laboratory record system, or from any source whose license does not allow it.
 
 ---
 

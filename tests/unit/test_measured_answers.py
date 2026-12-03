@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives compounds, lists, tags and people through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the 2.x notebook's names
+# oap-vocabulary: compatibility-api - drives compounds, lists, tags and people through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the earlier product's names
 """Five answers measured on 2.x, the Compatibility API's reference, and what the platform owes for each.
 
 A compound's answer holds the same 62 names whether or not they are set. A row's tags_decoded is a list of objects. A

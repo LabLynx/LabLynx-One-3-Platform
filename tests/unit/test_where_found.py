@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the 2.x notebook's names; a line naming one of the platform's own routes is not covered
-# TARGETS: any (the Platform's own unit test, on its test database; touches no notebook)
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the earlier product's names; a line naming one of the platform's own routes is not covered
+# TARGETS: any (the Platform's own unit test, on its test database; touches no application)
 """Where one word is found (LabLynx.One's Search): a word in each of the
 twelve places finds the record and says where; the permission rule is in the statement, so a record the caller may not
 read is never named; archived records and deleted notes are not searched; an attached file's name is searched and its
