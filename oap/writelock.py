@@ -38,7 +38,7 @@ import os
 import secrets
 import time
 
-from . import errors
+from . import errors, timefmt
 from .audit import refused as refused_store
 from .audit import writer as audit
 
@@ -282,6 +282,40 @@ def state(pool, settings, clock=None, save=True):
         if refused_store.held_alarm:
             refused_store.enter_held(pool)          # R115 (5): held entries go into the chain as soon as they can
     return row, evaluate(row, clock, record)
+
+
+NOTICE_HOURS = 48
+NOTICE_KEY = "write_lock_notice_%d"          # site_config: the lock time a site administrator has had their one notice for
+
+
+def administrator_notice(pool, settings, user_id, clock=None):
+    """R115 (7): each site administrator gets ONE notice for each lock time, at their next sign-in in its last 48 hours (and
+    while it is on), with an audit entry. A renewal that sets a later time is a new time with its own notice. The notice is
+    a display of the time: no license fact, no application. Returns the notice, or None when there is none to give now.
+    The check and the mark are one statement, so two requests at once give it once."""
+    clock = clock or CLOCK
+    row, ev = state(pool, settings, clock, save=False)
+    if row is None or row["writes_until"] is None:
+        return None
+    until = row["writes_until"]
+    if clock.wall() < until - dt.timedelta(hours=NOTICE_HOURS):
+        return None
+    name, stamp = NOTICE_KEY % user_id, _iso(until)
+    with pool.tx() as tx:
+        made = tx.val("INSERT INTO oap.site_config (name, value) VALUES (:n, :v) ON CONFLICT (name) DO UPDATE SET "
+                      "value = EXCLUDED.value, updated_at = now() WHERE oap.site_config.value IS DISTINCT FROM "
+                      "EXCLUDED.value RETURNING 1", n=name, v=stamp)
+        if not made:
+            return None
+        audit.write(tx, SYSTEM, "write_lock.notice", target="write_lock", new=stamp,
+                    detail={"userid": user_id, "locked": bool(ev["locked"])})
+    from .people import standing
+    when = "%s (%s)" % (timefmt.out(until), standing.zone_label())
+    text = ("Changes to records ended on %s. Records can still be viewed and exported." % when if ev["locked"] else
+            "Changes to records will end on %s, and the time has not been renewed. After that, records can still be "
+            "viewed and exported, but not changed." % when)
+    return {"id": "write-lock:" + stamp, "kind": "write_lock", "writes_until": stamp, "locked": bool(ev["locked"]),
+            "message": text}
 
 
 def is_locked(pool, settings, clock=None):

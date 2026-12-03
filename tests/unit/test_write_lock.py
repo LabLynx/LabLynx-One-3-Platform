@@ -678,3 +678,40 @@ def test_a_release_installation_does_not_start_without_its_first_credential(cfg,
     with pytest.raises(writelock.FirstCredentialIncomplete):
         with TestClient(app):
             pass
+
+
+# ---------------------------------------------------- R115 (7): each site administrator's one notice for each lock time
+def _set_until(client, cfg, when):
+    n = client.get(PATH, headers=_core(cfg)).json()["number"]
+    r = client.put(PATH, headers=_core(cfg), json={"writes_until": when.isoformat(), "number": n})
+    assert r.status_code == 200, r.text
+
+
+def _notices(client, pool, cfg, world, who):
+    s = _session(client, pool, cfg, world, who, "C" if who == "sys" else "A")
+    r = client.get("/api/v2/oap/notices", cookies=s["cookies"])
+    assert r.status_code == 200, r.text
+    return [n for n in r.json()["notices"] if n["kind"] == "write_lock"]
+
+
+def test_a_site_administrator_gets_one_notice_for_each_lock_time(client, pool, cfg, world):
+    now = dt.datetime.now(UTC)
+    try:
+        _set_until(client, cfg, now + dt.timedelta(days=30))
+        assert _notices(client, pool, cfg, world, "sys") == []                  # more than 48 hours away
+        _set_until(client, cfg, now + dt.timedelta(hours=40))
+        assert _notices(client, pool, cfg, world, "alice") == []                # not a site administrator
+        first = _notices(client, pool, cfg, world, "sys")
+        assert len(first) == 1 and first[0]["locked"] is False and "will end on" in first[0]["message"]
+        assert "license" not in first[0]["message"].lower()
+        assert _notices(client, pool, cfg, world, "sys") == []                  # once
+        with pool.tx(readonly=True) as tx:
+            n = tx.val("SELECT count(*) FROM oap.audit_events WHERE category = 'write_lock.notice' AND new_value = :v",
+                       v=first[0]["writes_until"])
+        assert n == 1
+        _set_until(client, cfg, now + dt.timedelta(hours=44))                   # a renewal: a new time, a new notice
+        assert len(_notices(client, pool, cfg, world, "sys")) == 1
+        _set_until(client, cfg, now + dt.timedelta(days=60))                    # a far renewal: nothing to say yet
+        assert _notices(client, pool, cfg, world, "sys") == []
+    finally:
+        open_write_lock(cfg)
