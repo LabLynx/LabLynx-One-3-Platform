@@ -45,6 +45,7 @@ def create_app(cfg=None):
         if handover.is_release(cfg):
             from .db import audit_account       # #103 R103: the platform's account can't turn the audit protections off
             audit_account.start_check(app.state.pool, cfg)
+            handover.later_start_check(app.state.pool, cfg)       # #103 R93 (6): a built-in value is refused at every start
         hook = getattr(started.state, "at_start", None)
         if hook is not None:
             hook()

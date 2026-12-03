@@ -727,6 +727,7 @@ def main(argv=None):
         pool = db.Pool(params, size=1)
         try:
             AA.start_check(pool, cfg)       # #103 R103: an account that can turn the audit protections off doesn't start
+            handover.later_start_check(pool, cfg)       # #103 R93 (6): a built-in value is refused at every start
         except handover.HandoverRefused as ex:
             print(str(ex))
             return 1

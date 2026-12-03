@@ -212,6 +212,18 @@ def settings_problems(cfg):
     return out
 
 
+def builtin_setting_problems(cfg):
+    """R93 (6): a built-in value is never accepted in a setting, on any start, first or later. Offline, no value shown."""
+    out = []
+    if _e(getattr(cfg, "first_admin_email", "")) in BUILTIN_ADMIN_EMAILS:
+        out.append(("builtin", "A setting names a built-in first administrator (OAP_FIRST_ADMIN_EMAIL)."))
+    url = _e(getattr(cfg, "idp_metadata_url", ""))
+    if url and any(url.startswith(b.lower()) or ("//" + b.split("//")[-1].strip("/").lower()) in url
+                   for b in BUILTIN_PROVIDER_IDS if b.startswith("http")):
+        out.append(("builtin", "A setting names a built-in sign-in provider (OAP_IDP_METADATA_URL)."))
+    return out
+
+
 def _say(problems):
     return "; ".join("%s: %s" % (c, w) for c, w in problems)
 
@@ -228,13 +240,47 @@ def start_check(cfg):
     if record is None:
         raise HandoverRefused("This is a release installation and it has no setup record (OAP_SETUP_RECORD_FILE), so it "
                               "doesn't start (#103 R93 (5)).")
-    problems = record_problems(record) + settings_problems(cfg)
+    problems = record_problems(record) + settings_problems(cfg) + builtin_setting_problems(cfg)
     if problems:
         raise HandoverRefused("The setup record failed a check, so the installation doesn't start. " + _say(problems))
     return record
 
 
 # ------------------------------------------------------------------------------------------------------ the database
+def builtin_database_problems(tx):
+    """R93 (6), (7): a built-in value is never accepted in the database either: a built-in sign-in provider that is set up
+    (turned on or not: 'still set or still active') or a built-in site administrator. Reads only. A database that doesn't
+    have the tables yet (a first start) has none."""
+    if not tx.val("SELECT to_regclass('oap.idps') IS NOT NULL AND to_regclass('oap.users') IS NOT NULL"):
+        return []
+    out = []
+    ids = tx.all("SELECT id, entityid, enabled FROM oap.idps")
+    if any(any(r["entityid"].startswith(b) for b in BUILTIN_PROVIDER_IDS) for r in ids):
+        out.append(("builtin", "A built-in sign-in provider is set up."))
+    for a in tx.all("SELECT lower(email) AS email FROM oap.users WHERE is_sysadmin AND archived_at IS NULL "
+                    "AND deleted_at IS NULL"):
+        if a["email"] in BUILTIN_ADMIN_EMAILS:
+            out.append(("builtin", "A built-in administrator account exists."))
+            break
+    return out
+
+
+def later_start_check(pool, cfg):
+    """R93 (6): at EVERY start of the API and the worker after setup (not only in `oap handover-check`), a built-in value in
+    a setting, the record or the database is refused. The record is required but need not match later administrators or
+    providers changed the normal way, and a provider that is unavailable never stops a restart: this reads the database
+    only, never a provider. Reads only. Returns None on an installation that is not a release one."""
+    if not is_release(cfg):
+        return None
+    problems = builtin_setting_problems(cfg)
+    with pool.tx(readonly=True) as tx:
+        problems += builtin_database_problems(tx)
+    if problems:
+        raise HandoverRefused("A built-in value is set or in use, so the installation doesn't start (#103 R93 (6)). "
+                              + _say(problems))
+    return True
+
+
 def database_problems(tx, record):
     """The installation's database against its record (R93 (4), (6); R95 (4)). Reads only."""
     out = []
