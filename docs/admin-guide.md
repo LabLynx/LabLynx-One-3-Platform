@@ -389,6 +389,44 @@ the server or its mail can read the code, and the operator's name is as entered.
 platform sent to the approver's contact on file came back once, in time, and not that the named approver entered it
 themselves.
 
+## The installation write lock
+
+LabLynx OAP keeps one time, **writes allowed until** (#103 R115). With no time set, or once that time has passed, the
+installation is locked against changes: every request that would create, change, delete, sign, lock or unlock a record,
+or change teams, roles, permissions, categories, statuses, templates, retention or any other setting, answers 403 with
+"This installation is locked against changes." and changes nothing. It binds every way in: a person's session or key, a
+site-scope key, an application's key, the Host's key, a write_exempt account, a site administrator and background jobs.
+LabLynx OAP holds no license. LabLynx Core sets the time from its license check-in, and LabLynx OAP only compares that
+time with the clock. A new installation starts locked until Core sets a time.
+
+**What still works while locked:** every read, download and export; signing in and out, switching team and ending
+sessions; the access-grant routes; Core's own route for the time; and the Host's reports. A site administrator, in their
+own signed-in session, can still approve an account (`action: validate`) and change its end date (`valid_until`),
+change the idle and total sign-in limits (`autologout_time`, `cookie_validity_time`), manage the sign-in providers and
+revoke any API key, their own included. Each of these is checked as a whole request: one that also changes anything else
+is refused and changes nothing. No account is made at sign-in while locked. In a lockout, a key made under an approved
+access grant can give or remove the site administrator right, correct an active administrator's address, or make a
+replacement account, each exactly as the grant names it (its `access.details.lockout`). These changes work only while
+read-only is off.
+
+**Read-only is separate.** A write needs both the lock and read-only to allow it. Turning read-only off never opens the
+lock, and setting a time never changes read-only. A request to turn read-only on that is refused only because the lock
+is on is kept, and read-only is turned on the moment the lock ends, before any save.
+
+**The end time.** `GET /api/v2/oap/health` (site administrators) says whether the lock is on and the time writes end or
+ended, that no time is set, or that it can't be read, and nothing else about it.
+
+**The clock.** LabLynx OAP compares the time with the later of the server's clock and the latest time it has seen, which
+it moves forward by a counter a clock change can't affect. So setting the clock back doesn't reopen writes. After a
+server restart with the clock more than a minute behind, the installation stays locked, keeping its time, until the
+clock is right again or Core sets the time again.
+
+**Not built in this release:** the 48-hour warning on Overview, repairing Core's or the Notebook's application key
+while locked, and installing packages while locked. Until they are, the package routes and
+`POST /api/v2/oap/application-keys` are refused while the lock is on.
+
+**What the lock can't do.** It doesn't stop someone who controls the server or the database.
+
 ## Secrets
 
 Passwords and private keys can be set and never read back. The API answers an empty value and whether one
