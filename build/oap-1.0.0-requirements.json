@@ -148,9 +148,10 @@
    "checks": [],
    "partial": [
     "tests/unit/test_r93_r95_provider_check.py::test_a_provider_whose_multi_factor_values_arent_listed_cant_be_turned_on",
-    "tests/unit/test_r93_r95_provider_check.py::test_the_read_says_listed_not_listed_or_unknown_and_never_the_confirmation"
+    "tests/unit/test_r93_r95_provider_check.py::test_the_read_says_listed_not_listed_or_unknown_and_never_the_confirmation",
+    "tests/unit/test_provider_mfa_values.py::"
    ],
-   "still_owed": "R95 (1) to (6): the sign-in refusal without a multi-factor value, refused tries recorded, oap provider-mfa-values under an access grant (R114) (5.9); (7) is built"
+   "still_owed": "R95 (3): a refused sign-in recorded as a refused try in R108's own store (step 5.10; today it is a security log event and makes no session); (4) and R93 (2): the setup record's contents and the handover check that refuses a provider with no listed proof and records the test sign-ins with and without it (5.9); (6): the write lock's state (R115, step 5.11) for the rules that apply only while it is on (built against a stand-in, auth/provider_mfa.WRITE_LOCK_ON); whether LabLynx OpenSocial's values are recorded in a customer's setup record is a fact for each installation (task 1168 q7 answered by Umar, task 1177 #444). Built: (1) and (2) the sign-in counts only the values listed for its own provider in the setup record or its newest checked entry, never the process setting, never a value that never means multi-factor; (3) fresh sign-in; (4) a provider with no listed values signs nobody in; (5) nothing turns it off; (6) oap provider-mfa-values under an approved grant that names the command and every detail, add-only, audited, refused whole on any difference, never with an entry last changed by a grant's key; (7) the read."
   },
   "R96": {
    "checks": []
@@ -212,9 +213,10 @@
   "R114": {
    "checks": [],
    "partial": [
-    "tests/unit/test_access_grants.py::"
+    "tests/unit/test_access_grants.py::",
+    "tests/unit/test_provider_mfa_values.py::"
    ],
-   "still_owed": "R114 (1): matching a use against a grant's details for oap provider-mfa-values (the command is R95 (6), not built) and for USR-03 and USR-04 under the write lock (R115 (3a), step 5.11); (4): each use recorded as R107 says (step 5.10; today every use and refused try is an audit row); (8) (b): a way of sending codes other than the installation's own mail; the handover check that each approver's test code was received (R93 (2), A131); (8): the R115 (9) marks (step 5.11). Built: the record, the five routes, the six commands, mint-key --grant, the end at the end time decided on every request, the proof of (9), the setup test code."
+   "still_owed": "R114 (1): matching a use against a grant's details for USR-03 and USR-04 under the write lock (R115 (3a), step 5.11); (4): each use recorded as R107 says (step 5.10; today every use and refused try is an audit row); (8) (b): a way of sending codes other than the installation's own mail; the handover check that each approver's test code was received (R93 (2), A131); (8): the R115 (9) marks (step 5.11). Built: the record, matching the use of oap provider-mfa-values against every detail its grant names (R95 (6)), the five routes, the six commands, mint-key --grant, the end at the end time decided on every request, the proof of (9), the setup test code."
   },
   "R115": {
    "checks": []
