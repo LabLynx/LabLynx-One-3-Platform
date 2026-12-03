@@ -40,6 +40,11 @@ CONNECTIONS = (
      "exception_allowed": True},
     {"id": "outside-audit-copy", "name": "Outside audit copy (S3 compatible)", "modules": ("oap/audit/outside.py",),
      "rule": "https only, certificate and name always checked.", "exception_allowed": True},
+    {"id": "grant-code-sender", "name": "Access grant codes by another way the customer names",
+     "modules": ("oap/auth/grants.py",),
+     "rule": "No connection of its own: runs the customer's program (OAP_GRANT_CODE_SENDER) with the message on its input; "
+             "what that program connects to is the customer's own, and a failure is shown and recorded.",
+     "exception_allowed": False},
     {"id": "address-check", "name": "Checked outbound requests (shared code)", "modules": ("oap/outbound.py",),
      "rule": "Carries the requests of the two lines above it; refuses the server's own network.",
      "exception_allowed": False},

@@ -549,8 +549,10 @@ change the idle and total sign-in limits (`autologout_time`, `cookie_validity_ti
 revoke any API key, their own included. Each of these is checked as a whole request: one that also changes anything else
 is refused and changes nothing. No account is made at sign-in while locked. In a lockout, a key made under an approved
 access grant can give or remove the site administrator right, correct an active administrator's address, or make a
-replacement account, each exactly as the grant names it (its `access.details.lockout`). These changes work only while
-read-only is off.
+replacement account, or replace a failed sign-in provider (add the new provider, turn it on, name it for first sign-ins and
+turn the failed one off), each exactly as the grant names it (its `access.details.lockout`). For a provider, the grant names
+the failed provider, the new provider's identifier, address and certificate fingerprint, and the customer's confirmation.
+These changes work only while read-only is off.
 
 **Read-only is separate.** A write needs both the lock and read-only to allow it. Turning read-only off never opens the
 lock, and setting a time never changes read-only. A request to turn read-only on that is refused only because the lock

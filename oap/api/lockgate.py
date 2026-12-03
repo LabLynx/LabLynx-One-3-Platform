@@ -19,9 +19,16 @@ each checked as a WHOLE request: one that also holds any other field, action or 
 (a) to (d) need a site administrator in their own signed-in session. A grant's key can do only (e)'s changes. The routes
 of (3a) work only while read_only is off (R115 (8)).
 
-(a)'s refusal of an account is X-62 (R113). NOT BUILT HERE (owed): (e)'s use of (c)'s
-provider routes to replace a failed provider (C55), which needs the grant's provider details and the customer's
-confirmation; a grant key's use of (c) is refused until then.
+(a)'s refusal of an account is X-62 (R113). (e)'s use of (c)'s provider routes (C55, R114 (1)): a grant's key may use
+IDP-02 and IDP-04 only to replace a failed provider, as the grant's lockout list names it:
+          {"route": "PROVIDER", "failed": "<entityid>", "no_administrator_can_sign_in": true,
+           "new": {"entityid": "...", "address": "https://...", "fingerprint": "<sha256 of the certificate>"},
+           "confirmation": {"by": "<the customer's named contact>", "at": "<time>"}}
+Each request may only add the new provider (its identifier, an address under the grant's address, its certificate with
+the grant's fingerprint), turn it on or name it for first sign-ins (R93 (3)'s check, made by someone other than the
+changer, and the multi-factor values already listed, still apply in the route), or turn the failed one off. Anything
+else, removing a provider and the metadata-source routes included, is refused whole. `oap provider-mfa-values` is never
+part of it.
 """
 from .. import errors, writelock
 from ..people import site as site_mod
@@ -136,7 +143,77 @@ def idp(c, body, kw):
     """(c): the sign-in provider routes, by a site administrator in their own session. R93's check still applies in the
     route itself."""
     _base(c)
+    if c.principal.grant is not None:
+        return _provider_replacement(c, body, kw)
     _need_admin_session(c)
+
+
+_NEW_KEYS = frozenset(("name", "entityid", "enabled", "certs", "endpoints", "first_sign_in", "check"))
+_ON_KEYS = frozenset(("enabled", "first_sign_in", "check"))
+_OFF_KEYS = frozenset(("enabled", "first_sign_in_to"))
+
+
+def _replacement_item(p):
+    for x in _lockout(p):
+        new, conf = x.get("new"), x.get("confirmation")
+        if (x.get("route") == "PROVIDER" and str(x.get("failed") or "").strip()
+                and x.get("no_administrator_can_sign_in") is True and isinstance(new, dict) and isinstance(conf, dict)
+                and all(str(new.get(k) or "").strip() for k in ("entityid", "address", "fingerprint"))
+                and str(new["address"]).startswith("https://")
+                and str(conf.get("by") or "").strip() and str(conf.get("at") or "").strip()):
+            return x
+    return None
+
+
+def _provider_replacement(c, body, kw):
+    """(e) with C55: a grant's key replaces a failed provider, exactly as the grant names the replacement."""
+    from ..people import setup_record as SR
+    item = _replacement_item(c.principal)
+    if item is None:
+        raise _refused(c, "The grant doesn't name a provider replacement (the failed provider, that no administrator can "
+                          "sign in, the new provider's identifier, address and certificate fingerprint, and the "
+                          "customer's confirmation).")
+    new = item["new"]
+    method, path = c.request.method, c.request.url.path
+    if "idps_sources" in path:
+        raise _refused(c, "A grant's key can't use the metadata-source routes while the lock is on.")
+    if not isinstance(body, dict):
+        body = {}
+    fp = str(new["fingerprint"]).strip().lower().replace(":", "")
+    if method == "POST":
+        extra = set(body) - _NEW_KEYS
+        if extra:
+            raise _refused(c, "A provider replacement may add only the new provider's own details.")
+        if str(body.get("entityid") or "").strip() != str(new["entityid"]).strip():
+            raise _refused(c, "The grant names a different new provider.")
+        certs = body.get("certs") or []
+        pems = [x if isinstance(x, str) else (x or {}).get("x509") for x in certs]
+        if not pems or any(not x or SR._fp(x) != fp for x in pems):
+            raise _refused(c, "The new provider's certificate isn't the one the grant names.")
+        eps = body.get("endpoints") or []
+        base = str(new["address"])
+        if not eps or any(not str((e or {}).get("location") or "").startswith(base) for e in eps):
+            raise _refused(c, "The new provider's address isn't the one the grant names.")
+        return
+    if method == "PATCH":
+        with c.pool.tx(readonly=True) as tx:
+            row = tx.one("SELECT entityid FROM oap.idps WHERE id = :i", i=kw.get("idp_id"))
+            certs = [r["x509"] for r in tx.all("SELECT x509 FROM oap.idp_certs WHERE idp_id = :i", i=kw.get("idp_id"))]
+        if row is None:
+            return                                   # the route answers not found
+        if row["entityid"] == new["entityid"]:
+            if set(body) - _ON_KEYS or not body or ("enabled" in body and str(body["enabled"]).lower() not in ("1", "true", "on", "yes")):
+                raise _refused(c, "The new provider may only be turned on or named for first sign-ins.")
+            if not certs or any(SR._fp(x) != fp for x in certs):
+                raise _refused(c, "The new provider's certificate isn't the one the grant names.")
+            return
+        if row["entityid"] == item["failed"]:
+            if set(body) - _OFF_KEYS or str(body.get("enabled", "x")).lower() not in ("0", "false", "off", "no"):
+                raise _refused(c, "The failed provider may only be turned off.")
+            return
+        raise _refused(c, "The grant doesn't name this provider.")
+    raise _refused(c, "A provider replacement may only add the new provider, turn it on, name it for first sign-ins or "
+                      "turn the failed one off.")
 
 
 def key03(c, body, kw):

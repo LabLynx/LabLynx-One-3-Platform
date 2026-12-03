@@ -387,16 +387,18 @@
   },
   {
    "requirement": "#103 R114",
-   "state": "partial",
-   "checks": [],
-   "partial": [
+   "state": "checked",
+   "checks": [
     "tests/unit/test_access_grants.py::",
     "tests/unit/test_write_lock.py::test_3a_e_a_grants_key_makes_only_the_changes_its_grant_names",
+    "tests/unit/test_write_lock.py::test_3a_e_a_grants_key_replaces_a_failed_provider_exactly_as_the_grant_names_it",
+    "tests/unit/test_write_lock.py::test_3a_e_a_grant_without_the_provider_details_gets_no_provider_change",
     "tests/unit/test_provider_mfa_values.py::",
     "tests/unit/test_r93_handover.py::"
    ],
+   "partial": [],
    "owed": [],
-   "still_owed": "R114 (1): matching a use against a grant's details for the provider routes under the write lock (R115 (3a) (e), C55); (8) (b): a way of sending codes other than the installation's own mail; (built in handover.py: the handover check that each approver's test code was received). Built: the record, matching the use of oap provider-mfa-values against every detail its grant names (R95 (6)), the five routes, the six commands, mint-key --grant, the end at the end time decided on every request, the proof of (9), the setup test code, USR-03 and USR-04 matched against the grant's details under the write lock, the R115 (9) marks (step 5.11), and each use recorded as R107 says (step 5.10)."
+   "still_owed": "nothing for this item. Built: the record, the five routes, the six commands, mint-key --grant, the end at the end time decided on every request, the proof of (9), codes sent by the installation's mail or by another way the customer names (OAP_GRANT_CODE_SENDER; tested with a stand-in program, no real messaging service), the setup test code and the handover check that each approver's test code was received by the way the record now names, USR-03 and USR-04 matched against the grant's details under the write lock, a failed provider's replacement matched against the grant's provider details, oap provider-mfa-values matched against every detail its grant names, the R115 (9) marks, and each use recorded as R107 says."
   },
   {
    "requirement": "#103 R115",
@@ -413,24 +415,24 @@
   },
   {
    "requirement": "#103 R116",
-   "state": "partial",
-   "checks": [],
-   "partial": [
-    "tests/unit/test_r93_handover.py::",
-    "tests/unit/test_r116_guides.py::"
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_r116_guides.py::",
+    "tests/unit/test_r93_handover.py::"
    ],
+   "partial": [],
    "owed": [],
-   "still_owed": "R116 (2): built: the record's told_email_rules field and the handover refusal (test_r93_handover.py, test_r116_guides.py). R116 (1) and (3) are the guides' own checks."
+   "still_owed": "nothing for this item. (1) and (3) are the guides' own checks; (2) is the record's told_email_rules field and the handover refusal."
   },
   {
    "requirement": "#103 R117",
-   "state": "partial",
-   "checks": [],
-   "partial": [
+   "state": "checked",
+   "checks": [
     "tests/unit/test_r117_private_links.py::",
     "tests/unit/test_r117_recalculation.py::",
     "tests/unit/test_calculated_fields_evaluator.py::"
    ],
+   "partial": [],
    "owed": [],
    "still_owed": "nothing for this item. Done: the view's access entry names the linked records whose values it shows, saved before anything is shown (R107); every JSON record answer, the history, the extended search and where-found, the structured query (filters, grouping, order, totals), exports and printable copies, saved archives withheld, a reader's save never clears or overwrites a hidden value, and recalculation from frozen copies in the same save when Calculated Fields is on for the team (#9 R2, R81, R82; the Platform's own evaluator, oap/records/evaluator.py, passes #9 R81's worked examples, docs/design/calculated-fields-examples.json), on the record save and the field route, which an application's page and its imports both write through."
   },

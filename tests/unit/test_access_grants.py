@@ -407,3 +407,63 @@ def test_every_read_under_a_grant_is_recorded_as_r107_says_and_names_the_grant(r
     entry = rows[1]
     assert entry["detail"]["grant"] == gid and entry["record_id"] == eid and entry["api_key_id"] is not None
     assert entry["detail"]["records"] == [[1, eid]] and entry["detail"]["access"] == "view"
+
+
+# --------------------------------------------- R114 (8) (b): a way the customer names, other than the installation's mail
+OTHER = {"requesters": [{"name": "Alice Test", "email": "alice@example.com", "contact": "+1 555 0100"}],
+         "approvers": [{"name": "Bob Test", "email": "bob@example.com",
+                        "code_to": {"method": "other", "via": "the customer's chat service", "address": "@bob"}},
+                       {"name": "Bea Test", "email": "bea@example.com",
+                        "code_to": {"method": "mail", "address": "bea-codes@example.com"}}]}
+
+
+def test_another_way_of_receiving_a_code_must_be_named_and_has_its_own_contact():
+    from oap import errors
+    ok = {"access": OTHER}
+    assert [a["code_to"]["method"] for a in grants.people(ok)[1]] == ["other", "mail"]
+    bad = json.loads(json.dumps(ok))
+    del bad["access"]["approvers"][0]["code_to"]["via"]
+    with pytest.raises(errors.OAPError):
+        grants.people(bad)                                    # "other" without saying what it is
+    bad = json.loads(json.dumps(ok))
+    bad["access"]["approvers"][0]["code_to"]["method"] = "carrier-pigeon"
+    with pytest.raises(errors.OAPError):
+        grants.people(bad)
+
+
+def test_a_test_code_goes_by_the_other_way_and_the_record_of_it_names_the_way(cfg, pool, monkeypatch):
+    sent = []
+    monkeypatch.setattr(grants, "DELIVER", lambda cfg, tx, method, address, subject, text, via=None: sent.append(
+        {"method": method, "to": address, "via": via, "text": text}))
+    rec = {"access": OTHER}
+    with pool.tx() as tx:
+        res = grants.test_code(tx, cfg, rec, "bob@example.com")
+    assert res["delivered"] and res["method"] == "other" and res["sent_to"] == "@bob"
+    assert sent[0]["via"] == "the customer's chat service" and sent[0]["method"] == "other"
+    code = re.search(r"\b(\d{%d})\b" % grants.CODE_DIGITS, sent[0]["text"]).group(1)
+    assert code not in json.dumps(res)
+    with pool.tx() as tx:
+        out = grants.test_code(tx, cfg, rec, "bob@example.com", code=code)
+        row = tx.one("SELECT detail FROM oap.audit_events WHERE category = 'access_grant.code_test' "
+                     "AND detail->>'approver' = 'bob@example.com' ORDER BY id DESC LIMIT 1")
+    assert out["matched"] is True and row["detail"]["method"] == "other" and row["detail"]["sent_to"] == "@bob"
+
+
+def test_the_real_other_way_runs_the_customers_program_with_the_code_only_on_its_input(cfg, tmp_path):
+    log = tmp_path / "log"
+    prog = tmp_path / "send.sh"
+    prog.write_text('#!/bin/sh\necho "args:$1|$2" > %s\ncat >> %s\nenv >> %s\n' % (log, log, log))
+    prog.chmod(0o755)
+    cfg.extra["OAP_GRANT_CODE_SENDER"] = str(prog)
+    try:
+        grants._deliver_other(cfg, "@bob", "chat", "subject", "your code is 12345678")
+        seen = log.read_text()
+        assert "args:chat|@bob" in seen and "your code is 12345678" in seen
+        assert seen.count("12345678") == 1                   # not in an argument or the environment
+        prog.write_text("#!/bin/sh\nexit 3\n")
+        with pytest.raises(RuntimeError, match="stopped with code 3"):
+            grants._deliver_other(cfg, "@bob", "chat", "s", "t")
+    finally:
+        cfg.extra.pop("OAP_GRANT_CODE_SENDER", None)
+    with pytest.raises(RuntimeError, match="no program is set up"):
+        grants._deliver_other(cfg, "@bob", "chat", "s", "t")      # nothing set up: a failed delivery, shown and recorded

@@ -11,7 +11,8 @@ WHO. The installation's setup record (people/setup_record.py, R93 (2)) names the
     "access": {"requesters": [{"name": "...", "email": "...", "contact": "<a contact already on file>"}],
                "approvers":  [{"name": "...", "email": "...", "code_to": {"method": "mail", "address": "..."}}]}
 
-At least two approvers, each with their own way of receiving a code, and no one named as both a requester and an
+A way is "mail" (the installation's own outgoing mail) or "other" (with "via", the customer's name for it; the program
+OAP_GRANT_CODE_SENDER sends it, see _deliver_other). At least two approvers, each with their own way of receiving a code, and no one named as both a requester and an
 approver. Without that, no grant is requested.
 
 THE STEPS (R114 (8)), each with one named route or command:
@@ -53,7 +54,7 @@ from ..db import jsonb
 CODE_LIFE = dt.timedelta(hours=24)
 CODE_TRIES = 5                   # wrong codes before a code stops working (a resend makes a new one)
 CODE_DIGITS = 8
-METHODS = ("mail",)              # the installation's own outgoing mail, which R47's notification emails use
+METHODS = ("mail", "other")      # "mail": the installation's own outgoing mail (R47); "other": a way the customer names (R114 (8) (b))
 MAX_ROUTES = 50
 SYSTEM = audit.Actor(kind="system")
 NO_RECORD = ("This installation's setup record doesn't name who may ask for access and who may approve it (#103 R93 (2), "
@@ -84,6 +85,9 @@ def people(record):
         if to.get("method") not in METHODS or not _norm(to.get("address")):
             raise errors.OAPError(503, "The setup record names an approver with no way of receiving a code (%s)."
                                   % p.get("name", ""))
+        if to["method"] == "other" and not str(to.get("via") or "").strip():
+            raise errors.OAPError(503, "The setup record names an approver's other way of receiving a code without "
+                                       "saying what it is (%s)." % p.get("name", ""))
         ways.add((to["method"], _norm(to["address"])))
     if not req or len(app) < 2 or len(ways) < len(app):
         raise errors.OAPError(503, NO_RECORD + " It needs at least one requester and two approvers, each with their own "
@@ -239,14 +243,31 @@ def _hash(salt, code):
     return hashlib.sha256(bytes(salt) + str(code).encode()).digest()
 
 
-def deliver(cfg, tx, method, address, subject, text):
+def deliver(cfg, tx, method, address, subject, text, via=None):
     """Send a code by the method the setup record names: the installation's own outgoing mail, sent at once and never
     queued, so the code is in no record. Raises on any failure; the words of the failure never hold the code."""
+    if method == "other":
+        return _deliver_other(cfg, address, via, subject, text)
     from .. import mail
     if method != "mail":
         raise RuntimeError("no such way of sending a code: %s" % method)
     settings = mail.settings(tx, cfg)
     mail.send(settings, mail.build(settings, address, subject, text))
+
+
+def _deliver_other(cfg, address, via, subject, text):
+    """Another way the customer names (R114 (8) (b)): the program the customer's installer set up for it
+    (OAP_GRANT_CODE_SENDER, a path) runs once with the way's name and the contact as its two arguments and the message
+    on its standard input, so the code is in no argument, environment or log. It makes no network connection here;
+    what the program does is the customer's own. A missing program, a failure or a timeout is a failed delivery."""
+    import subprocess
+    path = ((getattr(cfg, "extra", None) or {}).get("OAP_GRANT_CODE_SENDER") or "").strip()
+    if not path:
+        raise RuntimeError("no program is set up for sending codes by %s (OAP_GRANT_CODE_SENDER)" % (via or "that way"))
+    r = subprocess.run([path, str(via or ""), address], input=text.encode(), capture_output=True, timeout=60, check=False,
+                       env={"PATH": "/usr/bin:/bin"})
+    if r.returncode != 0:
+        raise RuntimeError("the sending program stopped with code %d" % r.returncode)
 
 
 DELIVER = deliver        # tests replace this with a stand-in; nothing else does
@@ -266,7 +287,10 @@ def _send_one(tx, cfg, approver, grant_id, purpose):
                 "in 24 hours. If you don't approve it, do nothing." % (grant_id, code, grant_id))
     error = None
     try:
-        DELIVER(cfg, tx, to["method"], to["address"], "LabLynx OAP access grant code", text)
+        if to["method"] == "mail":
+            DELIVER(cfg, tx, to["method"], to["address"], "LabLynx OAP access grant code", text)
+        else:
+            DELIVER(cfg, tx, to["method"], to["address"], "LabLynx OAP access grant code", text, via=to.get("via"))
     except Exception as ex:  # noqa: BLE001 - a failed delivery is shown and recorded, never the code
         error = ("%s: %s" % (type(ex).__name__, str(ex)))[:300].replace(code, "********")
     digest = _hash(salt, code)
@@ -425,7 +449,8 @@ def test_code(tx, cfg, record, approver_email, code=None):
            "matched": hit is not None}
     audit.write(tx, SYSTEM, "access_grant.code_test", target="access_grant",
                 detail={"approver": _norm(who["email"]), "matched": hit is not None,
-                        "sent_to": hit["sent_to"] if hit else None})
+                        "sent_to": hit["sent_to"] if hit else None,
+                        "method": hit["method"] if hit else None})
     return out
 
 
