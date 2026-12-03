@@ -3421,5 +3421,33 @@
   "perm": "sysadmin",
   "probes": [],
   "caps": []
+ },
+ {
+  "id": "X-53",
+  "family": "X",
+  "method": "GET",
+  "path": "/api/v2/oap/installation-write-lock",
+  "summary": "The installation write lock's time and a one-use number (Core's write-lock credential only)",
+  "params": "",
+  "body": "",
+  "response": "{writes_until (ISO 8601, or null: locked), locked, number (one use; ends the one before it)}",
+  "codes": "200,403",
+  "perm": "Core's write-lock credential (Authorization: Bearer oapwl_...)",
+  "probes": [],
+  "caps": []
+ },
+ {
+  "id": "X-54",
+  "family": "X",
+  "method": "PUT",
+  "path": "/api/v2/oap/installation-write-lock",
+  "summary": "Set the time writes are allowed until (Core's write-lock credential only)",
+  "params": "",
+  "body": "writes_until (ISO 8601 with zone, or \"now\"), number (the newest from GET), issued_at? (the signed answer's issue time), note? (at most 200 characters)",
+  "response": "{writes_until, locked}",
+  "codes": "200,400,403,503",
+  "perm": "Core's write-lock credential (Authorization: Bearer oapwl_...)",
+  "probes": [],
+  "caps": []
  }
 ]

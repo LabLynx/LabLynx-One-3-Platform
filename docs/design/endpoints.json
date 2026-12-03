@@ -25,7 +25,8 @@
   "notes": "extended=1 searches for the text '1' (reproduced). With format=, answers a file (sync up to 500 records; above that 413 and the caller uses /exports). An unknown order or sort, a limit that is not a number, and a limit below -1 or above 10000 answer 400, where 2.x falls back to its default list (D31). limit=-1 answers everything up to 10000 rows, and a larger list is cut at 10000 (#103 v25).",
   "caps": [],
   "family": "REC",
-  "act_for": true
+  "act_for": true,
+  "lock": "open"
  },
  {
   "id": "REC-02",
@@ -48,7 +49,8 @@
   "notes": "From a template: body, metadata, category, status, tags, steps, links and the template's *_target permissions are copied. team in the body is honored for team admins of that team (D06). Open to an application's key acting for a named person (R65): the key sends X-OAP-Act-For (the person's user id) and X-OAP-Act-Team (the team they act in). A team-scope key stays in the team named: another team in the body answers as a team that does not exist, and a template of another team as one that does not exist (R65 (6)). An acting request takes only title, date, body, category, status, rating, metadata, template, team and canwrite, whose base may be at most 30 and whose lists, under a team-scope key, stay in the team: anything else, a value that cannot be read and an id no table can hold get one 403 and change nothing (R65 (9)). A team-scope key leaves behind a template's link to another team (R65 (6)). The route needs api:entries.write or api:items.write, or api:templates.write for the two template kinds (R65 (8)).",
   "caps": [],
   "family": "REC",
-  "act_for": true
+  "act_for": true,
+  "lock": "locked"
  },
  {
   "id": "REC-03",
@@ -73,7 +75,8 @@
   "notes": "A record at state 3 is still readable by id (reproduced).",
   "caps": [],
   "family": "REC",
-  "act_for": true
+  "act_for": true,
+  "lock": "open"
  },
  {
   "id": "REC-04",
@@ -120,7 +123,8 @@
   "caps": [],
   "family": "REC",
   "act_for": true,
-  "job": true
+  "job": true,
+  "lock": "locked"
  },
  {
   "id": "REC-05",
@@ -138,7 +142,8 @@
   ],
   "notes": "Copy's title gets ' I' appended; tags, body, links, steps copied, dated today; files only with copyFiles (reproduced). The copy keeps the source's canread_is_immutable and canwrite_is_immutable, and its record.create row names the flags it took (R68).",
   "caps": [],
-  "family": "REC"
+  "family": "REC",
+  "lock": "locked"
  },
  {
   "id": "REC-06",
@@ -158,7 +163,8 @@
   ],
   "notes": "Deleting an already deleted record answers 204 (D18).",
   "caps": [],
-  "family": "REC"
+  "family": "REC",
+  "lock": "locked"
  },
  {
   "id": "TAG-01",
@@ -175,7 +181,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "TAG"
+  "family": "TAG",
+  "lock": "open"
  },
  {
   "id": "TAG-02",
@@ -194,7 +201,8 @@
   "notes": "",
   "caps": [],
   "family": "TAG",
-  "act_for": true
+  "act_for": true,
+  "lock": "locked"
  },
  {
   "id": "TAG-03",
@@ -211,7 +219,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "TAG"
+  "family": "TAG",
+  "lock": "locked"
  },
  {
   "id": "STP-01",
@@ -228,7 +237,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "STP"
+  "family": "STP",
+  "lock": "open"
  },
  {
   "id": "STP-02",
@@ -246,7 +256,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "STP"
+  "family": "STP",
+  "lock": "locked"
  },
  {
   "id": "STP-03",
@@ -264,7 +275,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "STP"
+  "family": "STP",
+  "lock": "locked"
  },
  {
   "id": "STP-04",
@@ -281,7 +293,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "STP"
+  "family": "STP",
+  "lock": "locked"
  },
  {
   "id": "CMT-01",
@@ -299,7 +312,8 @@
   "notes": "",
   "caps": [],
   "family": "CMT",
-  "act_for": true
+  "act_for": true,
+  "lock": "open"
  },
  {
   "id": "CMT-02",
@@ -319,7 +333,8 @@
   "caps": [],
   "family": "CMT",
   "act_for": true,
-  "job": true
+  "job": true,
+  "lock": "locked"
  },
  {
   "id": "CMT-03",
@@ -336,7 +351,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "CMT"
+  "family": "CMT",
+  "lock": "open"
  },
  {
   "id": "CMT-04",
@@ -353,7 +369,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "CMT"
+  "family": "CMT",
+  "lock": "locked"
  },
  {
   "id": "CMT-05",
@@ -370,7 +387,8 @@
   ],
   "notes": "Leaves the list; kept internally with deleted_at and in the audit log.",
   "caps": [],
-  "family": "CMT"
+  "family": "CMT",
+  "lock": "locked"
  },
  {
   "id": "UPL-01",
@@ -388,7 +406,8 @@
   "notes": "",
   "caps": [],
   "family": "UPL",
-  "act_for": true
+  "act_for": true,
+  "lock": "open"
  },
  {
   "id": "UPL-02",
@@ -407,7 +426,8 @@
   "notes": "SHA-256 computed while streaming; max size from site config (default 100 MB).",
   "caps": [],
   "family": "UPL",
-  "act_for": true
+  "act_for": true,
+  "lock": "locked"
  },
  {
   "id": "UPL-03",
@@ -425,7 +445,8 @@
   "notes": "",
   "caps": [],
   "family": "UPL",
-  "act_for": true
+  "act_for": true,
+  "lock": "open"
  },
  {
   "id": "UPL-04",
@@ -442,7 +463,8 @@
   ],
   "notes": "The old version moves to state 2 and stays readable; version chain via replaces_id.",
   "caps": [],
-  "family": "UPL"
+  "family": "UPL",
+  "lock": "locked"
  },
  {
   "id": "UPL-05",
@@ -459,7 +481,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "UPL"
+  "family": "UPL",
+  "lock": "locked"
  },
  {
   "id": "UPL-06",
@@ -476,7 +499,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "UPL"
+  "family": "UPL",
+  "lock": "locked"
  },
  {
   "id": "UPL-07",
@@ -493,7 +517,8 @@
   ],
   "notes": "Not under /api/v2; keeps migrated bodies byte-identical (section 5.4).",
   "caps": [],
-  "family": "UPL"
+  "family": "UPL",
+  "lock": "open"
  },
  {
   "id": "REV-01",
@@ -510,7 +535,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "REV"
+  "family": "REV",
+  "lock": "open"
  },
  {
   "id": "REV-02",
@@ -527,7 +553,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "REV"
+  "family": "REV",
+  "lock": "open"
  },
  {
   "id": "REV-03",
@@ -544,7 +571,8 @@
   ],
   "notes": "Restoring stores the current body as a new revision first.",
   "caps": [],
-  "family": "REV"
+  "family": "REV",
+  "lock": "locked"
  },
  {
   "id": "LNK-01",
@@ -561,7 +589,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "LNK"
+  "family": "LNK",
+  "lock": "open"
  },
  {
   "id": "LNK-07",
@@ -578,7 +607,8 @@
   ],
   "notes": "The body form of LNK-02: the target is named in the body (id or target) instead of the path, with {links} one of experiments_links or items_links.",
   "caps": [],
-  "family": "LNK"
+  "family": "LNK",
+  "lock": "locked"
  },
  {
   "id": "LNK-02",
@@ -595,7 +625,8 @@
   ],
   "notes": "Body forms {id} and {target} also accepted (D15).",
   "caps": [],
-  "family": "LNK"
+  "family": "LNK",
+  "lock": "locked"
  },
  {
   "id": "LNK-03",
@@ -612,7 +643,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "LNK"
+  "family": "LNK",
+  "lock": "locked"
  },
  {
   "id": "LNK-04",
@@ -629,7 +661,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "LNK"
+  "family": "LNK",
+  "lock": "open"
  },
  {
   "id": "LNK-05",
@@ -647,7 +680,8 @@
   "notes": "Body forms {id} and {target} also accepted (D15).",
   "caps": [],
   "family": "LNK",
-  "act_for": true
+  "act_for": true,
+  "lock": "locked"
  },
  {
   "id": "LNK-06",
@@ -664,7 +698,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "LNK"
+  "family": "LNK",
+  "lock": "locked"
  },
  {
   "id": "RQA-01",
@@ -681,7 +716,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "RQA"
+  "family": "RQA",
+  "lock": "open"
  },
  {
   "id": "RQA-02",
@@ -699,7 +735,8 @@
   "notes": "Creates a notification for the target. Under a team-scope key a person who is not an active member of the team named answers as a person who does not exist (R65 (6)).",
   "caps": [],
   "family": "RQA",
-  "act_for": true
+  "act_for": true,
+  "lock": "locked"
  },
  {
   "id": "RQA-03",
@@ -716,7 +753,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "RQA"
+  "family": "RQA",
+  "lock": "locked"
  },
  {
   "id": "RQA-04",
@@ -733,7 +771,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "RQA"
+  "family": "RQA",
+  "lock": "locked"
  },
  {
   "id": "MISC-01",
@@ -750,7 +789,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "MISC"
+  "family": "MISC",
+  "lock": "open"
  },
  {
   "id": "MISC-02",
@@ -767,7 +807,8 @@
   ],
   "notes": "A limit that is not a number or is outside 0 to 10000 answers 400 (D31). At most 1000 names when no limit is given; limit=0 asks for no limit, as on a record list.",
   "caps": [],
-  "family": "MISC"
+  "family": "MISC",
+  "lock": "open"
  },
  {
   "id": "EVT-01",
@@ -785,7 +826,8 @@
   "notes": "",
   "caps": [],
   "family": "EVT",
-  "act_for": true
+  "act_for": true,
+  "lock": "open"
  },
  {
   "id": "EVT-02",
@@ -802,7 +844,8 @@
   ],
   "notes": "409 when the slot overlaps and overlap is not allowed.",
   "caps": [],
-  "family": "EVT"
+  "family": "EVT",
+  "lock": "locked"
  },
  {
   "id": "EVT-03",
@@ -819,7 +862,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "EVT"
+  "family": "EVT",
+  "lock": "open"
  },
  {
   "id": "EVT-04",
@@ -838,7 +882,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "EVT"
+  "family": "EVT",
+  "lock": "locked"
  },
  {
   "id": "EVT-05",
@@ -855,7 +900,8 @@
   ],
   "notes": "Notifies affected people when notif_event_deleted is on.",
   "caps": [],
-  "family": "EVT"
+  "family": "EVT",
+  "lock": "locked"
  },
  {
   "id": "TEAM-01",
@@ -872,7 +918,8 @@
   ],
   "notes": "An application's key naming nobody reads this with api:teams.read, every team (R71).",
   "caps": [],
-  "family": "TEAM"
+  "family": "TEAM",
+  "lock": "open"
  },
  {
   "id": "TEAM-02",
@@ -890,7 +937,8 @@
   "notes": "An application's key naming nobody reads this with api:teams.read, for any team; a key whose scope is team reads only its own (R71).",
   "caps": [],
   "family": "TEAM",
-  "act_for": true
+  "act_for": true,
+  "lock": "open"
  },
  {
   "id": "TEAM-03",
@@ -907,7 +955,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "TEAM"
+  "family": "TEAM",
+  "lock": "locked"
  },
  {
   "id": "TEAM-04",
@@ -924,7 +973,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "TEAM"
+  "family": "TEAM",
+  "lock": "locked"
  },
  {
   "id": "TEAM-05",
@@ -941,7 +991,8 @@
   ],
   "notes": "400 'The team is not empty! Aborting deletion!' while it holds members or records (reproduced).",
   "caps": [],
-  "family": "TEAM"
+  "family": "TEAM",
+  "lock": "locked"
  },
  {
   "id": "LKP-01",
@@ -959,7 +1010,8 @@
   "notes": "An application's key naming nobody reads this with api:teams.read, for any team; a key whose scope is team reads only its own (R71). With state=all a record whose history moves onto or off a retired status can still name it (R79); without it the answer is the live rows only, as 2.x answers.",
   "caps": [],
   "family": "LKP",
-  "act_for": true
+  "act_for": true,
+  "lock": "open"
  },
  {
   "id": "LKP-02",
@@ -981,7 +1033,8 @@
   "caps": [],
   "family": "LKP",
   "act_for": true,
-  "job": true
+  "job": true,
+  "lock": "locked"
  },
  {
   "id": "LKP-03",
@@ -998,7 +1051,8 @@
   ],
   "notes": "An application's key naming nobody reads this with api:teams.read, for any team; a key whose scope is team reads only its own (R71).",
   "caps": [],
-  "family": "LKP"
+  "family": "LKP",
+  "lock": "open"
  },
  {
   "id": "LKP-04",
@@ -1023,7 +1077,8 @@
   "notes": "An acting request needs api:teams.write (R65 (8)).",
   "caps": [],
   "family": "LKP",
-  "act_for": true
+  "act_for": true,
+  "lock": "locked"
  },
  {
   "id": "LKP-05",
@@ -1043,7 +1098,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "LKP"
+  "family": "LKP",
+  "lock": "locked"
  },
  {
   "id": "GRP-01",
@@ -1061,7 +1117,8 @@
   "notes": "An application's key naming nobody reads this with api:teams.read, for any team; a key whose scope is team reads only its own (R71).",
   "caps": [],
   "family": "GRP",
-  "act_for": true
+  "act_for": true,
+  "lock": "open"
  },
  {
   "id": "GRP-02",
@@ -1078,7 +1135,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "GRP"
+  "family": "GRP",
+  "lock": "locked"
  },
  {
   "id": "GRP-03",
@@ -1096,7 +1154,8 @@
   ],
   "notes": "'action' is ignored, as in 2.x; userid+how is the membership form (reproduced).",
   "caps": [],
-  "family": "GRP"
+  "family": "GRP",
+  "lock": "locked"
  },
  {
   "id": "GRP-04",
@@ -1113,7 +1172,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "GRP"
+  "family": "GRP",
+  "lock": "locked"
  },
  {
   "id": "TTG-01",
@@ -1131,7 +1191,8 @@
   "notes": "",
   "caps": [],
   "family": "TTG",
-  "act_for": true
+  "act_for": true,
+  "lock": "open"
  },
  {
   "id": "TTG-02",
@@ -1148,7 +1209,8 @@
   ],
   "notes": "Onto a tag that exists: 400, and nothing changes.",
   "caps": [],
-  "family": "TTG"
+  "family": "TTG",
+  "lock": "locked"
  },
  {
   "id": "TTG-03",
@@ -1165,7 +1227,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "TTG"
+  "family": "TTG",
+  "lock": "locked"
  },
  {
   "id": "PRC-01",
@@ -1182,7 +1245,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "PRC"
+  "family": "PRC",
+  "lock": "open"
  },
  {
   "id": "PRC-02",
@@ -1199,7 +1263,8 @@
   ],
   "notes": "John Jones, 2026-11-10 (q186, \"Build it\"): 2.x 5.6.12's request and states (ProcurementState, ProcurementRequestParams). As 2.x, any member of the team changes a request (John Jones, 2026-11-10, q189 \"A. Any team member, as 2.x\"); anyone outside the team is refused 403. Every changed value is one audit event procurement.update with who, the field, the old value and the new (a state's words in detail). Anything but state, qty_received and body answers 400 Incorrect target parameter.",
   "caps": [],
-  "family": "PRC"
+  "family": "PRC",
+  "lock": "locked"
  },
  {
   "id": "PRC-03",
@@ -1216,7 +1281,8 @@
   ],
   "notes": "As 2.x, a cancel and never a delete, so the request's record can be trusted: state becomes 60 Cancelled, audited as procurement.update. Any member of the team, as 2.x (q189).",
   "caps": [],
-  "family": "PRC"
+  "family": "PRC",
+  "lock": "locked"
  },
  {
   "id": "USR-01",
@@ -1234,7 +1300,8 @@
   ],
   "notes": "A limit that is not a number or is outside 0 to 10000, or a negative offset, answers 400 (D31).",
   "caps": [],
-  "family": "USR"
+  "family": "USR",
+  "lock": "open"
  },
  {
   "id": "USR-02",
@@ -1252,7 +1319,8 @@
   "notes": "",
   "caps": [],
   "family": "USR",
-  "act_for": true
+  "act_for": true,
+  "lock": "open"
  },
  {
   "id": "USR-03",
@@ -1267,9 +1335,10 @@
   "probes": [
    "site.user-create"
   ],
-  "notes": "",
+  "notes": "Write lock (R115 (3a) (e)): while the lock is on, only the replacement account a grant names, with a key made under that grant: an ordinary user in one team.",
   "caps": [],
-  "family": "USR"
+  "family": "USR",
+  "lock": "(3a)"
  },
  {
   "id": "USR-04",
@@ -1291,9 +1360,10 @@
    "team.member-remove",
    "team.member-admin"
   ],
-  "notes": "",
+  "notes": "Write lock (R115 (3a)): while the lock is on, only action validate and valid_until, by a site administrator in their own signed-in session; and, with a key made under an access grant, is_sysadmin or an active administrator's email exactly as the grant names them ((3a) (e)). A request holding anything else is refused whole.",
   "caps": [],
-  "family": "USR"
+  "family": "USR",
+  "lock": "(3a)"
  },
  {
   "id": "USR-05",
@@ -1310,7 +1380,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "USR"
+  "family": "USR",
+  "lock": "locked"
  },
  {
   "id": "NTF-01",
@@ -1327,7 +1398,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "NTF"
+  "family": "NTF",
+  "lock": "open"
  },
  {
   "id": "NTF-02",
@@ -1344,7 +1416,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "NTF"
+  "family": "NTF",
+  "lock": "locked"
  },
  {
   "id": "NTF-03",
@@ -1361,7 +1434,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "NTF"
+  "family": "NTF",
+  "lock": "locked"
  },
  {
   "id": "SGK-01",
@@ -1378,7 +1452,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "SGK"
+  "family": "SGK",
+  "lock": "open"
  },
  {
   "id": "SGK-02",
@@ -1395,7 +1470,8 @@
   ],
   "notes": "A previous active key moves to state 2; signatures made with it keep it in their archives.",
   "caps": [],
-  "family": "SGK"
+  "family": "SGK",
+  "lock": "locked"
  },
  {
   "id": "KEY-01",
@@ -1412,7 +1488,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "KEY"
+  "family": "KEY",
+  "lock": "open"
  },
  {
   "id": "KEY-02",
@@ -1429,7 +1506,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "KEY"
+  "family": "KEY",
+  "lock": "locked"
  },
  {
   "id": "KEY-03",
@@ -1444,9 +1522,10 @@
   "probes": [
    "oap.apikey-lifecycle"
   ],
-  "notes": "",
+  "notes": "Write lock (R115 (3a) (d)): while the lock is on, only a site administrator in their own signed-in session, for any key, their own included; no one else, not even for their own key.",
   "caps": [],
-  "family": "KEY"
+  "family": "KEY",
+  "lock": "(3a)"
  },
  {
   "id": "TODO-01",
@@ -1463,7 +1542,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "TODO"
+  "family": "TODO",
+  "lock": "open"
  },
  {
   "id": "TODO-02",
@@ -1480,7 +1560,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "TODO"
+  "family": "TODO",
+  "lock": "locked"
  },
  {
   "id": "TODO-03",
@@ -1497,7 +1578,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "TODO"
+  "family": "TODO",
+  "lock": "locked"
  },
  {
   "id": "TODO-04",
@@ -1514,7 +1596,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "TODO"
+  "family": "TODO",
+  "lock": "locked"
  },
  {
   "id": "FAV-01",
@@ -1531,7 +1614,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "FAV"
+  "family": "FAV",
+  "lock": "open"
  },
  {
   "id": "FAV-02",
@@ -1548,7 +1632,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "FAV"
+  "family": "FAV",
+  "lock": "locked"
  },
  {
   "id": "FAV-03",
@@ -1565,7 +1650,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "FAV"
+  "family": "FAV",
+  "lock": "locked"
  },
  {
   "id": "STU-01",
@@ -1582,7 +1668,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "STU"
+  "family": "STU",
+  "lock": "open"
  },
  {
   "id": "STU-02",
@@ -1599,7 +1686,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "STU"
+  "family": "STU",
+  "lock": "locked"
  },
  {
   "id": "STU-03",
@@ -1616,7 +1704,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "STU"
+  "family": "STU",
+  "lock": "locked"
  },
  {
   "id": "STU-04",
@@ -1633,7 +1722,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "STU"
+  "family": "STU",
+  "lock": "locked"
  },
  {
   "id": "STU-05",
@@ -1650,7 +1740,8 @@
   ],
   "notes": "2.x 5.6.12 answers it; 404 'Nothing to show with this id' when there is none",
   "caps": [],
-  "family": "STU"
+  "family": "STU",
+  "lock": "open"
  },
  {
   "id": "CMP-01",
@@ -1667,7 +1758,8 @@
   ],
   "notes": "A limit that is not a number or is outside 0 to 10000, or a negative offset, answers 400 (D31).",
   "caps": [],
-  "family": "CMP"
+  "family": "CMP",
+  "lock": "open"
  },
  {
   "id": "CMP-02",
@@ -1684,7 +1776,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "CMP"
+  "family": "CMP",
+  "lock": "open"
  },
  {
   "id": "CMP-03",
@@ -1701,7 +1794,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "CMP"
+  "family": "CMP",
+  "lock": "locked"
  },
  {
   "id": "CMP-04",
@@ -1718,7 +1812,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "CMP"
+  "family": "CMP",
+  "lock": "locked"
  },
  {
   "id": "CMP-05",
@@ -1735,7 +1830,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "CMP"
+  "family": "CMP",
+  "lock": "locked"
  },
  {
   "id": "CFG-01",
@@ -1752,7 +1848,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "CFG"
+  "family": "CFG",
+  "lock": "open"
  },
  {
   "id": "CFG-02",
@@ -1772,9 +1869,10 @@
    "site.sso",
    "site.storage"
   ],
-  "notes": "Unknown names answer 400 naming them. Settings that only applied to password sign-in are stored and have no effect (SSO only).",
+  "notes": "Unknown names answer 400 naming them. Settings that only applied to password sign-in are stored and have no effect (SSO only). Write lock (R115 (3a) (b)): while the lock is on, only autologout_time and cookie_validity_time (R42's idle and total limits), by a site administrator in their own signed-in session, and nothing else in the same request.",
   "caps": [],
-  "family": "CFG"
+  "family": "CFG",
+  "lock": "(3a)"
  },
  {
   "id": "IDP-01",
@@ -1791,7 +1889,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "IDP"
+  "family": "IDP",
+  "lock": "open"
  },
  {
   "id": "IDP-02",
@@ -1806,9 +1905,10 @@
   "probes": [
    "oap.idp"
   ],
-  "notes": "",
+  "notes": "Write lock (R115 (3a) (c)): while the lock is on, by a site administrator in their own signed-in session; R93 still applies. (e)'s replacement of a failed provider with a grant's key isn't built, so a grant's key is refused.",
   "caps": [],
-  "family": "IDP"
+  "family": "IDP",
+  "lock": "(3a)"
  },
  {
   "id": "IDP-03",
@@ -1825,7 +1925,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "IDP"
+  "family": "IDP",
+  "lock": "open"
  },
  {
   "id": "IDP-04",
@@ -1840,9 +1941,10 @@
   "probes": [
    "site.idp-edit"
   ],
-  "notes": "",
+  "notes": "Write lock (R115 (3a) (c)): while the lock is on, by a site administrator in their own signed-in session; R93 still applies. (e)'s replacement of a failed provider with a grant's key isn't built, so a grant's key is refused.",
   "caps": [],
-  "family": "IDP"
+  "family": "IDP",
+  "lock": "(3a)"
  },
  {
   "id": "IDP-05",
@@ -1857,9 +1959,10 @@
   "probes": [
    "oap.idp"
   ],
-  "notes": "",
+  "notes": "Write lock (R115 (3a) (c)): while the lock is on, by a site administrator in their own signed-in session; R93 still applies. (e)'s replacement of a failed provider with a grant's key isn't built, so a grant's key is refused.",
   "caps": [],
-  "family": "IDP"
+  "family": "IDP",
+  "lock": "(3a)"
  },
  {
   "id": "IDP-06",
@@ -1876,7 +1979,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "IDP"
+  "family": "IDP",
+  "lock": "open"
  },
  {
   "id": "IDP-07",
@@ -1891,9 +1995,10 @@
   "probes": [
    "oap.idp-source"
   ],
-  "notes": "",
+  "notes": "Write lock (R115 (3a) (c)): while the lock is on, by a site administrator in their own signed-in session; R93 still applies. (e)'s replacement of a failed provider with a grant's key isn't built, so a grant's key is refused.",
   "caps": [],
-  "family": "IDP"
+  "family": "IDP",
+  "lock": "(3a)"
  },
  {
   "id": "IDP-08",
@@ -1908,9 +2013,10 @@
   "probes": [
    "oap.idp-source"
   ],
-  "notes": "",
+  "notes": "Write lock (R115 (3a) (c)): while the lock is on, by a site administrator in their own signed-in session; R93 still applies. (e)'s replacement of a failed provider with a grant's key isn't built, so a grant's key is refused.",
   "caps": [],
-  "family": "IDP"
+  "family": "IDP",
+  "lock": "(3a)"
  },
  {
   "id": "IDP-09",
@@ -1925,9 +2031,10 @@
   "probes": [
    "oap.idp-source"
   ],
-  "notes": "",
+  "notes": "Write lock (R115 (3a) (c)): while the lock is on, by a site administrator in their own signed-in session; R93 still applies. (e)'s replacement of a failed provider with a grant's key isn't built, so a grant's key is refused.",
   "caps": [],
-  "family": "IDP"
+  "family": "IDP",
+  "lock": "(3a)"
  },
  {
   "id": "INF-01",
@@ -1945,7 +2052,8 @@
   "notes": "",
   "caps": [],
   "family": "INF",
-  "act_for": true
+  "act_for": true,
+  "lock": "open"
  },
  {
   "id": "EXP-01",
@@ -1962,7 +2070,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "EXP"
+  "family": "EXP",
+  "lock": "open"
  },
  {
   "id": "EXP-02",
@@ -1977,9 +2086,10 @@
   "probes": [
    "oap.export-queue"
   ],
-  "notes": "",
+  "notes": "Write lock (R115 (3)): open; creates and updates only the export job and its file.",
   "caps": [],
-  "family": "EXP"
+  "family": "EXP",
+  "lock": "open"
  },
  {
   "id": "EXP-03",
@@ -1996,7 +2106,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "EXP"
+  "family": "EXP",
+  "lock": "open"
  },
  {
   "id": "EXP-04",
@@ -2013,7 +2124,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "EXP"
+  "family": "EXP",
+  "lock": "locked"
  },
  {
   "id": "RPT-01",
@@ -2030,7 +2142,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "RPT"
+  "family": "RPT",
+  "lock": "open"
  },
  {
   "id": "BAT-01",
@@ -2047,7 +2160,8 @@
   ],
   "notes": "Every record changed is audited individually; the batch is one transaction. A locked record among those chosen answers 423 'This entry is locked.' to every action but forcelock, forceunlock, lock and unlock, and the description says how many are locked: nothing changes, and a team admin unlocks first. 2.x 5.6.12's own lists (experiments_tags, items_tags, users_experiments, users_resources) each choose one kind; its template lists are accepted empty and refused when they name anyone.",
   "caps": [],
-  "family": "BAT"
+  "family": "BAT",
+  "lock": "locked"
  },
  {
   "id": "IMP-01",
@@ -2064,7 +2178,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "IMP"
+  "family": "IMP",
+  "lock": "open"
  },
  {
   "id": "IMP-02",
@@ -2081,7 +2196,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "IMP"
+  "family": "IMP",
+  "lock": "locked"
  },
  {
   "id": "INS-01",
@@ -2098,7 +2214,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "INS"
+  "family": "INS",
+  "lock": "locked"
  },
  {
   "id": "X-01",
@@ -2115,7 +2232,8 @@
   ],
   "notes": "R12. Closes team.status-reorder and team.category-reorder. {lookup} is entries_status, items_status, entries_categories or items_categories (Charter 7.1, 7.2).",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "lock": "locked"
  },
  {
   "id": "X-02",
@@ -2132,7 +2250,8 @@
   ],
   "notes": "R12. application names the application a limited key belongs to, set from the credential and empty for every other caller. api_key_id combines with the other filters and answers 400 when it is not a number. A category with no dot returns the row of that name and the family under it, so category=purge returns purge, purge.record and purge.event. An event's team is its own team, or, for a row copied from 2.x, which carries none, its record's team: team= finds those rows and a team admin reads them. With team and target=status a reader reads a team's status moves a page at a time (R80).",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "lock": "open"
  },
  {
   "id": "X-03",
@@ -2149,7 +2268,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "lock": "open"
  },
  {
   "id": "X-04",
@@ -2166,7 +2286,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "lock": "open"
  },
  {
   "id": "X-05",
@@ -2183,7 +2304,8 @@
   ],
   "notes": "R12, nav.switch-team.",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "lock": "open"
  },
  {
   "id": "X-06",
@@ -2200,7 +2322,8 @@
   ],
   "notes": "R12, nav.signout. Revokes the session row; the cookie is cleared.",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "lock": "open"
  },
  {
   "id": "X-07",
@@ -2218,7 +2341,8 @@
   "notes": "scope=site is every request of every team in the state asked for, with no row cap; other modes stop at 1,000. With neither person named and no scope, the caller's own requests. team_id and team_name are the team of the request's record (R69).",
   "caps": [],
   "family": "X",
-  "act_for": true
+  "act_for": true,
+  "lock": "open"
  },
  {
   "id": "X-08",
@@ -2235,7 +2359,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "lock": "open"
  },
  {
   "id": "X-09",
@@ -2254,7 +2379,8 @@
   "caps": [],
   "family": "X",
   "act_for": true,
-  "job": true
+  "job": true,
+  "lock": "open"
  },
  {
   "id": "X-10",
@@ -2271,7 +2397,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "lock": "open"
  },
  {
   "id": "X-11",
@@ -2289,7 +2416,8 @@
   "notes": "{kind} is the platform's own name: entries, items, entries_templates or items_types (Charter 7.1, 7.2). A page holds 100 entries when no limit is given, and at most 1000; limit=0 asks for no limit, as on a record list. A limit that is not a number, below 0 or above 1000 answers 400; the cursor reads past a page.",
   "caps": [],
   "family": "X",
-  "act_for": true
+  "act_for": true,
+  "lock": "open"
  },
  {
   "id": "X-12",
@@ -2306,7 +2434,8 @@
   ],
   "notes": "Generic history annotation; used by Change Reasons (see D21). {kind} is the platform's own name: entries, items, entries_templates or items_types (Charter 7.1, 7.2).",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "lock": "locked"
  },
  {
   "id": "X-13",
@@ -2324,7 +2453,8 @@
   "notes": "Answers while the site is read-only: the POST body only says what to read. {kind} is the platform's own name: entries, items, entries_templates or items_types (Charter 7.1, 7.2).",
   "caps": [],
   "family": "X",
-  "act_for": true
+  "act_for": true,
+  "lock": "open"
  },
  {
   "id": "X-14",
@@ -2341,7 +2471,8 @@
   ],
   "notes": "Queued in email_outbox; replaces reading SMTP settings out of the database (lablynxmail).",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "lock": "locked"
  },
  {
   "id": "X-15",
@@ -2358,7 +2489,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "lock": "open"
  },
  {
   "id": "X-16",
@@ -2375,7 +2507,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "lock": "locked"
  },
  {
   "id": "X-17",
@@ -2393,7 +2526,8 @@
   "notes": "",
   "caps": [],
   "family": "X",
-  "withdrawn": "Withdrawn: the sync routes were abandoned and the API no longer serves them (editorial correction so the catalog matches the API, #103 R10; release step 5.1 round 2). Never part of the 1.x promise."
+  "withdrawn": "Withdrawn: the sync routes were abandoned and the API no longer serves them (editorial correction so the catalog matches the API, #103 R10; release step 5.1 round 2). Never part of the 1.x promise.",
+  "lock": "open"
  },
  {
   "id": "X-18",
@@ -2411,7 +2545,8 @@
   "notes": "409 while a run is active.",
   "caps": [],
   "family": "X",
-  "withdrawn": "Withdrawn: the sync routes were abandoned and the API no longer serves them (editorial correction so the catalog matches the API, #103 R10; release step 5.1 round 2). Never part of the 1.x promise."
+  "withdrawn": "Withdrawn: the sync routes were abandoned and the API no longer serves them (editorial correction so the catalog matches the API, #103 R10; release step 5.1 round 2). Never part of the 1.x promise.",
+  "lock": "locked"
  },
  {
   "id": "X-19",
@@ -2429,7 +2564,8 @@
   "notes": "Refuses any value meaning both directions.",
   "caps": [],
   "family": "X",
-  "withdrawn": "Withdrawn: the sync routes were abandoned and the API no longer serves them (editorial correction so the catalog matches the API, #103 R10; release step 5.1 round 2). Never part of the 1.x promise."
+  "withdrawn": "Withdrawn: the sync routes were abandoned and the API no longer serves them (editorial correction so the catalog matches the API, #103 R10; release step 5.1 round 2). Never part of the 1.x promise.",
+  "lock": "locked"
  },
  {
   "id": "X-20",
@@ -2446,7 +2582,8 @@
   ],
   "notes": "Off by default; refuses signed or timestamped records; the audit log keeps every purge: before anything is removed, one purge.record row per record (kind, id, title, owner, and how many comments, steps, uploads and links went with it), one purge.event row per scheduled event removed with a record (id, record_id, record_title, start, end, title, user_id), then the summary row. 'kinds' are the platform's own kind names (Charter 7.1, 7.2).",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "lock": "locked"
  },
  {
   "id": "X-21",
@@ -2463,7 +2600,8 @@
   ],
   "notes": "R44.",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "lock": "open"
  },
  {
   "id": "X-22",
@@ -2478,9 +2616,10 @@
   "probes": [
    "oap.write-policy"
   ],
-  "notes": "R44.",
+  "notes": "R44. Write lock (R115 (8)): locked. A request to turn read_only on that is refused only because the lock is on is kept, and read_only is turned on the moment the lock ends, before any save.",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "lock": "locked"
  },
  {
   "id": "X-23",
@@ -2497,7 +2636,8 @@
   ],
   "notes": "R58. Archive sets every record that is neither archived nor deleted to state 2, archives every active membership and hides the team; restore puts back exactly what that archive changed (oap.team_archives). A second identical call changes nothing and writes nothing. One audit event for the action plus one per record and membership changed. Refused under read-only (R44) unless write-exempt. Never deletes.",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "lock": "locked"
  },
  {
   "id": "X-24",
@@ -2514,7 +2654,8 @@
   ],
   "notes": "#110 R6. The text of a key is never answered. Revoking is KEY-03, which already lets a sysadmin revoke any key.",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "lock": "open"
  },
  {
   "id": "X-25",
@@ -2531,7 +2672,8 @@
   ],
   "notes": "#110 R4. The same four checks as /readyz, answered from anywhere. 200 even when ok is false, because the question was answered.",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "lock": "open"
  },
  {
   "id": "X-26",
@@ -2548,7 +2690,8 @@
   ],
   "notes": "#110 R7. archived: an archive (X-23) is open on the team. members counts active memberships. TEAM-01 answers unchanged, so this state has its own route.",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "lock": "open"
  },
  {
   "id": "X-27",
@@ -2566,7 +2709,8 @@
   "notes": "{kind} is the platform's own name: entries, items, entries_templates or items_types. Every live record is read, with no sample, by one database statement. values are text, most common first, ties by lower-cased text, at most 500 for each field and each team; more_values says when a list was cut. order is the earliest placing any record gives the field: its group id, a million when it has none, then its place in the record's fields sorted by group, position and written order (R70).",
   "caps": [],
   "family": "X",
-  "act_for": true
+  "act_for": true,
+  "lock": "open"
  },
  {
   "id": "X-28",
@@ -2581,9 +2725,10 @@
   "probes": [
    "oap.application-keys"
   ],
-  "notes": "An application has one live key: a second answers 409, and changing a scope means revoking the key with KEY-03 and making another. The apikey.create row names the application, the scope and the permissions (R65). An application on the record holds what its package and approval say, and sending permissions for it answers 400. One with no package on the record holds what permissions names, which replace any named before: left out means none, they count only when a person is named, and they are never a package's approval (R65 (8)). A key made for an application on the record is sealed on its wanted row, so PKG-06 carries it to the Host's key once (R71).",
+  "notes": "An application has one live key: a second answers 409, and changing a scope means revoking the key with KEY-03 and making another. The apikey.create row names the application, the scope and the permissions (R65). An application on the record holds what its package and approval say, and sending permissions for it answers 400. One with no package on the record holds what permissions names, which replace any named before: left out means none, they count only when a person is named, and they are never a package's approval (R65 (8)). A key made for an application on the record is sealed on its wanted row, so PKG-06 carries it to the Host's key once (R71). Write lock (R115 (3), (9)): open only for (3)'s key replacement of Core's or the Notebook's application key; every other use is locked. The replacement isn't built yet, so every use is locked while the lock is on.",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "lock": "open"
  },
  {
   "id": "X-29",
@@ -2600,7 +2745,8 @@
   ],
   "notes": "Plan 1 (#103): the site administration scope names background jobs; before this the worker's queue and schedules were read only through /metrics on the server itself. A job's payload is never answered. A read, so it answers while the site is read-only.",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "lock": "open"
  },
  {
   "id": "X-30",
@@ -2617,7 +2763,8 @@
   ],
   "notes": "John Jones, 2026-11-10 (q188, \"Yes, site admins, audited\"): a site administrator with a key that may write. The job is queued now with its attempts counted from nothing. One audit event job.retry names who and when, the state it left (old_value) and why (detail.reason), with the job's kind, its attempts and its last error. 400 with no reason; 404 for no such job; 409 for a job that is not failed or dead, or when the same work is already queued under the job's dedupe key. A job's payload is never answered.",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "lock": "locked"
  },
  {
   "id": "X-31",
@@ -2635,7 +2782,8 @@
   "notes": "LabLynx.One's Search (#56 v3 R2, R3, R32): the parts of a record the structured query (X-09) cannot search (notes, steps, extra-field values, the names and comments of attached files), with the rest, in one answer per word. Live records only; deleted notes and steps and archived or deleted files are not searched; the contents of an attached file are never read. Case is ignored and a word is found inside a longer one; % and _ are characters. Nothing typed is kept or logged. Answers while the site is read-only: the POST body only says what to read. {kind} is the platform's own name: entries, items, entries_templates or items_types.",
   "caps": [],
   "family": "X",
-  "act_for": true
+  "act_for": true,
+  "lock": "open"
  },
  {
   "id": "WEB-01",
@@ -2652,7 +2800,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "WEB"
+  "family": "WEB",
+  "lock": "open"
  },
  {
   "id": "WEB-02",
@@ -2669,7 +2818,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "WEB"
+  "family": "WEB",
+  "lock": "open"
  },
  {
   "id": "WEB-03",
@@ -2686,7 +2836,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "WEB"
+  "family": "WEB",
+  "lock": "open"
  },
  {
   "id": "WEB-04",
@@ -2703,7 +2854,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "WEB"
+  "family": "WEB",
+  "lock": "open"
  },
  {
   "id": "WEB-05",
@@ -2720,7 +2872,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "WEB"
+  "family": "WEB",
+  "lock": "open"
  },
  {
   "id": "WEB-06",
@@ -2737,7 +2890,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "WEB"
+  "family": "WEB",
+  "lock": "open"
  },
  {
   "id": "WEB-07",
@@ -2754,7 +2908,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "WEB"
+  "family": "WEB",
+  "lock": "open"
  },
  {
   "id": "WEB-08",
@@ -2771,7 +2926,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "WEB"
+  "family": "WEB",
+  "lock": "open"
  },
  {
   "id": "WEB-09",
@@ -2788,7 +2944,8 @@
   ],
   "notes": "Answers only on a stack server's site (OAP_SITE_ADDRESS); anywhere else 404. Proved in oap/tests/unit/test_sso_stack_handoff.py.",
   "caps": [],
-  "family": "WEB"
+  "family": "WEB",
+  "lock": "open"
  },
  {
   "id": "PKG-01",
@@ -2803,9 +2960,10 @@
   "probes": [
    "oap.pkg-upload"
   ],
-  "notes": "",
+  "notes": "Write lock (R115 (3)): open only for sealed LabLynx Core, Notebook and OAP packages at a version the two sealed records list (#111 R67 (1)); until that check is built, locked while the lock is on.",
   "caps": [],
-  "family": "PKG"
+  "family": "PKG",
+  "lock": "open"
  },
  {
   "id": "PKG-02",
@@ -2822,7 +2980,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "PKG"
+  "family": "PKG",
+  "lock": "open"
  },
  {
   "id": "PKG-03",
@@ -2839,7 +2998,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "PKG"
+  "family": "PKG",
+  "lock": "open"
  },
  {
   "id": "PKG-04",
@@ -2856,7 +3016,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "PKG"
+  "family": "PKG",
+  "lock": "open"
  },
  {
   "id": "PKG-05",
@@ -2871,9 +3032,10 @@
   "probes": [
    "oap.pkg-approve"
   ],
-  "notes": "permissions and asks each name exactly what the package asks for: its permissions, and the sorted words of what else it asks (key:site-wide, key:act-for:team or site, runtime:node, opens:MemoryDenyWriteExecute, memory:N, tasks:N, data:stops-old). asks may be left out when the package asks nothing more (#111 R6, R21, R26, R27).",
+  "notes": "permissions and asks each name exactly what the package asks for: its permissions, and the sorted words of what else it asks (key:site-wide, key:act-for:team or site, runtime:node, opens:MemoryDenyWriteExecute, memory:N, tasks:N, data:stops-old). asks may be left out when the package asks nothing more (#111 R6, R21, R26, R27). Write lock (R115 (3)): open only for sealed LabLynx Core, Notebook and OAP packages at a version the two sealed records list (#111 R67 (1)); until that check is built, locked while the lock is on.",
   "caps": [],
-  "family": "PKG"
+  "family": "PKG",
+  "lock": "open"
  },
  {
   "id": "PKG-06",
@@ -2890,7 +3052,8 @@
   ],
   "notes": "app_key and app_key_ref appear on the Host's read only, until a successful report naming that app_key_ref clears them: the first key, or a key remade with X-28 (R71).",
   "caps": [],
-  "family": "PKG"
+  "family": "PKG",
+  "lock": "open"
  },
  {
   "id": "PKG-07",
@@ -2905,9 +3068,10 @@
   "probes": [
    "oap.wanted-set"
   ],
-  "notes": "The key's scope is what the package asks for in key.act_for and an administrator approved; the apikey.create row names it, and site_wide when the package asks for a site-wide key. A live key takes the scope of the package now wanted, with its text unchanged (apikey.scope). scope, when sent, must be that scope: another answers 409, and a value that is no scope 400 (R71; #111 R21, R37). Anything the package asks that nobody approved answers 409, naming each.",
+  "notes": "The key's scope is what the package asks for in key.act_for and an administrator approved; the apikey.create row names it, and site_wide when the package asks for a site-wide key. A live key takes the scope of the package now wanted, with its text unchanged (apikey.scope). scope, when sent, must be that scope: another answers 409, and a value that is no scope 400 (R71; #111 R21, R37). Anything the package asks that nobody approved answers 409, naming each. Write lock (R115 (3)): open only for sealed LabLynx Core, Notebook and OAP packages at a version the two sealed records list (#111 R67 (1)); until that check is built, locked while the lock is on.",
   "caps": [],
-  "family": "PKG"
+  "family": "PKG",
+  "lock": "open"
  },
  {
   "id": "PKG-08",
@@ -2924,7 +3088,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "PKG"
+  "family": "PKG",
+  "lock": "locked"
  },
  {
   "id": "PKG-09",
@@ -2941,7 +3106,8 @@
   ],
   "notes": "",
   "caps": [],
-  "family": "PKG"
+  "family": "PKG",
+  "lock": "locked"
  },
  {
   "id": "PKG-10",
@@ -2958,7 +3124,8 @@
   ],
   "notes": "The sealed key clears only on a report of success that names the sealing in app_key_ref. A report naming an older sealing or none, or a failed one, leaves it sealed (R71).",
   "caps": [],
-  "family": "PKG"
+  "family": "PKG",
+  "lock": "open"
  },
  {
   "id": "PKG-11",
@@ -2975,7 +3142,8 @@
   ],
   "notes": "A key taken is not a report about a version, so it never takes the place of one. A key that could not be taken shows until a later report says it was (R71).",
   "caps": [],
-  "family": "PKG"
+  "family": "PKG",
+  "lock": "open"
  },
  {
   "caps": [],
@@ -2992,7 +3160,8 @@
   "perm": "a person's session",
   "probes": [
    "oap.application-tickets.start"
-  ]
+  ],
+  "lock": "open"
  },
  {
   "caps": [],
@@ -3009,7 +3178,8 @@
   "perm": "the application's own key, with api:identity.read",
   "probes": [
    "oap.application-tickets.redeem"
-  ]
+  ],
+  "lock": "open"
  },
  {
   "caps": [],
@@ -3026,7 +3196,8 @@
   "perm": "sysadmin",
   "probes": [
    "oap.addresses"
-  ]
+  ],
+  "lock": "open"
  },
  {
   "id": "PKG-15",
@@ -3043,7 +3214,8 @@
   ],
   "notes": "#111 v18 R23, R24, R58 to R60. Read-only.",
   "caps": [],
-  "family": "PKG"
+  "family": "PKG",
+  "lock": "open"
  },
  {
   "id": "PKG-16",
@@ -3058,9 +3230,10 @@
   "probes": [
    "oap.outside-address-approve"
   ],
-  "notes": "An application not on the record answers 404; an address its package neither names nor allows under a declared purpose answers 422 (#111 v18 R23, R24, R58 to R60).",
+  "notes": "An application not on the record answers 404; an address its package neither names nor allows under a declared purpose answers 422 (#111 v18 R23, R24, R58 to R60). Write lock (R115 (3)): open only for sealed LabLynx Core, Notebook and OAP packages at a version the two sealed records list (#111 R67 (1)); until that check is built, locked while the lock is on.",
   "caps": [],
-  "family": "PKG"
+  "family": "PKG",
+  "lock": "open"
  },
  {
   "id": "PKG-17",
@@ -3077,7 +3250,8 @@
   ],
   "notes": "An address not approved for that application answers 404 (#111 v18 R24).",
   "caps": [],
-  "family": "PKG"
+  "family": "PKG",
+  "lock": "locked"
  },
  {
   "id": "PKG-18",
@@ -3094,7 +3268,8 @@
   ],
   "notes": "Any other key answers 403, a unit's own key included (#111 v19 R51 to R57, R61).",
   "caps": [],
-  "family": "PKG"
+  "family": "PKG",
+  "lock": "open"
  },
  {
   "id": "PKG-19",
@@ -3111,7 +3286,8 @@
   ],
   "notes": "Only the application's own key, never a person's or an administrator's (403). An undeclared kind, a missing team, or two teams without an approved sharing answers 422 (#111 v19 R51 to R57).",
   "caps": [],
-  "family": "PKG"
+  "family": "PKG",
+  "lock": "locked"
  },
  {
   "id": "PKG-20",
@@ -3128,7 +3304,8 @@
   ],
   "notes": "Only the application's own key (403 otherwise); a unit it does not have answers 404 (#111 v19 R54).",
   "caps": [],
-  "family": "PKG"
+  "family": "PKG",
+  "lock": "locked"
  },
  {
   "id": "PKG-21",
@@ -3145,7 +3322,8 @@
   ],
   "notes": "Read-only (#111 v19 R55, R56).",
   "caps": [],
-  "family": "PKG"
+  "family": "PKG",
+  "lock": "open"
  },
  {
   "id": "PKG-22",
@@ -3162,7 +3340,8 @@
   ],
   "notes": "An application not on the record answers 404; a kind its package does not declare, or a ceiling over the installation's memory, answers 422 (#111 v19 R55, R56).",
   "caps": [],
-  "family": "PKG"
+  "family": "PKG",
+  "lock": "locked"
  },
  {
   "id": "PKG-23",
@@ -3179,7 +3358,8 @@
   ],
   "notes": "Fewer than two teams answers 400; a team that is not there answers 422 (#111 v19 R57).",
   "caps": [],
-  "family": "PKG"
+  "family": "PKG",
+  "lock": "locked"
  },
  {
   "id": "PKG-24",
@@ -3196,7 +3376,8 @@
   ],
   "notes": "No sharing approved for that unit answers 404 (#111 v19 R57).",
   "caps": [],
-  "family": "PKG"
+  "family": "PKG",
+  "lock": "locked"
  },
  {
   "id": "PKG-25",
@@ -3213,7 +3394,8 @@
   ],
   "notes": "The platform never reaches the store: these are the Host's answers (#111 v26 R65). seal is verified, refused or unchecked, as the Host found it against this server's publisher file.",
   "caps": [],
-  "family": "PKG"
+  "family": "PKG",
+  "lock": "open"
  },
  {
   "id": "PKG-26",
@@ -3230,7 +3412,8 @@
   ],
   "notes": "A fetch names a version the last list offered and whose seal was not refused, else 422. The same request while one waits is that one. Audited as store.request (#111 v26 R65).",
   "caps": [],
-  "family": "PKG"
+  "family": "PKG",
+  "lock": "locked"
  },
  {
   "id": "PKG-27",
@@ -3247,7 +3430,8 @@
   ],
   "notes": "What the Host reads on each pass; a waiting request changes the wanted record's stamp, so a held read answers at once (#111 v26 R4, R65).",
   "caps": [],
-  "family": "PKG"
+  "family": "PKG",
+  "lock": "open"
  },
  {
   "id": "PKG-28",
@@ -3264,7 +3448,8 @@
   ],
   "notes": "Answers a waiting list request once; 409 for one already answered. Audited as store.list (#111 v26 R65).",
   "caps": [],
-  "family": "PKG"
+  "family": "PKG",
+  "lock": "locked"
  },
  {
   "id": "PKG-29",
@@ -3281,7 +3466,8 @@
   ],
   "notes": "The step and reason are shown on the Applications screen. Audited as store.list or store.fetch with result refused (#111 v26 R65).",
   "caps": [],
-  "family": "PKG"
+  "family": "PKG",
+  "lock": "locked"
  },
  {
   "id": "PKG-30",
@@ -3296,9 +3482,10 @@
   "probes": [
    "oap.store-package"
   ],
-  "notes": "Only the manifest is read (R3). 422 when the manifest names another package or version, or the bytes are not the SHA-256 the Host checked; the request is then answered refused with the reason. The package waits for an administrator's approval like an uploaded one. Audited as store.fetch (#111 v26 R4, R65).",
+  "notes": "Only the manifest is read (R3). 422 when the manifest names another package or version, or the bytes are not the SHA-256 the Host checked; the request is then answered refused with the reason. The package waits for an administrator's approval like an uploaded one. Audited as store.fetch (#111 v26 R4, R65). Write lock (R115 (3)): open only for sealed LabLynx Core, Notebook and OAP packages at a version the two sealed records list (#111 R67 (1)); until that check is built, locked while the lock is on.",
   "caps": [],
-  "family": "PKG"
+  "family": "PKG",
+  "lock": "open"
  },
  {
   "id": "PKG-31",
@@ -3315,7 +3502,8 @@
   ],
   "notes": "The request is an audit entry of its own (package.files_check_asked), so who asked and when is in the audit log; the Host reads the latest one on its next pass, and each result comes back as its report (#111 R66).",
   "caps": [],
-  "family": "PKG"
+  "family": "PKG",
+  "lock": "locked"
  },
  {
   "id": "PKG-32",
@@ -3332,7 +3520,8 @@
   ],
   "notes": "Not cached. The Host compares the id with the last one it answered (#111 R66).",
   "caps": [],
-  "family": "PKG"
+  "family": "PKG",
+  "lock": "open"
  },
  {
   "id": "X-32",
@@ -3349,7 +3538,8 @@
   ],
   "notes": "Record identifiers (records/identifiers.py, migration 0018; asked for by LabLynx.One's #123, held from the Platform release LabLynx.One 3.0.0 requires by the scope switch, off by default). Off until a site administrator chooses team or site.",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "lock": "open"
  },
  {
   "id": "X-33",
@@ -3366,7 +3556,8 @@
   ],
   "notes": "Record identifiers (records/identifiers.py, migration 0018; asked for by LabLynx.One's #123, held from the Platform release LabLynx.One 3.0.0 requires by the scope switch, off by default). Audited as identifier.scope with the old and new scope. A change gives no record anything and changes no value given before.",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "lock": "locked"
  },
  {
   "id": "X-34",
@@ -3383,7 +3574,8 @@
   ],
   "notes": "Record identifiers (records/identifiers.py, migration 0018; asked for by LabLynx.One's #123, held from the Platform release LabLynx.One 3.0.0 requires by the scope switch, off by default). ",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "lock": "open"
  },
  {
   "id": "X-35",
@@ -3400,7 +3592,8 @@
   ],
   "notes": "Record identifiers (records/identifiers.py, migration 0018; asked for by LabLynx.One's #123, held from the Platform release LabLynx.One 3.0.0 requires by the scope switch, off by default). Exactly one sequence part; 409 while the scope is off; 422 with the scope team when the rule's fixed text is empty or equals another team's. Audited as identifier.rule with the old and new rule.",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "lock": "locked"
  },
  {
   "id": "X-36",
@@ -3417,7 +3610,8 @@
   ],
   "notes": "Record identifiers (records/identifiers.py, migration 0018; asked for by LabLynx.One's #123, held from the Platform release LabLynx.One 3.0.0 requires by the scope switch, off by default). The same rendering and skipping of taken values a create uses.",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "lock": "open"
  },
  {
   "id": "X-37",
@@ -3434,7 +3628,8 @@
   ],
   "notes": "Record identifiers (records/identifiers.py, migration 0018; asked for by LabLynx.One's #123, held from the Platform release LabLynx.One 3.0.0 requires by the scope switch, off by default). 400 with no reason (under 3 characters); 409 for a value given before, held or retired, whatever its case. The old value is retired for good. Audited as record.identifier (target custom_id) with old, new and detail.reason; the record's changelog carries the reason.",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "lock": "locked"
  },
  {
   "id": "X-38",
@@ -3451,7 +3646,8 @@
   ],
   "notes": "Record identifiers (records/identifiers.py, migration 0018; asked for by LabLynx.One's #123, held from the Platform release LabLynx.One 3.0.0 requires by the scope switch, off by default). A value held by a deleted record answers retired: it is never given again.",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "lock": "open"
  },
  {
   "id": "X-39",
@@ -3468,7 +3664,8 @@
   ],
   "notes": "Record identifiers (records/identifiers.py, migration 0018; asked for by LabLynx.One's #123, held from the Platform release LabLynx.One 3.0.0 requires by the scope switch, off by default). Read from the audit log (record.identifier).",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "lock": "open"
  },
  {
   "id": "X-40",
@@ -3485,7 +3682,8 @@
   ],
   "notes": "Record identifiers (records/identifiers.py, migration 0018; asked for by LabLynx.One's #123, held from the Platform release LabLynx.One 3.0.0 requires by the scope switch, off by default). Audited as sequence.next.",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "lock": "locked"
  },
  {
   "id": "X-41",
@@ -3503,7 +3701,8 @@
   "notes": "Each active member of the one team in the path, by user number, first name and last name, and nothing else: no email, sign-in or account time, flag or other team, and no member archived from the team or from the site. Only a team the caller is an active member of answers; any other answers as a team that does not exist (404), a site administrator included, and under a team-scope key acting only the key's team. Read-only, no body. Open to an application acting for a person (#103 R65 (10)(g)); each such read is audited as read.act_for with the team and the number of names. USR-01, USR-02 by number and X-09's memberships and teams sources stay closed to acting.",
   "caps": [],
   "family": "X",
-  "act_for": true
+  "act_for": true,
+  "lock": "open"
  },
  {
   "id": "X-42",
@@ -3520,7 +3719,8 @@
   ],
   "notes": "3.0.2 review F-020 (D.3162). Every live session of the signed-in person. handle is 32 hex characters derived one way from the stored hash; no cookie, stored hash or CSRF token is ever answered. current is true for the session the request came with and, on a stack server, for the other session the same sign-in opened. The client address is not stored, so none is answered. An API key answers 400, as X-05 and X-06 do.",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "lock": "open"
  },
  {
   "id": "X-43",
@@ -3535,9 +3735,10 @@
   "probes": [
    "oap.sessions-end-others"
   ],
-  "notes": "3.0.2 review F-020 (D.3162). Ends each session X-42 marks current: false. One auth.signout row per session ended, detail {by: self, userid}. A write: needs the CSRF token, and read_only refuses it (R44 names only signing out, switching team and a ticket). An API key answers 400.",
+  "notes": "3.0.2 review F-020 (D.3162). Ends each session X-42 marks current: false. One auth.signout row per session ended, detail {by: self, userid}. A write: needs the CSRF token, and read_only refuses it (R44 names only signing out, switching team and a ticket). An API key answers 400. Write lock (R115 (3), (9)): open; ending sessions is not covered by the lock (this requirement governs over any other note here).",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "lock": "open"
  },
  {
   "id": "X-44",
@@ -3552,9 +3753,10 @@
   "probes": [
    "oap.sessions-end-one"
   ],
-  "notes": "3.0.2 review F-020 (D.3162). Ends the session X-42 named by handle, and on a stack server the other session the same sign-in opened, as signing out there would. The session in use answers 400 (sign out with X-06 instead). A handle that is not one of the caller's live sessions, someone else's included, answers 404. One auth.signout row per session ended, detail {by: self, userid, session: handle}. Needs the CSRF token; read_only refuses it.",
+  "notes": "3.0.2 review F-020 (D.3162). Ends the session X-42 named by handle, and on a stack server the other session the same sign-in opened, as signing out there would. The session in use answers 400 (sign out with X-06 instead). A handle that is not one of the caller's live sessions, someone else's included, answers 404. One auth.signout row per session ended, detail {by: self, userid, session: handle}. Needs the CSRF token; read_only refuses it. Write lock (R115 (3), (9)): open; ending sessions is not covered by the lock (this requirement governs over any other note here).",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "lock": "open"
  },
  {
   "id": "X-45",
@@ -3569,9 +3771,10 @@
   "probes": [
    "oap.user-sessions-end"
   ],
-  "notes": "3.0.2 review F-020 (D.3162). Ends every live session of the person, at every address. A team administrator is refused (403), as for deleting an account (USR-05): team administrators manage memberships, not a person's sign-ins. A read-only key answers 403. One auth.signout row per session ended, actor the sysadmin, detail {by: sysadmin, userid}. read_only refuses it unless the sysadmin is write_exempt.",
+  "notes": "3.0.2 review F-020 (D.3162). Ends every live session of the person, at every address. A team administrator is refused (403), as for deleting an account (USR-05): team administrators manage memberships, not a person's sign-ins. A read-only key answers 403. One auth.signout row per session ended, actor the sysadmin, detail {by: sysadmin, userid}. read_only refuses it unless the sysadmin is write_exempt. Write lock (R115 (3), (9)): open; ending sessions is not covered by the lock (this requirement governs over any other note here).",
   "caps": [],
-  "family": "X"
+  "family": "X",
+  "lock": "open"
  },
  {
   "id": "X-46",
@@ -3587,7 +3790,8 @@
   "caps": [],
   "family": "X",
   "notes": "#103 R42: the only route that moves a session's idle expiry, at most once a minute and never past the total limit; refused to an API key, ticket or application session. Any request whose session has ended answers 401 'Session ended.' with X-OAP-Session: ended, and is never served.",
-  "act_for": false
+  "act_for": false,
+  "lock": "open"
  },
  {
   "id": "X-47",
@@ -3603,7 +3807,8 @@
   "notes": "#103 R114 (8). Listed as an addition in the 1.x promise (R91 (3)). Write lock (R115 (3)): open, as the access-grant routes are. The lockout steps are the server commands oap grant-request, grant-approve, grant-end, grant-list and mint-key --grant. 503 when the setup record doesn't name the requesters and at least two approvers. An API key, a ticket or an application session answers 403.",
   "caps": [],
   "family": "X",
-  "act_for": false
+  "act_for": false,
+  "lock": "open"
  },
  {
   "id": "X-48",
@@ -3619,7 +3824,8 @@
   "notes": "#103 R114 (8). Listed as an addition in the 1.x promise (R91 (3)). Write lock (R115 (3)): open, as the access-grant routes are. The lockout steps are the server commands oap grant-request, grant-approve, grant-end, grant-list and mint-key --grant. The platform writes the proof of approval in the same transaction; nothing in the request sets it. 409 when the grant is already approved or has ended.",
   "caps": [],
   "family": "X",
-  "act_for": false
+  "act_for": false,
+  "lock": "open"
  },
  {
   "id": "X-49",
@@ -3635,7 +3841,8 @@
   "notes": "#103 R114 (8). Listed as an addition in the 1.x promise (R91 (3)). Write lock (R115 (3)): open, as the access-grant routes are. The lockout steps are the server commands oap grant-request, grant-approve, grant-end, grant-list and mint-key --grant. Needs no approval and also ends the key made under it. A grant also ends by itself at its end time; every request decides from the stored grant.",
   "caps": [],
   "family": "X",
-  "act_for": false
+  "act_for": false,
+  "lock": "open"
  },
  {
   "id": "X-50",
@@ -3651,7 +3858,8 @@
   "notes": "#103 R114 (8). Listed as an addition in the 1.x promise (R91 (3)). Write lock (R115 (3)): open, as the access-grant routes are. The lockout steps are the server commands oap grant-request, grant-approve, grant-end, grant-list and mint-key --grant.",
   "caps": [],
   "family": "X",
-  "act_for": false
+  "act_for": false,
+  "lock": "open"
  },
  {
   "id": "X-51",
@@ -3667,6 +3875,39 @@
   "notes": "#103 R114 (8). Listed as an addition in the 1.x promise (R91 (3)). Write lock (R115 (3)): open, as the access-grant routes are. The lockout steps are the server commands oap grant-request, grant-approve, grant-end, grant-list and mint-key --grant. Each use of a key made under the grant, and each refused try, is an audit row saved before the route does anything.",
   "caps": [],
   "family": "X",
-  "act_for": false
+  "act_for": false,
+  "lock": "open"
+ },
+ {
+  "summary": "The installation write lock's time and a one-use number (Core's write-lock credential only)",
+  "params": "",
+  "body": "",
+  "response": "{writes_until (ISO 8601, or null: locked), locked, number (one use; ends the one before it)}",
+  "codes": "200,403",
+  "perm": "Core's write-lock credential (Authorization: Bearer oapwl_...)",
+  "probes": [],
+  "notes": "#103 R115 (4). Listed as an addition in the 1.x promise (R91 (3)). Every other credential, a site administrator and an exempt account included, gets 403, recorded as a refused try. Write lock: open.",
+  "caps": [],
+  "family": "X",
+  "id": "X-53",
+  "method": "GET",
+  "path": "/api/v2/oap/installation-write-lock",
+  "lock": "open"
+ },
+ {
+  "summary": "Set the time writes are allowed until (Core's write-lock credential only)",
+  "params": "",
+  "body": "writes_until (ISO 8601 with zone, or \"now\"), number (the newest from GET), issued_at? (the signed answer's issue time), note? (at most 200 characters)",
+  "response": "{writes_until, locked}",
+  "codes": "200,400,403,503",
+  "perm": "Core's write-lock credential (Authorization: Bearer oapwl_...)",
+  "probes": [],
+  "notes": "#103 R115 (4), (5), (6). Listed as an addition in the 1.x promise (R91 (3)). A missing, old or used number is refused and recorded. A set with issued_at, or one that makes the time later, arrives within 25 seconds of its number as the server's counter measures; an earlier time, or now, has no such limit. issued_at can't be earlier than the last one accepted, and replaces the latest time seen. Each set is one audit entry in the same transaction. Every other credential gets 403. Write lock: open.",
+  "caps": [],
+  "family": "X",
+  "id": "X-54",
+  "method": "PUT",
+  "path": "/api/v2/oap/installation-write-lock",
+  "lock": "open"
  }
 ]
