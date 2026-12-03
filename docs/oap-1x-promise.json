@@ -65,6 +65,11 @@
    "what": "the lock state and end time in X-25"
   },
   {
+   "built": true,
+   "requirement": "#103 R92 (2)",
+   "what": "the site administrators' state in X-25"
+  },
+  {
    "built": false,
    "requirement": "#103 R115 (3)",
    "what": "X-28's answer with no key for R115 (3)'s replacement"
@@ -1666,7 +1671,7 @@
    "params": "",
    "path": "/api/v2/oap/health",
    "reason": null,
-   "response": "{ok, checks: {database, migrations, file_store, api_key_pepper, secret_sealing_key}, accounts_ending: [{userid, email, valid_until, zone, days_left, warned_days}], audit_copy: {last_result, last_result_at, reason, anchor_note, restore_records, uncopied_checkpoints, last_copy_try_ok, newest_copy_at, update_hold}}, each check \"ok\" or a reason; secret_sealing_key is named but not counted in ok (D.2760); audit_copy is shown and never counted in ok (#103 R88 (5))"
+   "response": "{ok, checks: {database, migrations, file_store, api_key_pepper, secret_sealing_key}, accounts_ending: [{userid, email, valid_until, zone, days_left, warned_days}], audit_copy: {last_result, last_result_at, reason, anchor_note, restore_records, uncopied_checkpoints, last_copy_try_ok, newest_copy_at, update_hold}, administrators: {active, without_end_date, ok, words}}, each check \"ok\" or a reason; secret_sealing_key is named but not counted in ok (D.2760); audit_copy is shown and never counted in ok (#103 R88 (5)); administrators says whether two site administrators are active and one has no end date (#103 R92 (2))"
   },
   {
    "body": "",

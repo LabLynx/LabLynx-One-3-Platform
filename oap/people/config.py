@@ -17,6 +17,7 @@ from .. import errors, timefmt
 from ..audit import writer as audit
 from ..auth.apikeys import PEPPER_CHECK
 from ..auth.binding import NAMES as BINDING_NAMES
+from . import lastadmin
 
 # 2.x site settings by name (148, read from the answer of GET /api/v2/config on 2026-10-28).
 ELAB_NAMES = frozenset((
@@ -553,6 +554,7 @@ def _checked(tx, p, actor, record, body, entityid, certs_in_use, idp_id=None):
 def create_idp(tx, p, actor, body, record=None):
     _sysadmin(p)
     _writer(p)
+    lastadmin.record_check(tx, actor)       # R92 (2): at least two active, one with no end date
     body = body or {}
     vals = _idp_values(body, True)
     first, to = _first_sign_in(body), _first_sign_in_to(body)
@@ -584,6 +586,7 @@ def patch_idp(tx, p, actor, idp_id, body, record=None):
     from . import site
     _sysadmin(p)
     _writer(p)
+    lastadmin.record_check(tx, actor)       # R92 (2): at least two active, one with no end date
     body = body or {}
     from ..auth import binding
     binding.lock(tx)
@@ -619,6 +622,7 @@ def patch_idp(tx, p, actor, idp_id, body, record=None):
 def delete_idp(tx, p, actor, idp_id, first_to=None):
     _sysadmin(p)
     _writer(p)
+    lastadmin.record_check(tx, actor)       # R92 (2): at least two active, one with no end date
     from ..auth import binding
     binding.lock(tx)
     row = tx.one("SELECT * FROM oap.idps WHERE id = :i FOR UPDATE", i=idp_id)
@@ -636,6 +640,7 @@ def delete_idp(tx, p, actor, idp_id, first_to=None):
 def create_idp_source(tx, p, actor, body):
     _sysadmin(p)
     _writer(p)
+    lastadmin.record_check(tx, actor)       # R92 (2): at least two active, one with no end date
     body = body or {}
     url = str(body.get("url") or "").strip()
     if not url.startswith("https://"):
@@ -675,6 +680,7 @@ def patch_idp_source(tx, p, actor, source_id, body):
     people/idp_refresh.py, which fetches outside the transaction (the daily idp-refresh job does the same)."""
     _sysadmin(p)
     _writer(p)
+    lastadmin.record_check(tx, actor)       # R92 (2): at least two active, one with no end date
     body = body or {}
     row = tx.one("SELECT * FROM oap.idp_sources WHERE id = :i FOR UPDATE", i=source_id)
     if row is None:
@@ -707,6 +713,7 @@ def patch_idp_source(tx, p, actor, source_id, body):
 def delete_idp_source(tx, p, actor, source_id):
     _sysadmin(p)
     _writer(p)
+    lastadmin.record_check(tx, actor)       # R92 (2): at least two active, one with no end date
     row = tx.one("SELECT * FROM oap.idp_sources WHERE id = :i", i=source_id)
     if row is None:
         raise errors.not_found()

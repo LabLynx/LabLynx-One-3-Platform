@@ -14,6 +14,7 @@ from .. import errors, timefmt
 from ..audit import writer as audit
 from ..db import ident, jsonb
 from ..records import service as S
+from . import lastadmin as LA
 from . import service as P
 from . import standing
 
@@ -443,6 +444,7 @@ def patch_user(tx, p, actor, user, body):
             raise errors.bad("Incorrect value for %s: not a user field" % k)
 
     team_for_audit = p.team_id if is_self else (admin_team or None)
+    touched_admin = bool(row["is_sysadmin"]) and any(c in ("is_sysadmin", "valid_until", "validated") for c, _v in cols)
     for col, nv in cols:
         old = row[col]
         if hasattr(old, "isoformat") and nv is not None and not isinstance(nv, str):
@@ -456,6 +458,7 @@ def patch_user(tx, p, actor, user, body):
                     detail={"userid": uid})
         if col == "valid_until":
             standing.warn_due(tx)          # #103 R113 (4): a new end date within 30 days is warned of at once
+    LA.check_after(tx, touched_admin)          # R92 (2): one active administrator with no end date always remains
     if prefs or cleared & set(row["prefs"] or {}):
         cur = dict(row["prefs"] or {})
         for k, v in prefs.items():
@@ -520,6 +523,7 @@ def _user_action(tx, p, actor, uid, row, action, body):
                         detail={"userid": uid})
     elif action == "unreference":
         team_id = _membership_team(tx, p, body, uid)
+        was = LA.was_admin(tx, uid)
         if tx.val("SELECT count(*) FROM oap.memberships WHERE user_id = :u", u=uid) <= 1 and \
                 tx.val("SELECT 1 FROM oap.memberships WHERE user_id = :u AND team_id = :t", u=uid, t=team_id):
             raise errors.bad("A user must stay in at least one team.")
@@ -528,6 +532,7 @@ def _user_action(tx, p, actor, uid, row, action, body):
                    "AND g.team_id = :t AND gm.user_id = :u", t=team_id, u=uid)
             audit.write(tx, actor, "membership.remove", team_id=team_id, target="team", old=team_id,
                         detail={"userid": uid})
+            LA.check_after(tx, was)
         else:
             raise errors.bad("Incorrect value for team: the user is not a member")
     elif action == "patchuser2team":
@@ -536,6 +541,7 @@ def _user_action(tx, p, actor, uid, row, action, body):
         if target not in MEMBERSHIP_TARGETS:
             raise errors.bad("Incorrect value for target: is_admin, is_owner or is_archived")
         content = _flag(body.get("content"), "content")
+        was = LA.was_admin(tx, uid)
         m = tx.one("SELECT * FROM oap.memberships WHERE user_id = :u AND team_id = :t FOR UPDATE", u=uid, t=team_id)
         if m is None:
             raise errors.bad("Incorrect value for team: the user is not a member")
@@ -547,6 +553,7 @@ def _user_action(tx, p, actor, uid, row, action, body):
                         detail={"userid": uid})
             if target == "is_archived":
                 _sync_archived(tx, uid)
+                LA.check_after(tx, was)
     elif action == "validate":
         # #103 R113 (1): only a site administrator approves an account (a team administrator can't, by any route), and
         # nobody approves their own
@@ -561,6 +568,7 @@ def _user_action(tx, p, actor, uid, row, action, body):
         # Archiving is per membership; without team, every team the caller
         # administers (all of the user's teams for a sysadmin). users.archived_at follows.
         want = action == "archive"
+        was = LA.was_admin(tx, uid)
         if uid == p.user_id and want:
             raise errors.forbidden("You cannot archive yourself.")
         if body.get("team") not in (None, ""):
@@ -576,6 +584,7 @@ def _user_action(tx, p, actor, uid, row, action, body):
                 audit.write(tx, actor, "membership.update", team_id=t, target="is_archived", old=not want, new=want,
                             detail={"userid": uid})
         _sync_archived(tx, uid)
+        LA.check_after(tx, was and want)
     else:
         raise errors.bad("Incorrect value for action")
 
@@ -598,6 +607,7 @@ def delete_user(tx, p, actor, user):
     if uid == p.user_id:
         raise errors.bad("You cannot delete yourself.")
     row = _user(tx, uid, lock=True)
+    was = bool(row["is_sysadmin"])
     if tx.val("SELECT 1 FROM oap.records WHERE owner_id = :u AND state <> 3 LIMIT 1", u=uid):
         raise errors.bad("This user owns records: move or delete them first.")
     tx.run("UPDATE oap.api_keys SET revoked_at = now() WHERE user_id = :u AND revoked_at IS NULL", u=uid)
@@ -606,3 +616,4 @@ def delete_user(tx, p, actor, user):
     tx.run("DELETE FROM oap.memberships WHERE user_id = :u", u=uid)
     tx.run("UPDATE oap.users SET deleted_at = now() WHERE id = :u", u=uid)
     audit.write(tx, actor, "user.delete", target="email", old=row["email"], detail={"userid": uid})
+    LA.check_after(tx, was)

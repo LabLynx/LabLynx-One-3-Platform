@@ -344,3 +344,12 @@ program open gets the new version when the page next loads.
 ---
 
 Copyright © 2026 LabLynx, Inc. Licensed under the Creative Commons Attribution 4.0 International License (CC BY 4.0). https://creativecommons.org/licenses/by/4.0/
+
+## Two administrators before handover
+
+Before an installation is handed over, at least two people sign in as site administrators, each at least once, and at
+least one of them has no end date. `oap handover-check` refuses the handover otherwise. From then on the platform refuses
+any change that would leave no active site administrator without an end date, and an install or update of an installation
+in use that has none stops before it changes anything. If it still happens, the Administrator's Guide has the one
+procedure for helping locked-out administrators (When site administrators are locked out). It has no tested way to fix an
+installation with no active administrator, and says so.

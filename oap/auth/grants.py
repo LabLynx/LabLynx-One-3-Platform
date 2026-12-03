@@ -548,8 +548,9 @@ def mint_for(tx, pepper, grant_id, expect_email, name=None):
     user = acc.get("account")
     if not user or not acc.get("routes"):
         raise GrantError("Grant %d names no account and routes for a key." % grant_id)
-    u = tx.one("SELECT email, is_sysadmin, validated, archived_at, deleted_at FROM oap.users WHERE id = :u", u=user)
-    if u is None or u["archived_at"] is not None or u["deleted_at"] is not None or not u["validated"]:
+    u = tx.one("SELECT email, is_sysadmin, validated, valid_until, archived_at, deleted_at FROM oap.users WHERE id = :u", u=user)
+    from ..people.standing import in_standing
+    if u is None or u["archived_at"] is not None or u["deleted_at"] is not None or not in_standing(u["validated"], u["valid_until"]):
         raise GrantError("The account grant %d names isn't active." % grant_id)
     if _norm(u["email"]) != _norm(expect_email):
         raise GrantError("The account grant %d names isn't %s." % (grant_id, expect_email))

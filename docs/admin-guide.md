@@ -466,6 +466,71 @@ the server or its mail can read the code, and the operator's name is as entered.
 platform sent to the approver's contact on file came back once, in time, and not that the named approver entered it
 themselves.
 
+## When site administrators are locked out
+
+This is the one procedure for helping locked-out site administrators (#103 R92). It uses only what 1.0.0 already has:
+the sign-in provider, the server's settings, `oap sign-in-binding`, `oap mint-key`, `oap provider-mfa-values`, access
+grants and the published API. It adds no recovery command, password, hidden account or sign-in bypass, and it never
+changes the database directly. Anyone with control of the server can already use these commands, so only authorized
+people may have that access. This procedure doesn't remove that risk.
+
+**Before anyone is locked out.** At handover, at least two people can sign in as site administrators and each has signed
+in; `oap handover-check` says so. After that, each change to the sign-in settings checks that at least two are still
+active and at least one has no end date, and records the result in the audit log. If fewer than two are, Overview
+says so. An administrator with an end date counts as active until it passes, and never as the one that must remain.
+The platform refuses any change that would leave no active site administrator without an end date: removing the right,
+archiving or deleting the account, removing or archiving its last active membership or archiving its team, setting or
+changing an end date, or changing an approval. It checks in the same transaction as the change, so two such changes at
+once can't both go through. Installing or updating stops before it changes anything if an installation in use has no
+active site administrator.
+
+**Who may do it.** A person the customer named in advance asks for help, and their identity is checked through a contact
+already on file. A different person, also named in advance, approves it with a one-time code the platform sends to
+their contact on file. A server operator does the work. The operator can't approve it alone, can't supply the result of
+the code and can't choose the contact. The access grant is the record: it holds who asked, how the identity was checked,
+who approved and the proof, the operator, the reason, the dates and the result, and the audit log holds each step.
+On a validated installation this is a controlled change.
+
+**The steps.**
+
+1. Find which case applies (below). If the fault is at the provider, fix it there.
+2. Ask for a grant: `oap grant-request` (see Access grants). Name the account that will be given the key, the routes the
+   case needs and an end time. The approver reads the code to the operator, who enters it with `oap grant-approve`.
+3. Make the key: `oap mint-key --grant <number> --expect-email <address> --key-file <file>`. It refuses a grant that
+   isn't approved and in force, and makes one site-scope key for the active site administrator the grant names. The key
+   ends at the grant's own end time and works only on the grant's routes. It goes only into the file, which only that
+   account can read. It never appears on screen, in a message or in the record.
+4. Use the key over HTTPS, for the approved routes only.
+5. End the grant with `oap grant-end --grant <number> --operator <name>` as soon as the work is done, even if a step
+   failed; this also revokes the key. If the operator's connection drops, the grant's end time still ends the key.
+6. Check that the key is now refused, then delete the key file.
+7. Afterward, two site administrators sign in normally, and the operator runs `oap audit-verify` and records the
+   result. If it fails or is incomplete, the audit chain's own rules apply.
+
+The work isn't finished until both people have signed in and the key is refused. The audit log shows the key and the
+account it was made for, not the person who used it, so the operator keeps a record that names that person; keep it with
+the audit events.
+
+**The cases.**
+
+- **The identity provider is down or its settings are wrong.** Fix it at the provider if the fault is there. Otherwise
+  fix the settings with a key under a grant. To replace a provider, set up the new one, have its multi-factor values added
+  and checked if they aren't already listed (`oap provider-mfa-values`), and test it. While the write lock is on, a grant's
+  key can change a provider only to replace a failed one: no site administrator can sign in, the customer confirms the new
+  provider, someone other than the person making the change does the provider check, and the new provider's
+  multi-factor values are already listed. Then turn it on with the provider check in the same request, name it for first
+  sign-ins, and turn the old one off.
+- **The provider's identifier for an active administrator changed.** Confirm the person at the provider, then clear only
+  that account's binding with `oap sign-in-binding clear --user <address>`. Don't turn binding off for everyone.
+  `oap sign-in-binding` is refused while the write lock is on; then use only the steps for the lock, or unlock first.
+- **An active administrator's address is wrong.** Correct it with a key under a grant that names that account.
+- **The site administrators have left, but at least one account is still active.** Give a replacement the site
+  administrator right with a key under a grant, have them sign in, then remove the right from the people who left. If the
+  replacement has no account, make one the normal way.
+- **There is no active site administrator.** The platform prevents this from 1.0.0 on. If it still happens, stop, keep
+  the evidence and report it as a product fault. 1.0.0 has no tested way to fix this case. This procedure doesn't promise
+  a fix and gives no steps to change the database.
+
 ## The installation write lock
 
 LabLynx OAP keeps one time, **writes allowed until** (#103 R115). With no time set, or once that time has passed, the

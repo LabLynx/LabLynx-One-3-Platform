@@ -265,6 +265,16 @@ def database_problems(tx, record):
                                        "record's provider)."))
         elif any(i["entityid"] != want for i in ids):
             out.append(("first_admin", "The first administrator signed in through a provider other than the record's."))
+    # R92 (2): at handover at least two people can sign in as site administrators, each has signed in, and at least one of
+    # them has no end date
+    from . import lastadmin
+    active, permanent = lastadmin.counts(tx)
+    signed = tx.val("SELECT count(*) FROM oap.users u WHERE u.is_sysadmin AND u.archived_at IS NULL AND u.deleted_at IS NULL "
+                    "AND u.validated AND EXISTS (SELECT 1 FROM oap.user_identities i WHERE i.user_id = u.id)")
+    if active < 2 or int(signed) < 2:
+        out.append(("administrators", "Fewer than two people have signed in as active site administrators (R92 (2))."))
+    elif permanent < 1:
+        out.append(("administrators", "No active site administrator is without an end date (R92 (2))."))
     for a in tx.all("SELECT lower(email) AS email FROM oap.users WHERE is_sysadmin AND archived_at IS NULL AND deleted_at IS NULL"):
         if a["email"] in BUILTIN_ADMIN_EMAILS:
             out.append(("builtin", "A built-in administrator account exists."))

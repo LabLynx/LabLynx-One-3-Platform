@@ -179,6 +179,10 @@ def test_a_restore_leaves_a_record_changed_since_the_archive_as_it_is(client, wo
 
 def test_a_sysadmin_who_is_a_plain_member_of_the_team_can_archive_it_and_is_not_archived(client, world, pool, team):
     with pool.tx() as tx:
+        # another site administrator without an end date remains (#103 R92 (2)); without one, this archive is refused
+        other = tx.val("INSERT INTO oap.users (email, firstname, lastname, validated, is_sysadmin) VALUES "
+                       "('archive.other.admin@example.com', 'O', 'A', true, true) RETURNING id")
+        tx.run("INSERT INTO oap.memberships (user_id, team_id) VALUES (:u, :t)", u=other, t=world.teams["A"])
         tx.run("INSERT INTO oap.memberships (user_id, team_id) VALUES (:u, :t)", u=world.users["sys"], t=team.id)
         tx.run("UPDATE oap.memberships SET is_archived = true WHERE user_id = :u AND team_id = :c",
                u=world.users["sys"], c=world.teams["C"])                         # this team is their only one
@@ -190,6 +194,7 @@ def test_a_sysadmin_who_is_a_plain_member_of_the_team_can_archive_it_and_is_not_
         assert _post(client, world, team.id, "restore", team.name).status_code == 200   # and can still restore
     finally:
         with pool.tx() as tx:
+            tx.run("UPDATE oap.users SET is_sysadmin = false WHERE id = :u", u=other)
             tx.run("UPDATE oap.memberships SET is_archived = false WHERE user_id = :u AND team_id = :c",
                    u=world.users["sys"], c=world.teams["C"])
             tx.run("UPDATE oap.memberships SET is_archived = true WHERE user_id = :u AND team_id = :t",
