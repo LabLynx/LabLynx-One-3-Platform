@@ -29,6 +29,7 @@ class Principal:
     job: bool = False                  # an application's key doing a job's work: no person, and only what the job rule opens
     held: frozenset = field(default_factory=frozenset)   # acting, a job or a key alone: the permissions in force for the application
     stands_in: frozenset = field(default_factory=frozenset)   # a key alone: the permission standing in for a site administrator on this route
+    review_teams: frozenset = field(default_factory=frozenset)   # teams whose corrections (and wrong copies) this person reviews as a team administrator, when the lab's setting says so (R104)
     grant: object = None               # a key made under an access grant: {id, routes} (auth/grants.py, #103 R114)
 
     def stands_in_for(self, permission):
@@ -78,7 +79,10 @@ def load(tx, user_id, team_id, **extra):
     from ..people.standing import in_standing
     if not in_standing(u["validated"], u["valid_until"]):
         return None
-    return Principal(user_id=u["id"], team_id=team_id, is_sysadmin=bool(u["is_sysadmin"]),
+    # #103 R104 (4): the lab says who approves corrections; with team_admin, a team's administrators review its corrections
+    review = frozenset(u["admin_teams"] or ()) if (u["admin_teams"] and tx.val(
+        "SELECT value FROM oap.site_config WHERE name = 'correction_approvers' AND NOT is_secret") == "team_admin") else frozenset()
+    return Principal(user_id=u["id"], team_id=team_id, is_sysadmin=bool(u["is_sysadmin"]), review_teams=review,
                      write_exempt=bool(u["write_exempt"]),
                      member_teams=frozenset(u["member_teams"] or ()),
                      admin_teams=frozenset(u["admin_teams"] or ()),

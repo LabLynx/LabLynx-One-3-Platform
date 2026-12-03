@@ -313,9 +313,11 @@ def purge(tx, p, actor, team_id, body, allowed):
         raise errors.bad("Incorrect value for kinds: a list of %s" % ", ".join(sorted(PURGE_KINDS)))
     kind_ids = sorted(K.own(k).id for k in kinds)
     held = tx.val("SELECT count(*) FROM oap.records WHERE team_id = :t AND kind_id = ANY(CAST(:k AS smallint[])) "
-                  "AND (signature_count > 0 OR timestamped)", t=team_id, k=kind_ids)
-    if held:
-        raise errors.bad("%d of these records are signed or timestamped: they are never purged." % held)
+                  "AND (signature_count > 0 OR timestamped "
+                  "OR EXISTS (SELECT 1 FROM oap.corrections c WHERE c.rid = oap.records.rid OR c.replacement_rid = oap.records.rid))",
+                  t=team_id, k=kind_ids)
+    if held:     # #103 R104 (1), (3): a corrected record, and the record that replaces it, are never removed in 1.0.0
+        raise errors.bad("%d of these records are signed, timestamped or part of a correction: they are never purged." % held)
     chosen = {k: _record_purge(tx, actor, team_id, k) for k in sorted(kinds)}
     _record_purged_events(tx, actor, team_id, [rid for rids in chosen.values() for rid in rids])
     removed = {}

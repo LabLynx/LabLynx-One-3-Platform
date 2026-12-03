@@ -146,7 +146,7 @@ ROUTES = {
         "/api/v2/apikeys", "/api/v2/compounds", "/api/v2/compounds/{compound_id}", "/api/v2/config",
         "/api/v2/exports", "/api/v2/extra_fields_keys", "/api/v2/favtags", "/api/v2/idps", "/api/v2/idps/{idp_id}",
         "/api/v2/idps_sources", "/api/v2/import", "/api/v2/info", "/api/v2/oap/access-grants",
-        "/api/v2/oap/access-grants/{grant_id}", "/api/v2/oap/addresses", "/api/v2/oap/drafts", "/api/v2/oap/apikeys",
+        "/api/v2/oap/access-grants/{grant_id}", "/api/v2/oap/addresses", "/api/v2/oap/drafts", "/api/v2/oap/corrections", "/api/v2/oap/corrections/{cid}", "/api/v2/oap/apikeys",
         "/api/v2/oap/application-tickets/start", "/api/v2/oap/audit/verify", "/api/v2/oap/files-check",
         "/api/v2/oap/health", "/api/v2/oap/identifier-scope", "/api/v2/oap/identifiers",
         "/api/v2/oap/identifiers/history", "/api/v2/oap/installation-write-lock", "/api/v2/oap/jobs", "/api/v2/oap/notices",

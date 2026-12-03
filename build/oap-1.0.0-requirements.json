@@ -222,7 +222,10 @@
    "note": "The role setup (oap secure-audit) makes the audit log belong to an owner account and leaves the platform's account only SELECT and INSERT; tried as that account, every way to disable, drop or replace the protections is refused; a release installation whose account can still do any of them does not start (API and worker). The restore key's holder and the safeguards review are not claimed."
   },
   "R104": {
-   "checks": []
+   "checks": [
+    "tests/unit/test_r104_corrections.py::"
+   ],
+   "note": "The platform's side of R104: (1) a correction marks the record a wrong copy and removes nothing (record, versions, audit rows and the chain read as before); (2) the wrong copy is closed to everyone but the lab's reviewers in a read, a list, a search, a query and a write, and a reviewer's read is recorded (R107); (3) no removal route, and a team purge refuses a record a correction holds; (4) the setting correction_approvers (sysadmin, the starting value, or team_admin) says who approves, and nobody approves their own request; (5) each step is audited with who asked, who approved or refused and why (X-110 to X-114, migration 0039). The manual's plain statement that 1.0.0 offers no full removal is written with the product's manuals."
   },
   "R107": {
    "checks": [],
