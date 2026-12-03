@@ -50,7 +50,7 @@ class Settings:
     db_schema: str = "oap"
     base_url: str = "http://127.0.0.1:8710"
     root_path: str = ""
-    timezone: str = "America/Chicago"
+    timezone: str = "UTC"                  # an installation with no OAP_TIMEZONE reads end dates and times in UTC (#103 R113 (3))
     files_root: str = "/var/lib/oap/files"
     api_key_pepper_file: str = "/etc/oap/apikey.pepper"
     secret_key_file: str = "/etc/oap/secret.key"

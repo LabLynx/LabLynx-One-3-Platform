@@ -6,7 +6,7 @@ import datetime as dt
 import re
 from zoneinfo import ZoneInfo
 
-_tz = {"zone": ZoneInfo("America/Chicago")}
+_tz = {"zone": ZoneInfo("UTC")}          # until set_zone: an unset time zone is UTC (#103 R113 (3))
 
 
 def set_zone(name):

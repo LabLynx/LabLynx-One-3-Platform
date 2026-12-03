@@ -53,7 +53,7 @@ and nobody can do either for their own account.
 waits until a site administrator approves it. Turning it off approves nobody, and turning it on makes no existing
 account wait.
 
-**End dates.** An end date means the end of that day in the installation's time zone (`OAP_TIMEZONE`): the account
+**End dates.** An end date means the end of that day in the installation's time zone (`OAP_TIMEZONE`; UTC when it is not set): the account
 works through that day and is refused from the first moment of the next.
 
 The platform checks both at every sign-in and on every request, from the database. A person who is waiting for

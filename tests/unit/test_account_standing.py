@@ -194,3 +194,15 @@ def test_a_site_administrator_sets_another_persons_end_date(client, pool, cfg, w
     uid, _c, _k = _person(pool, cfg, world)
     r = client.patch("/api/v2/users/%d" % uid, json={"valid_until": "2099-01-01"}, headers=world.h("sys"))
     assert r.status_code == 200
+
+
+def test_an_installation_with_no_time_zone_set_reads_end_dates_in_utc_not_chicago():
+    from oap import settings as settings_mod
+    assert settings_mod.Settings(database_url="postgresql:///x").timezone == "UTC"
+    import importlib
+    fresh = importlib.reload(timefmt)           # the module's own starting zone, before any set_zone
+    try:
+        assert fresh.zone().key == "UTC"
+        assert fresh.out(dt.datetime(2026, 12, 3, 3, 0, tzinfo=dt.timezone.utc)) == "2026-12-03 03:00:00"
+    finally:
+        fresh.set_zone("America/Chicago")
