@@ -309,7 +309,9 @@ def test_f008_the_administrators_session_settings_are_applied(client, pool, cfg,
     with pool.tx() as tx:
         left = tx.val("SELECT EXTRACT(EPOCH FROM expires_at - now()) / 60 FROM oap.sessions WHERE id_hash = :h",
                       h=sessions.hash_cookie(c))
-    assert 29 < float(left) <= 30, left                             # slid by the idle setting, not 12 hours
+    # The idle clock runs from the last activity signal (R42), which _session puts 2 minutes ago; this read isn't one. So
+    # the session ends 30 minutes after that: about 28 minutes from now, by the idle setting and not 12 hours.
+    assert 27 < float(left) <= 28.1, left
 
 
 def test_f012_a_link_does_not_name_a_record_the_reader_may_not_read(client, world):

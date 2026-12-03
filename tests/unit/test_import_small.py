@@ -120,6 +120,9 @@ def test_counts_ids_values_links_and_a_second_import_writes_nothing(client, worl
         assert all(u["item_id"] == rec_id for u in ups)
     assert sorted(seen) == sorted(EXPECTED)                                 # COUNTS: nothing extra, nothing lost
 
+    # The reads above are themselves recorded (access recording, #103 R107), so the counts are taken again here: the
+    # replays below must add nothing to these.
+    after = _counts(pool)
     r2 = _post(client, world, data, number)                                 # AGAIN: the same request
     assert r2.status_code == 201 and r2.headers["location"] == r.headers["location"]
     assert _counts(pool) == after
