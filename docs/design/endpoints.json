@@ -2771,7 +2771,7 @@
   "family": "X",
   "act_for": true,
   "lock": "open",
-  "access": "none"
+  "access": "report"
  },
  {
   "id": "X-28",

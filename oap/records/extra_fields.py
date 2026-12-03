@@ -90,8 +90,13 @@ def _statement(reach_sql, named, team):
                         group_number=_number("group_id"), position=_number("position"))
     return ("SELECT st.stamp, CASE WHEN st.stamp = CAST(:known AS text) THEN NULL ELSE CAST((%s) AS text) END AS rows, "
             "CASE WHEN st.stamp = CAST(:known AS text) THEN NULL ELSE "
-            "CAST((SELECT json_object_agg(t.id, t.name) FROM oap.teams t) AS text) END AS team_names "
-            "FROM (SELECT concat_ws('/', %s) AS stamp OFFSET 0) st" % (rows, ", ".join(stamp)))
+            "CAST((SELECT json_object_agg(t.id, t.name) FROM oap.teams t) AS text) END AS team_names, "
+            "CASE WHEN st.stamp = CAST(:known AS text) THEN NULL ELSE "
+            "CAST((SELECT json_agg(r.id ORDER BY r.id) FROM oap.records r WHERE r.kind_id = :k AND r.state = 1 "
+            "AND jsonb_typeof(r.metadata->'extra_fields') = 'object' AND r.metadata->'extra_fields' <> '{}'::jsonb AND %s %s) "
+            "AS text) END AS record_ids "
+            "FROM (SELECT concat_ws('/', %s) AS stamp OFFSET 0) st"
+            % (rows, reach_sql, "AND r.team_id = :team" if team else "", ", ".join(stamp)))
 
 
 def _clean(value):
@@ -172,11 +177,11 @@ def _rolled_up(rows, team_names):
 
 
 class _Kept:
-    __slots__ = ("lock", "stamp", "body", "count")
+    __slots__ = ("lock", "stamp", "body", "count", "ids")
 
     def __init__(self):
         self.lock = threading.Lock()
-        self.stamp, self.body, self.count = None, None, 0
+        self.stamp, self.body, self.count, self.ids = None, None, 0, ()
 
 
 class Answers:
@@ -203,6 +208,12 @@ class Answers:
 
     def read_counted(self, pool, p, kind, team):
         """(the answer as JSON bytes, how many fields it holds), built on one database statement."""
+        return self.read_named(pool, p, kind, team)[:2]
+
+    def read_named(self, pool, p, kind, team):
+        """(the answer as JSON bytes, how many fields it holds, the ids of the records its values and counts were made from).
+        The ids come from the same statement and snapshot as the answer and are kept with it, so a kept answer names exactly
+        the records it was built from (#103 R107 (2))."""
         reach, params = engine.list_filter(p)
         key = (kind.id, team, reach, tuple(sorted((k, tuple(v) if isinstance(v, list) else v) for k, v in params.items())))
         sql = _statement(reach, named=reach != "TRUE", team=team is not None)
@@ -217,7 +228,8 @@ class Answers:
                 columns = json.loads(row["rows"])
                 fields = _rolled_up(zip(*columns), json.loads(row["team_names"] or "{}")) if columns[0] else []
                 slot.stamp, slot.body, slot.count = row["stamp"], json.dumps({"fields": fields}, separators=(",", ":")).encode("utf-8"), len(fields)
-            return slot.body, slot.count
+                slot.ids = tuple(json.loads(row["record_ids"] or "[]"))
+            return slot.body, slot.count, slot.ids
 
     def warm(self, pool):
         """Build what a caller who reads everything will ask for first. A failure here costs that caller a second, so it

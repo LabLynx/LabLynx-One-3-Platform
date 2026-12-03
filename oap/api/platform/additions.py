@@ -174,7 +174,8 @@ def area_extra_fields(kind: str, request: Request, c: Ctx = Depends(ctx)):
         raise errors.bad("Incorrect value for team")
     if team is not None and abs(team) > principal_mod.MOST_ID:
         raise errors.bad("Incorrect value for team")
-    body, fields = request.app.state.extra_fields.read_counted(c.pool, c.principal, K.own(kind), team)
+    body, fields, ids = request.app.state.extra_fields.read_named(c.pool, c.principal, K.own(kind), team)
+    c.disclosed((K.own(kind), i) for i in ids)          # #103 R107 (2): every record whose values and counts the answer shows
     return c.counted(Response(body, media_type="application/json"), fields)
 
 

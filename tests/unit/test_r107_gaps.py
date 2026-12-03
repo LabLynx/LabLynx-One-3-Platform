@@ -96,3 +96,39 @@ def test_a_query_that_cant_be_recorded_sends_nothing_whether_it_groups_or_not(se
                  {"from": "entries", "select": ["title"] * 50}):
         r = sealed.client.post(QUERY, json=body, headers=world.h("alice"))
         assert r.status_code == 503 and "rows" not in r.json()
+
+
+# ------------------------------------------------------------------------------------ (2) the area extra-fields answer
+AREA = "/api/v2/oap/entries/extra-fields"
+
+
+def test_the_area_extra_fields_answer_names_the_records_whose_values_and_counts_it_shows(sealed, pool, world):
+    bare = sealed.reach.record("Has no extra fields", "alice", ENTRIES, 30, 30)
+    for _ in range(2):                                   # the second answer is the kept one, and names the same records
+        top = _top(pool)
+        r = sealed.client.get(AREA, headers=world.h("alice"))
+        assert r.status_code == 200, r.text
+        names = [f["name"] for f in r.json()["fields"]]
+        assert "Batch" in names
+        rows = _since(pool, top)
+        assert len(rows) == 1 and rows[0]["detail"]["access"] == "report"
+        named = {i for k, i in _named(rows)}
+        assert sealed.entry in named and bare not in named
+        batch = next(f for f in r.json()["fields"] if f["name"] == "Batch")
+        assert batch["records"] <= len(named)
+
+
+def test_a_record_the_reader_cant_open_is_not_named_in_the_area_answer(sealed, pool, world):
+    hidden = sealed.reach.record("Closed", "alice", ENTRIES, 10, 10)
+    assert sealed.client.patch("%s/%d" % (ENTRIES, hidden), json={"metadata": json.dumps({"extra_fields": {"Secret": {"type": "text", "value": "x"}}})},
+                               headers=world.h("alice")).status_code == 200
+    top = _top(pool)
+    r = sealed.client.get(AREA, headers=world.h("bob"))
+    assert r.status_code == 200 and "Secret" not in [f["name"] for f in r.json()["fields"]]
+    assert hidden not in {i for k, i in _named(_since(pool, top))}
+
+
+def test_if_the_area_answer_cant_be_recorded_nothing_is_returned(sealed, world, monkeypatch):
+    _fail(monkeypatch)
+    r = sealed.client.get(AREA, headers=world.h("alice"))
+    assert r.status_code == 503 and b"Batch" not in r.content
