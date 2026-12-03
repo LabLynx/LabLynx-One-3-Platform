@@ -1435,7 +1435,7 @@
    "params": "",
    "path": "/api/v2/oap/session",
    "reason": null,
-   "response": "{userid, team, teams[], expires_at, csrf_token, read_only, can_write}"
+   "response": "{userid, team, teams[], expires_at, expires_in (whole seconds until the session ends; null for a key), csrf_token, read_only, can_write}"
   },
   {
    "body": "team",
@@ -2348,7 +2348,7 @@
    "params": "",
    "path": "/api/v2/oap/session/activity",
    "reason": null,
-   "response": "{accepted (1 when it moved the idle expiry, 0 within a minute of the last), expires_at}"
+   "response": "{accepted (1 when it moved the idle expiry, 0 within a minute of the last), expires_at, expires_in (whole seconds until the session ends)}"
   },
   {
    "body": "reason, access {routes [{method, path}] (each a route this installation serves), scope {site: true} | {team: N}, account? (the account a key under it is made for), details? (what a command's use must match)}, ends_at (ISO 8601 with zone; required: no open-ended grant), starts_at? (default now)",
