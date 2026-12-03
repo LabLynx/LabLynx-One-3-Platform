@@ -1,7 +1,59 @@
 {
- "_what": "LabLynx OAP 1.0.0's release conditions from #103 v35 R91 (2): every requirement in the release, the checks that prove it (pytest node ids or id prefixes; each must pass in every setup's run, none skipped), or its removal from the release with John Jones's recorded approval. tools/release/oap_release_check.py reads it. 'partial' lists checks written so far for a requirement that isn't fully proved; they don't count until moved to 'checks'.",
+ "_what": "LabLynx OAP 1.0.0's release conditions from #103 v35 R91 (2): every requirement in the release, the checks that prove it (pytest node ids or id prefixes; each must pass in every setup's run, none skipped), or its removal from the release with John Jones's recorded approval. tools/release/oap_release_check.py reads it. 'partial' lists checks written so far for a requirement that isn't fully proved; they don't count until moved to 'checks'. 'rulings_required' names the items #103 R111 leaves for John Jones to rule on whether they compare 3 with the old notebook; 'rulings' records each ruling (who, when, where, why, the item's text hash). A ruling of 'compares' needs an approved 3-only replacement in this map (or the item named in left_out); 'does_not_compare' keeps the item a full requirement with every test. The release check refuses any other state.",
  "version": "1.0.0",
  "spec": "#103 v35",
+ "rulings_required": [
+  "R28",
+  "R42",
+  "R44",
+  "R49"
+ ],
+ "rulings": {
+  "R28": {
+   "decision": "compares",
+   "decided_by": "John Jones",
+   "decided_at": "2026-12-03",
+   "source": "Home task 1211, question 563 (Claude's rulings)",
+   "reason": "It judges how the New UI moves between the old engine and the LabLynx OAP, so it compares. It needs a replacement that tests 3 alone.",
+   "item_text_sha256": "e02b084f617deab8fd0d38129aef05caabb5859f775f1d292cfeebeb9fa9dc4c",
+   "item_text_spec": "#103 v37",
+   "replacement": {
+    "spec": "#103 v38",
+    "status": "drafted"
+   }
+  },
+  "R42": {
+   "decision": "does_not_compare",
+   "decided_by": "John Jones",
+   "decided_at": "2026-12-03",
+   "source": "Home task 1211, question 563 (Claude's rulings)",
+   "reason": "Sign-in cookies and idle time are 3's own rules. It stays a full requirement with every test.",
+   "item_text_sha256": "9875f65b72cc88a5aa9e6949757197b24518d937fa6a67e47e8d4e8d28f49762",
+   "item_text_spec": "#103 v37"
+  },
+  "R44": {
+   "decision": "does_not_compare",
+   "decided_by": "John Jones",
+   "decided_at": "2026-12-03",
+   "source": "Home task 1211, question 563 (Claude's rulings)",
+   "reason": "The read-only setting is 3's own rule. It stays a full requirement with every test.",
+   "item_text_sha256": "6dfe7cefa97156c15f31afb00ac1aa9900794dc207dd1335c5311990e1906456",
+   "item_text_spec": "#103 v37"
+  },
+  "R49": {
+   "decision": "compares",
+   "decided_by": "John Jones",
+   "decided_at": "2026-12-03",
+   "source": "Home task 1211, question 563 (Claude's rulings)",
+   "reason": "The PDF's 'same content as' the old notebook compares. It needs a replacement that tests 3 alone.",
+   "item_text_sha256": "6c661e9ed3da90e0046d882e6f6821335c2da4d541807c5651e20ab1cfdb45b6",
+   "item_text_spec": "#103 v37",
+   "replacement": {
+    "spec": "#103 v38",
+    "status": "drafted"
+   }
+  }
+ },
  "setups": [
   "hosted",
   "own-server"
