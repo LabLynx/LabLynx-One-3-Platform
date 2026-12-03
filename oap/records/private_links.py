@@ -175,7 +175,10 @@ def shown_links(tx, p, pairs, cache=None):
     for k in sorted({k for k, _i in pairs}):
         ids = sorted({i for kk, i in pairs if kk == k})
         for r in tx.all("SELECT metadata FROM oap.records WHERE kind_id = :k AND id = ANY(CAST(:i AS int[])) "
-                        "AND jsonb_typeof(metadata->'extra_fields') = 'object'", k=k, i=ids):
+                        "AND jsonb_typeof(metadata->'extra_fields') = 'object' "
+                        # only a record with a field that links another record can show a copied value (keeps a long list fast)
+                        "AND EXISTS (SELECT 1 FROM jsonb_each(metadata->'extra_fields') e "
+                        "WHERE e.value->>'type' IN ('items', 'experiments'))", k=k, i=ids):
             fields = _fields(r["metadata"])
             text = " ".join(f["description"] for f in fields.values()
                             if isinstance(f, dict) and isinstance(f.get("description"), str))
