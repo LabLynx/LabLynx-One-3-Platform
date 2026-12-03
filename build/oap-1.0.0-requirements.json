@@ -305,7 +305,22 @@
    "note": "On a release installation mail, file storage, the timestamp authority, the sign-in metadata source and the outside audit copy are refused unless encrypted and checked, or a complete listed exception (empty as shipped); the database takes none; docs/outside-connections.md is made from the code and a test finds a connection module that is not listed."
   },
   "R111": {
-   "checks": []
+   "checks": [
+    "tests/unit/test_oap_release_check.py::test_rulings_complete_with_an_approved_replacement_pass",
+    "tests/unit/test_oap_release_check.py::test_an_item_with_no_ruling_is_named",
+    "tests/unit/test_oap_release_check.py::test_a_ruling_by_anyone_else_or_without_its_reason_refuses",
+    "tests/unit/test_oap_release_check.py::test_a_comparison_whose_replacement_is_only_a_draft_refuses",
+    "tests/unit/test_oap_release_check.py::test_a_comparison_with_no_replacement_refuses_unless_left_out_with_approval",
+    "tests/unit/test_oap_release_check.py::test_a_comparison_with_an_approved_replacement_but_no_checks_refuses",
+    "tests/unit/test_oap_release_check.py::test_an_item_ruled_not_to_compare_keeps_every_test_and_cannot_be_left_out",
+    "tests/unit/test_oap_release_check.py::test_an_unknown_decision_and_a_stray_ruling_refuse",
+    "tests/unit/test_oap_release_check.py::test_a_map_with_no_rulings_list_refuses",
+    "tests/unit/test_oap_release_check.py::test_the_real_map_records_john_jones_s_four_rulings"
+   ],
+   "owed_to_steps": [
+    "John Jones's approval of #103 v38 (the replacements for R28 and R49)"
+   ],
+   "note": "The release check refuses an item that needs a ruling and has none, a comparison whose 3-only replacement is not approved, and an item ruled not to compare that lost a test. The four rulings (John Jones, 2026-12-03, Home task 1211, question 563) are recorded in 'rulings'. R28 and R49 stay blocked until v38 is approved."
   },
   "R112": {
    "checks": [

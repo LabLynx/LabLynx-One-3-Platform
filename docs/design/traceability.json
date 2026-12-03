@@ -354,10 +354,23 @@
   },
   {
    "requirement": "#103 R111",
-   "state": "no checks yet",
-   "checks": [],
+   "state": "owes",
+   "checks": [
+    "tests/unit/test_oap_release_check.py::test_rulings_complete_with_an_approved_replacement_pass",
+    "tests/unit/test_oap_release_check.py::test_an_item_with_no_ruling_is_named",
+    "tests/unit/test_oap_release_check.py::test_a_ruling_by_anyone_else_or_without_its_reason_refuses",
+    "tests/unit/test_oap_release_check.py::test_a_comparison_whose_replacement_is_only_a_draft_refuses",
+    "tests/unit/test_oap_release_check.py::test_a_comparison_with_no_replacement_refuses_unless_left_out_with_approval",
+    "tests/unit/test_oap_release_check.py::test_a_comparison_with_an_approved_replacement_but_no_checks_refuses",
+    "tests/unit/test_oap_release_check.py::test_an_item_ruled_not_to_compare_keeps_every_test_and_cannot_be_left_out",
+    "tests/unit/test_oap_release_check.py::test_an_unknown_decision_and_a_stray_ruling_refuse",
+    "tests/unit/test_oap_release_check.py::test_a_map_with_no_rulings_list_refuses",
+    "tests/unit/test_oap_release_check.py::test_the_real_map_records_john_jones_s_four_rulings"
+   ],
    "partial": [],
-   "owed": [],
+   "owed": [
+    "John Jones's approval of #103 v38 (the replacements for R28 and R49)"
+   ],
    "still_owed": ""
   },
   {
