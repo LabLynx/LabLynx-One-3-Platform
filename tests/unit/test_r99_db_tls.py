@@ -8,6 +8,8 @@ worker, the backup service and every command all take their connection from Sett
 The server side here is a stand-in that speaks PostgreSQL's TLS start-up (the client's SSLRequest, the answer S, then the
 TLS handshake) with a certificate made for the test, on the machine's loopback address in this process. It lets the
 client's checks run for real, with no PostgreSQL cluster listening on a network address."""
+REAL_DB_RULES = True      # tests/conftest.py: this file proves the product's own rule (R99)
+
 import datetime as dt
 import ipaddress
 import pathlib

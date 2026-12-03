@@ -4,6 +4,8 @@
 a required protection cannot be turned off by a settings route or a process setting, a refused change is audited, and
 OAP_ACT_WRITES_ON_LIVE_SESSION is never available. A setting a client may choose (R42's session limits) still changes.
 An installation without a setup record keeps its present rules."""
+REAL_DB_RULES = True      # tests/conftest.py: this file proves the product's own rule (R99)
+
 import pytest
 
 from oap import settings as S
