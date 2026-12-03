@@ -9,9 +9,12 @@ fresh sign-in (ForceAuthn="true") and none is passive: /auth/saml/login?passive=
 is any answer to a request this browser did not start or that was passive. A response is accepted
 only when the provider's AuthnInstant is no earlier than the request (whole seconds) and no more than
 60 seconds ahead of this server's clock, and only when it carries a value that proves a multi-factor
-sign-in (#103 R95; auth/saml.MFA_DEFAULT, setting saml_mfa_classes). A screen with no live session
+sign-in (#103 R95). On an installation with a setup record, the values that count are those listed for that provider
+in the record or its newest checked entry (people/setup_record.py); without one, auth/saml.MFA_DEFAULT or the setting
+saml_mfa_classes. A screen with no live session
 shows its notice with a Sign in button; nothing sends the browser to the provider by itself.
 """
+import dataclasses
 import logging
 import secrets
 import time
@@ -177,6 +180,14 @@ def acs(request: Request, SAMLResponse: str = Form(""), RelayState: str = Form("
             except saml.SamlError:
                 raise saml.SamlError(403, "The assertion comes from an identity provider this site does not trust.")
 
+    # #103 R95 (1), (2), (6): on an installation with a setup record, a sign-in counts only with a value listed for its
+    # own provider in the record or its newest checked entry; the process setting never counts there.
+    from ..people import setup_record as SR
+    record = SR.load(request.app.state.settings)
+    if record is not None:
+        with pool.tx(readonly=True) as tx:
+            record = SR.with_entries(tx, record)
+        sp = dataclasses.replace(sp, mfa_for=lambda entityid: SR.listed_values(record, entityid))
     try:
         login_ = saml.read_response(sp, SAMLResponse, provider, ids)
     except saml.ProviderStatus as e:

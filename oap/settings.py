@@ -60,6 +60,8 @@ class Settings:
     saml_authn_context: str = ""    # space-separated AuthnContextClassRef values the sign-in request names
     # space-separated AuthnContextClassRef values that prove a multi-factor sign-in; every sign-in must carry one.
     # Empty means the default (auth/saml.MFA_DEFAULT): the check itself cannot be turned off (#103 R95 (5)).
+    # Only on an installation WITHOUT a setup record: with one, the values listed for each provider in the record or its
+    # checked entries are the only ones that count, and this setting never does (#103 R95 (1), (2), (6)).
     saml_mfa_classes: str = ""
     pool_size: int = 10
     db_wait_seconds: int = 120      # how long a start waits for the database before it fails

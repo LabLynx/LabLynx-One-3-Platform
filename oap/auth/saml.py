@@ -127,6 +127,10 @@ class SP:
     cert: object
     authn_context: tuple = ()      # AuthnContextClassRef values the request names; empty: none named
     mfa_classes: tuple = MFA_DEFAULT  # values that prove multi-factor; a sign-in without one of them is refused
+    # On an installation with a setup record (#103 R95 (2), (6)): entityid -> the values listed for that provider in the
+    # setup record or its newest checked entry. Set, it replaces mfa_classes: the process setting never counts there,
+    # and a provider with none listed signs nobody in.
+    mfa_for: object = None
 
     @property
     def cert_b64(self):
@@ -600,7 +604,16 @@ def read_response(sp, saml_response_b64, load_provider, pending_ids, now=None):
         if required and not done_as & set(required):
             raise SamlError(403, "The identity provider did not sign you in the way this site requires (%s). Sign in "
                                  "again with it." % ", ".join(required))
-        if not done_as & set(getattr(sp, "mfa_classes", None) or MFA_DEFAULT):
+        mfa_for = getattr(sp, "mfa_for", None)
+        if mfa_for is not None:
+            listed = set(mfa_for(idp.entityid) or ())
+            if not listed:
+                raise SamlError(403, "This identity provider's multi-factor values aren't listed for this installation "
+                                     "(#103 R95), so nobody can sign in through it. Ask your site administrator.")
+            if not done_as & listed:
+                raise SamlError(403, "This site needs a multi-factor sign-in, and the identity provider did not say it "
+                                     "used one. Sign in again with your second factor.")
+        elif not done_as & set(getattr(sp, "mfa_classes", None) or MFA_DEFAULT):
             raise SamlError(403, "This site needs a multi-factor sign-in, and the identity provider did not say it "
                                  "used one. Sign in again with your second factor.")
         if not authn_at or any(t is None for t in authn_at):
