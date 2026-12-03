@@ -84,6 +84,11 @@ class Settings:
     apps_domain: str = ""
     apps_host_prefix: str = ""
     web_settings_file: str = ""     # root-owned; never reachable from an API route or the database
+    # The protected credential record of the installation write lock (#103 R115 (4), (6); #111 R72): which write-lock
+    # credential is the current one and which have ended. Outside the database and its backups, so no restore changes it;
+    # written only by `oap setup-write-lock-credential` and the manual restore's first step. Missing or unreadable, the
+    # installation is locked.
+    write_lock_record_file: str = "/etc/oap/write-lock/record.json"
     # A lablynxone stack's own site: the stack's front serves this one application on the stack's site,
     # with the platform on that same site at /oap, so a ticket for it goes back to that site. Set by the stack file, as the
     # Host's LABLYNXONE_SITE_APP and LABLYNXONE_SITE_ADDRESS are, never by an API caller. Both or neither.
@@ -220,6 +225,7 @@ _MAP = {
     "OAP_APPS_DOMAIN": "apps_domain",
     "OAP_APPS_HOST_PREFIX": "apps_host_prefix",
     "OAP_WEB_SETTINGS_FILE": "web_settings_file",
+    "OAP_WRITE_LOCK_RECORD_FILE": "write_lock_record_file",
     "OAP_SITE_APP": "site_app",
     "OAP_SITE_ADDRESS": "site_address",
     "OAP_ACT_WRITES_ON_LIVE_SESSION": "act_writes_on_live_session",
