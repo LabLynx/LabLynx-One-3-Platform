@@ -83,7 +83,8 @@ def build():
 # LabLynx OAP that are not packages (fonts), programs the checks run when installed but never ship, and the
 # libraries the PDF writer imports only when an application embeds a font or an image, and programs the Platform runs
 # (Node.js, for the record PDF's math).
-HAND_KEPT = ("bundled_assets", "tools_run_not_shipped", "pdf_writer_libraries", "runtime_programs")
+HAND_KEPT = ("bundled_assets", "tools_run_not_shipped", "pdf_writer_libraries", "runtime_programs",
+             "key_protection_standard")
 
 
 if __name__ == "__main__":

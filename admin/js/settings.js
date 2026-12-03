@@ -69,6 +69,7 @@ const OTHER_GROUPS = [
     { name: 'ts_login', label: 'Sign-in', hint: 'Leave empty if the authority takes requests without one.' },
     { name: 'ts_password', label: 'Password', kind: 'secret' },
     { name: 'ts_cert', label: 'Authority certificate', kind: 'long', hint: 'In PEM form. Each timestamp is checked against it.' },
+    { name: 'ts_require_trusted', label: 'Require trusted timestamps', kind: 'check', hint: 'When on, no new timestamp is accepted unless the authority certificate above is set. A timestamp is called trusted only when it verifies against that certificate.' },
     { name: 'ts_limit', label: 'Timestamp limit', kind: 'number', hint: 'Above 0, each timestamp counts against the balance. 0 means no limit.' },
     { name: 'ts_balance', label: 'Timestamp balance', kind: 'number', hint: 'Timestamps left. With a limit set, timestamping stops at 0.' },
   ]],

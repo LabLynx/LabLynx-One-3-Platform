@@ -165,3 +165,14 @@ def test_an_older_key_in_the_store_is_listed_labeled_and_still_signs(client, wor
     r = client.patch("/api/v2/experiments/%d" % eid, json={"action": "sign", "meaning": 10, "passphrase": PASS},
                      headers=h)
     assert r.status_code == 200, r.text
+
+
+def test_the_release_record_names_the_pinned_standard_and_agrees_with_the_code():
+    import json
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    std = json.load(open(os.path.join(root, "docs", "dependencies.json")))["key_protection_standard"]
+    pinned = [ln.strip() for ln in open(os.path.join(root, "requirements.txt")) if ln.startswith("cryptography==")]
+    assert pinned == ["cryptography==" + std["library_version"]]
+    assert std["function"] == "Argon2id" and "RFC 9106" in std["specification"]
+    assert std["minimum"] == minisign.ARGON2_MIN
+    assert std["values_used"] == minisign.ARGON2_NEW

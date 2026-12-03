@@ -249,5 +249,24 @@
    "license": "MIT",
    "why": "runs oap/pdf/mathjax/tex2svg.js to draw a record's TeX in its PDF export; OAP_NODE names it, else node on PATH; without it math prints as typed text"
   }
- ]
+ ],
+ "key_protection_standard": {
+  "function": "Argon2id",
+  "specification": "RFC 9106 (version 0x13)",
+  "library": "cryptography",
+  "library_version": "50.0.0",
+  "library_note": "cryptography.hazmat.primitives.kdf.argon2; the wheel carries its own OpenSSL, so no system library is needed for either setup",
+  "minimum": {
+   "memory_kib": 19456,
+   "iterations": 2,
+   "lanes": 1
+  },
+  "minimum_source": "OWASP Password Storage Cheat Sheet, minimum configuration for Argon2id",
+  "values_used": {
+   "memory_kib": 65536,
+   "iterations": 3,
+   "lanes": 1
+  },
+  "requirement": "#103 R100 (4)"
+ }
 }
