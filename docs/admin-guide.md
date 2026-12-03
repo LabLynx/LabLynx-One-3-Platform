@@ -350,6 +350,45 @@ Every control that would change something stays on the screen, turned off, and s
 not turn read-only off. A site administrator does that through the API, with
 `PATCH /api/v2/oap/write-policy`.
 
+## Access grants
+
+A person who has no access by right gets it only through an access grant (#103 R114): one record that holds who
+asked, who approved (never the same person) and the proof, the reason, the exact access (the routes, the site or one
+team, and the key's number) and an end time. There is no default and no open-ended grant. The first release has no
+screen for grants; they are read through the API.
+
+- **Ask.** A requester named in the setup record, signed in, sends `POST /api/v2/oap/access-grants` with the reason,
+  the access and `ends_at`.
+- **Approve.** A named approver who isn't the requester, signed in, sends `POST /api/v2/oap/access-grants/{id}/approval`.
+  The platform writes the proof of approval itself.
+- **End.** A grant ends by itself at its end time: every request made with its key is decided from the stored grant,
+  so nothing has to run for that. A site administrator can end it sooner with `POST
+  /api/v2/oap/access-grants/{id}/end`. Ending needs no approval and also ends the key.
+- **Read.** Site administrators read every grant with `GET /api/v2/oap/access-grants`, and one grant with its uses and
+  its end with `GET /api/v2/oap/access-grants/{id}`.
+
+**In a lockout**, when no site administrator can sign in, the same steps are commands on the server. The operator
+checks the requester's identity through a contact on file, then runs `oap grant-request --requester <address>
+--operator <name> --identity-check <how> --reason <why> --access <JSON> --ends-at <time>`. The platform sends a
+one-time code to each named approver's contact on file and shows the operator only whether it was delivered. The
+approver who agrees reads the code to the operator, who enters it with `oap grant-approve --grant <number> --approver
+<address> --operator <name>` (the code is typed or piped in, never put on the command line). A code works once, for
+that grant only, and expires 24 hours after it is sent; five wrong codes end it, and `oap grant-resend` sends a new one
+to the same contact. The operator can't approve: the command refuses an approver who is the requester or the operator.
+Once approved, `oap mint-key --grant <number> --expect-email <address> --key-file <file>` makes the grant's one key, for
+the account the grant names, working only on the grant's routes and ending at its end time. Revoke it as soon as the
+work is done with `oap grant-end --grant <number> --operator <name>`. `oap grant-list` shows the grants on the server,
+read-only and with no key text.
+
+Every use of a grant's key, and every refused try, is in the audit log under the grant, and so are the request, each
+code sent, the approval and the end.
+
+**What the proof can't show.** The approval records the approver's name, the contact the code was sent to, when it was
+sent and when it came back, that it matched and, for the command, the operator's name as entered. Someone who controls
+the server or its mail can read the code, and the operator's name is as entered. So the record shows that a code the
+platform sent to the approver's contact on file came back once, in time, and not that the named approver entered it
+themselves.
+
 ## Secrets
 
 Passwords and private keys can be set and never read back. The API answers an empty value and whether one

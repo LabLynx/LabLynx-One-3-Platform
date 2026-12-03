@@ -133,6 +133,21 @@ metadata refresh that would bring an enabled provider values nobody checked is r
 use. The Sign-in providers read shows each provider's `mfa_values` as listed, not listed or unknown. An installation
 with no setup record (a demonstration or a test) answers unknown and keeps its present rules.
 
+The setup record also names the people the customer chose in advance to ask for access and to approve it (#103 R93
+(2), R114). Name at least one requester and at least two approvers, each approver with their own way of receiving a
+one-time code; no one may be both. Today the only way is the installation's own outgoing mail (the mail settings of
+the notification emails), sent at once and never queued:
+
+```
+"access": {"requesters": [{"name": "...", "email": "<their sign-in address>", "contact": "<a contact on file>"}],
+           "approvers": [{"name": "...", "email": "<their sign-in address>",
+                          "code_to": {"method": "mail", "address": "<where their codes go>"}}, ...]}
+```
+
+Without this part, no access grant can be requested. Before handover, test each approver's way: `oap grant-test-code
+--approver <address>` sends a test code; the approver reads it to the operator, who enters it with `oap
+grant-test-code --approver <address> --enter`. It makes no grant, and the result is in the audit log.
+
 ## Where applications answer
 
 Each application answers at a host of its own, never at the platform's. That comes from one file, root-owned, at
