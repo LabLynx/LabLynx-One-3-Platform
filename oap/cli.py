@@ -53,6 +53,24 @@
                                    account never seen at one signs in first only there; no --idp
                                    clears it, and such a first sign-in is refused)
 
+    oap mint-key --grant N --expect-email ADDRESS --key-file PATH
+                                   the one key of an approved access grant in force (#103 R92 (5), R114): for the
+                                   account the grant names, ending at the grant's end time, working only on its routes
+    oap grant-request --requester EMAIL --operator NAME --identity-check HOW --reason R --access JSON --ends-at TIME
+                                   in a lockout (#103 R114 (8) (a)): record a named requester's request, after checking
+                                   their identity through a contact on file; a one-time code goes to each named
+                                   approver's contact on file, and only whether it was delivered is shown
+    oap grant-resend --grant N --approver EMAIL
+                                   a new code to that approver's contact on file; the earlier one stops working
+    oap grant-approve --grant N --approver EMAIL --operator NAME
+                                   (b): the approval, with the code the approver received, read from standard input
+    oap grant-end --grant N --operator NAME
+                                   (d): end a grant now; also ends its key
+    oap grant-list [--grant N]     (e): the grants, or one with its uses; read-only, never a key
+    oap grant-test-code --approver EMAIL [--enter]
+                                   the setup test: send a test code to a named approver, or (--enter) check the code they
+                                   received, read from standard input; it makes no grant
+
 --database NAME points any command at another database on the same socket (a scratch one in
 tests). A key is written to --key-file with mode 0600 and never printed.
 """
@@ -125,6 +143,81 @@ def mint_key(cfg, user, team, name, key_file, read_only=False, site_scope=False,
                 "new_value": name, "detail": {"userid": user, "api_key_id": kid}}))
         _write_key(key_file, key)
         return {"api_key_id": kid, "key_file": key_file}
+    finally:
+        pool.close()
+
+
+def _read_code():
+    """The code, typed or piped in; never taken from the command line, where other users of the server could read it."""
+    if sys.stdin.isatty():
+        import getpass
+        return getpass.getpass("Code: ")
+    return sys.stdin.readline().strip()
+
+
+def grant_command(cfg, args):
+    """The access-grant commands (#103 R114 (8)). A refusal prints its reason and exits 1."""
+    from . import errors
+    from .auth import grants as G
+    from .main import create_app
+    from .people import setup_record as SR
+    pool = db.Pool(cfg.db_params(), size=1)
+    try:
+        record = SR.load(cfg)
+        with pool.tx(readonly=args.cmd == "grant-list") as tx:
+            if args.cmd == "grant-request":
+                try:
+                    access = json.loads(args.access)
+                except ValueError:
+                    raise G.GrantError("--access is JSON: {\"routes\": [...], \"scope\": ..., \"account\": N}")
+                gid = G.request(tx, record, G.served_routes(create_app(cfg)), requester=args.requester, via="command",
+                                reason=args.reason, access=access, ends_at=args.ends_at, starts_at=args.starts_at,
+                                operator=args.operator, identity_check=args.identity_check)
+                out = {"grant": gid, "codes": G.send_codes(tx, cfg, record, gid)}
+            elif args.cmd == "grant-resend":
+                out = {"grant": args.grant, "codes": G.send_codes(tx, cfg, record, args.grant, args.approver)}
+            elif args.cmd == "grant-approve":
+                gid = G.approve_with_code(tx, record, args.grant, args.approver, _read_code(), args.operator)
+                if gid is None:
+                    out = None
+                else:
+                    out = G.read_one(tx, gid)
+            elif args.cmd == "grant-end":
+                if not (args.operator or "").strip():
+                    raise G.GrantError("Name the operator running this command (--operator).")
+                G.end(tx, args.grant, "operator: %s" % args.operator.strip())
+                out = G.read_one(tx, args.grant)
+            elif args.cmd == "grant-test-code":
+                out = G.test_code(tx, cfg, record, args.approver, _read_code() if args.enter else None)
+            else:
+                out = G.read_one(tx, args.grant) if args.grant else G.read_all(tx, 1000)
+        if out is None:
+            # Outside the transaction above, so the try it counted stays counted.
+            print("The code is wrong, used, expired or not for this grant and approver. Nothing was approved.")
+            return 1
+        print(json.dumps(out, indent=1, default=str))
+        return 0
+    except (G.GrantError, errors.OAPError) as ex:
+        print(getattr(ex, "message", None) or str(ex))
+        return 1
+    finally:
+        pool.close()
+
+
+def mint_grant_key(cfg, grant, expect_email, key_file):
+    from .auth import grants as G
+    pepper = apikeys.read_pepper(cfg.api_key_pepper_file)
+    pool = db.Pool(cfg.db_params(), size=1)
+    try:
+        with pool.tx() as tx:
+            try:
+                kid, key = G.mint_for(tx, pepper, grant, expect_email)
+            except G.GrantError as ex:
+                print(str(ex))
+                return 1
+        _write_key(key_file, key)
+        print(json.dumps({"api_key_id": kid, "grant": grant, "key_file": key_file}))
+        return 0
     finally:
         pool.close()
 
@@ -281,9 +374,10 @@ def main(argv=None):
     for a in ("--email", "--firstname", "--lastname", "--team", "--key-file"):
         b.add_argument(a, required=True)
     m = sub.add_parser("mint-key")
-    m.add_argument("--user", type=int, required=True)
-    m.add_argument("--team", type=int, required=True)
-    m.add_argument("--name", required=True)
+    m.add_argument("--user", type=int)
+    m.add_argument("--team", type=int)
+    m.add_argument("--grant", type=int)
+    m.add_argument("--name")
     m.add_argument("--key-file", required=True)
     m.add_argument("--read-only", action="store_true")
     m.add_argument("--site-scope", action="store_true")
@@ -312,6 +406,25 @@ def main(argv=None):
     sb.add_argument("--user")
     sb.add_argument("--identifier")
     sb.add_argument("--idp", type=int)
+    gr = sub.add_parser("grant-request")
+    for a in ("--requester", "--operator", "--identity-check", "--reason", "--access", "--ends-at"):
+        gr.add_argument(a, required=True)
+    gr.add_argument("--starts-at")
+    gs = sub.add_parser("grant-resend")
+    gs.add_argument("--grant", type=int, required=True)
+    gs.add_argument("--approver", required=True)
+    ga = sub.add_parser("grant-approve")
+    ga.add_argument("--grant", type=int, required=True)
+    ga.add_argument("--approver", required=True)
+    ga.add_argument("--operator", required=True)
+    ge = sub.add_parser("grant-end")
+    ge.add_argument("--grant", type=int, required=True)
+    ge.add_argument("--operator", required=True)
+    gl = sub.add_parser("grant-list")
+    gl.add_argument("--grant", type=int)
+    gt = sub.add_parser("grant-test-code")
+    gt.add_argument("--approver", required=True)
+    gt.add_argument("--enter", action="store_true")
     args = ap.parse_args(argv)
     cfg = _cfg(args)
     params = cfg.db_params()
@@ -384,7 +497,21 @@ def main(argv=None):
             return 1
     elif args.cmd == "sign-in-binding":
         return sign_in_binding(cfg, args)
+    elif args.cmd.startswith("grant-"):
+        return grant_command(cfg, args)
+    elif args.cmd == "mint-key" and args.grant is not None:
+        if args.user is not None or args.team is not None or args.site_scope or args.read_only or args.name:
+            print("--grant takes its account, team, scope and routes from the approved grant: give only --expect-email "
+                  "and --key-file")
+            return 1
+        if not args.expect_email:
+            print("--grant needs --expect-email, the address of the account the grant names")
+            return 1
+        return mint_grant_key(cfg, args.grant, args.expect_email, args.key_file)
     elif args.cmd == "mint-key":
+        if args.user is None or args.team is None or not args.name:
+            print("mint-key needs --user, --team and --name (or --grant)")
+            return 1
         print(json.dumps(mint_key(cfg, args.user, args.team, args.name, args.key_file, args.read_only,
                                   args.site_scope, args.expect_email)))
     return 0
