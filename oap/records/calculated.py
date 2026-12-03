@@ -21,9 +21,12 @@ linked value with no frozen copy, or whose formula can't be worked out, is left 
 Nothing changes when no input changes. Results the change doesn't touch keep their saved answers (#9 R25, R28).
 """
 import copy
+import logging
 
 from .. import errors
 from . import evaluator as E
+
+log = logging.getLogger("oap.calculated")
 
 
 def on_for_team(tx, team_id):
@@ -112,6 +115,9 @@ def recalculate(tx, p, row, old, new):
     try:
         got = E.work_out(new, entered=True, linked=linked, only=todo)
     except E.Broken:
+        return new
+    except Exception:                                   # noqa: BLE001 - a fault here never loses the person's save
+        log.exception("calculated fields: record %s left as saved", row.get("rid"))
         return new
     out = copy.deepcopy(new)
     fields = E.fields_of(out)
