@@ -50,6 +50,7 @@ LISTED_CHANGES = (
     {"what": "the installation write lock route", "requirement": "#103 R115",
      "route": ("PUT", "/api/v2/oap/installation-write-lock"), "built": True},
     {"what": "the lock state and end time in X-25", "requirement": "#103 R115", "route": None, "built": True},
+    {"what": "the site administrators' state in X-25", "requirement": "#103 R92 (2)", "route": None, "built": True},
     {"what": "X-28's answer with no key for R115 (3)'s replacement", "requirement": "#103 R115 (3)", "route": None},
     {"what": "how long reads wait for the audit chain's lock", "requirement": "#103 R107 (7)", "route": ("GET", "/metrics"),
      "built": True},
