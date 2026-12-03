@@ -378,8 +378,10 @@ def _agg_spec(a):
 
 
 @sql_fragment
-def compile_query(p, body):
-    """(sql, params, columns) for a query body, or 400."""
+def compile_query(p, body, with_ids=False):
+    """(sql, params, columns) for a query body, or 400. With with_ids, a record kind's statement carries one more column after
+    the ones asked for, which is not one of the columns it answers: the record's id, or for a grouped or totalled query the
+    ids of every record that went into the row (#103 R107 (2)), so the answer can be named without a second read."""
     if not isinstance(body, dict):
         raise _bad("The request body must be a JSON object")
     source = body.get("from") if isinstance(body.get("from"), str) and body.get("from") in SOURCE_FIELDS else None
@@ -502,6 +504,8 @@ def compile_query(p, body):
         order.append(SOURCE_ORDER[source])                               # a stable walk for the cursor
     elif not order:
         order = ["1"] if grouped else ["r.id DESC"]
+    if with_ids and source is None:
+        exprs = exprs + ["array_agg(DISTINCT r.id)" if grouped else "r.id"]
     sql = "SELECT " + ", ".join(exprs) + " FROM " + (SOURCE_FROM[source] if source else "oap.records r " + JOINS)
     sql += " WHERE " + (" AND ".join(conds) if conds else "TRUE")
     if group_by:
@@ -551,7 +555,13 @@ def _timed_out(ex):
 
 
 def run(pool, cfg, p, body):
-    sql, params, cols, limit, offset = compile_query(p, body)
+    return _run(pool, cfg, p, body, False)[0]
+
+
+def _run(pool, cfg, p, body, with_ids):
+    """The answer, and with with_ids the record ids each of its rows holds or came from (a list for every row), taken off
+    the answer so it is exactly what was asked."""
+    sql, params, cols, limit, offset = compile_query(p, body, True) if with_ids else compile_query(p, body)
     offset, keyset = offset if isinstance(offset, tuple) else (offset, None)
     cost_limit, timeout_ms = limits(cfg)
     with pool.tx(readonly=True) as tx:
@@ -575,6 +585,10 @@ def run(pool, cfg, p, body):
                                       "It was stopped after %d ms. Narrow it with where, team or a smaller "
                                       "limit." % timeout_ms)
             raise
+    ids = []
+    if with_ids and rows and len(rows[0]) > len(cols):
+        ids = [r[-1] if isinstance(r[-1], (list, tuple)) else [r[-1]] for r in rows]
+        rows = [r[:-1] for r in rows]
     rows = [[_out(v) for v in r] for r in (rows or [])]
     if len(rows) <= limit:
         nxt = None
@@ -582,22 +596,16 @@ def run(pool, cfg, p, body):
         nxt = "k%d" % int(rows[limit - 1][keyset["col"]])       # after the page's last id
     else:
         nxt = str(offset + limit)
-    return {"columns": cols, "rows": rows[:limit], "next": nxt}
+    return {"columns": cols, "rows": rows[:limit], "next": nxt}, ids[:limit]
 
 
 def run_recorded(pool, cfg, p, body):
     """run(), and the records its answer discloses, as (kind, id) pairs for the access entry (#103 R107 (2)). A row of a
-    record kind is one record: its id is read from the answer, or, when the query did not select it, asked for beside the
-    selected fields and taken off again, so the answer is what was asked. The other sources answer no record. A grouped or
-    aggregated answer names none either: it holds counts and figures, not records (the entry still records the search)."""
+    record kind is each record that went into it: one record for a plain row, however many fields it selects (up to 50, with
+    or without id), and every record of a group or a total for a grouped or totalled row, so a figure names what it was made
+    from. The other sources answer no record."""
     kind = K.BY_OWN_NAME.get(body.get("from")) if isinstance(body, dict) and isinstance(body.get("from"), str) else None
-    if kind is None or body.get("group_by") or body.get("aggregates"):
+    if kind is None:
         return run(pool, cfg, p, body), []
-    select = body.get("select") or ["id", "title"]
-    if not isinstance(select, list) or "id" in select or len(select) >= MAX_SELECT:
-        answer = run(pool, cfg, p, body)
-        at = answer["columns"].index("id") if "id" in answer["columns"] else None
-        return answer, ([(kind, r[at]) for r in answer["rows"]] if at is not None else [])
-    answer = run(pool, cfg, p, dict(body, select=list(select) + ["id"]))
-    pairs = [(kind, r[-1]) for r in answer["rows"]]
-    return {"columns": answer["columns"][:-1], "rows": [r[:-1] for r in answer["rows"]], "next": answer["next"]}, pairs
+    answer, ids = _run(pool, cfg, p, body, True)
+    return answer, [(kind, i) for row in ids for i in row]
