@@ -347,6 +347,15 @@ never keep a session open, and nothing moves the total limit. A request whose se
 takes two steps: the first says how many open sessions it will affect and changes nothing; send the change again with
 that number (confirm_open_sessions) to apply it.
 
+## Keeping and deleting records
+
+LabLynx OAP sets no fixed deletion time for your records. How long you keep them is your own policy, and you apply it.
+The platform does not delete temporary exports or the text of sent email by itself, no scheduled job and no setting does,
+and the rules for who may open them, how they are stored and how each use is recorded (access grants, the access
+recording and refused tries) apply to them for as long as they exist. A person deletes their own export with
+`DELETE /api/v2/exports/{id}`, and that is recorded. Whether they should be deleted sooner is a policy question that
+is left open for after the release.
+
 ## When the installation is read-only
 
 Every control that would change something stays on the screen, turned off, and says why. The program does

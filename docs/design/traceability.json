@@ -310,8 +310,10 @@
   },
   {
    "requirement": "#103 R109",
-   "state": "no checks yet",
-   "checks": [],
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_r109_retention.py::"
+   ],
    "partial": [],
    "owed": [],
    "still_owed": ""

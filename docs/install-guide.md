@@ -171,6 +171,12 @@ Before a manual restore changes anything, run `oap write-lock-before-restore`. I
 protected record, so the restored installation stays locked until a new credential is made under a grant and Core sets a
 new time. If the protected record is missing or unreadable, or names another credential, the installation is locked.
 
+## Keeping records
+
+The platform deletes no client records on a timer, and that includes temporary exports and the text of sent email. Set
+your installation's retention to your own policy and apply it yourself; see *Keeping and deleting records* in the admin
+guide.
+
 ## Where applications answer
 
 Each application answers at a host of its own, never at the platform's. That comes from one file, root-owned, at

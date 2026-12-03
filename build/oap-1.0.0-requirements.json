@@ -207,7 +207,10 @@
    "checks": []
   },
   "R109": {
-   "checks": []
+   "checks": [
+    "tests/unit/test_r109_retention.py::"
+   ],
+   "note": "No job, schedule or setting deletes temporary exports or sent email text; a planted one is found; the guides say retention is the client's policy."
   },
   "R110": {
    "checks": []
