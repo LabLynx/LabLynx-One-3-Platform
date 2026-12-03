@@ -112,6 +112,17 @@ from oap.people import idp_refresh as IR  # noqa: E402
 from oap.audit.writer import Actor  # noqa: E402
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _setup_record_checked_elsewhere():
+    """This file tests another requirement with a short setup record; the record's completeness and the start-up
+    refusal are tested in test_r93_handover.py (#103 R93 (2), (5))."""
+    from oap.people import handover
+    mp = pytest.MonkeyPatch()
+    mp.setattr(handover, "start_check", lambda cfg: None)
+    yield
+    mp.undo()
+
+
 def test_a_refresh_bringing_an_enabled_provider_unchecked_values_is_refused_whole(pool):
     with pool.tx() as tx:
         sid = tx.val("INSERT INTO oap.idp_sources (url, auto_refresh) VALUES ('https://md.r93.test/x', true) RETURNING id")
