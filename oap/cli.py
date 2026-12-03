@@ -204,6 +204,90 @@ def grant_command(cfg, args):
         pool.close()
 
 
+SETUP_COMMAND = "setup-write-lock-credential"
+
+
+def setup_write_lock_credential(cfg, args):
+    """`oap setup-write-lock-credential` (#103 R93 (11), R115 (4)): make Core's write-lock credential, or replace it. It
+    ends every earlier credential at once and clears the value, so the installation is locked until Core sets a new time
+    with the new credential. The credential is written only to --to (the protected place setup made, mode 600), never to
+    the screen, a log or a message; this prints only its number.
+
+    FIRST USE, on a new installation with no credential and no customer record: --approved-by names the person who checks
+    the setup record, who can't be the operator. EVERY LATER USE: --grant N, an approved access grant in force that
+    names this command (access.details.command), approved by someone other than the operator. With --reset-issue-time,
+    the grant must also name that reset (details.reset = "issue time") and record John Jones's approval (details.
+    approved_by_john); it then also resets the last accepted issue time and the latest time seen (R115 (6))."""
+    from . import writelock
+    from .audit import writer as audit
+    operator = (args.operator or "").strip()
+    if not operator:
+        print("Name the operator running this command (--operator).")
+        return 1
+    pool = db.Pool(cfg.db_params(), size=1)
+    try:
+        with pool.tx() as tx:
+            made = tx.val("SELECT count(*) FROM oap.write_lock_credentials")
+            detail = {"operator": operator, "command": SETUP_COMMAND}
+            if args.grant is None:
+                if made or tx.val("SELECT 1 FROM oap.records LIMIT 1"):
+                    print("A credential was made before, or customer records exist: a later use needs --grant N, an "
+                          "approved access grant in force that names this command.")
+                    return 1
+                if args.reset_issue_time:
+                    print("Resetting the issue time needs a grant that names the reset.")
+                    return 1
+                approver = (args.approved_by or "").strip()
+                if not approver or approver.lower() == operator.lower():
+                    print("The first use needs --approved-by, the person who checks the setup record, who can't be the "
+                          "operator.")
+                    return 1
+                detail.update(use="first", approved_by=approver)
+                why = "first use"
+            else:
+                g = tx.one("SELECT id, approved_by, approved_at, ended_at, starts_at, ends_at, access, "
+                           "clock_timestamp() AS now FROM oap.access_grants WHERE id = :g", g=args.grant)
+                details = ((g or {}).get("access") or {}).get("details") or {} if g else {}
+                if g is None or g["approved_at"] is None or g["ended_at"] is not None or \
+                        not g["starts_at"] <= g["now"] < g["ends_at"]:
+                    print("Grant %d isn't approved and in force." % args.grant)
+                    return 1
+                if details.get("command") != SETUP_COMMAND:
+                    print("Grant %d doesn't name this command (access.details.command)." % args.grant)
+                    return 1
+                if str(g["approved_by"] or "").strip().lower() == operator.lower():
+                    print("The grant was approved by the operator; someone else must approve it.")
+                    return 1
+                if args.reset_issue_time and (details.get("reset") != "issue time" or not details.get("approved_by_john")):
+                    print("Grant %d doesn't name the issue-time reset with John Jones's approval on record." % args.grant)
+                    return 1
+                detail.update(use="later", grant=g["id"], approved_by=g["approved_by"],
+                              reason=details.get("reason"))
+                why = "reset of the issue time" if args.reset_issue_time else "replacement"
+            num, token = writelock.make_credential(tx, cfg, audit.Actor(kind="system"), why, detail)
+            if args.reset_issue_time:
+                tx.run("UPDATE oap.write_lock SET last_issue_at = NULL, latest_seen = NULL, count_boot = NULL, "
+                       "count_mono = NULL, waiting = false WHERE id = 1")
+                audit.write(tx, audit.Actor(kind="system"), "write_lock.issue_time_reset", target="write_lock",
+                            detail=dict(detail, credential=num))
+            fd = os.open(args.to, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="ascii") as fh:
+                fh.write(token + "\n")
+        print(json.dumps({"credential": num, "written_to": args.to, "locked": True}))
+        return 0
+    finally:
+        pool.close()
+
+
+def write_lock_before_restore(cfg):
+    """The first step of a manual restore (#103 R115 (6), #111 R72): before it changes anything, every write-lock
+    credential made until now is marked ended in the protected credential record, which no restore changes."""
+    from . import writelock
+    ended = writelock.end_every_credential(cfg.write_lock_record_file)
+    print(json.dumps({"ended": ended, "locked": True}))
+    return 0
+
+
 def mint_grant_key(cfg, grant, expect_email, key_file):
     from .auth import grants as G
     pepper = apikeys.read_pepper(cfg.api_key_pepper_file)
@@ -422,6 +506,13 @@ def main(argv=None):
     ge.add_argument("--operator", required=True)
     gl = sub.add_parser("grant-list")
     gl.add_argument("--grant", type=int)
+    wl = sub.add_parser("setup-write-lock-credential")
+    wl.add_argument("--to", required=True)
+    wl.add_argument("--operator", required=True)
+    wl.add_argument("--approved-by")
+    wl.add_argument("--grant", type=int)
+    wl.add_argument("--reset-issue-time", action="store_true")
+    sub.add_parser("write-lock-before-restore")
     gt = sub.add_parser("grant-test-code")
     gt.add_argument("--approver", required=True)
     gt.add_argument("--enter", action="store_true")
@@ -496,7 +587,22 @@ def main(argv=None):
             print(str(e))
             return 1
     elif args.cmd == "sign-in-binding":
+        if args.act not in ("status", "preflight"):
+            from . import writelock
+            pool = db.Pool(params, size=1)
+            try:
+                locked = writelock.is_locked(pool, cfg)
+            finally:
+                pool.close()
+            if locked:
+                # #103 R115 (3): not on C42's list, so refused while the lock is on, and nothing changes.
+                print(writelock.LOCKED_MESSAGE + " oap sign-in-binding changes nothing while it is on.")
+                return 1
         return sign_in_binding(cfg, args)
+    elif args.cmd == SETUP_COMMAND:
+        return setup_write_lock_credential(cfg, args)
+    elif args.cmd == "write-lock-before-restore":
+        return write_lock_before_restore(cfg)
     elif args.cmd.startswith("grant-"):
         return grant_command(cfg, args)
     elif args.cmd == "mint-key" and args.grant is not None:
