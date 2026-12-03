@@ -198,9 +198,60 @@ def restore(params, keep, name, shared=None):
             raise StepError("the backup of that name is not the platform's own file, so it is not restored")
         if st.st_size != record.get("size") or _digest_of(fh) != record["sha256"]:
             raise StepError("the backup of that name has changed since it was made, so it is not restored")
+        before = _write_lock_before(params)
         reach, env = db.pg_tool(params)
         subprocess.run(["pg_restore", "--clean", "--if-exists", "--single-transaction", "--exit-on-error"] + reach
                        + ["--dbname=" + params["database"]], stdin=fh, env=env, check=True, capture_output=True)
+        _write_lock_after(params, before)
+
+
+# THE INSTALLATION WRITE LOCK THROUGH AN AUTOMATIC ROLLBACK (#103 R115 (6)). This restore is the automatic rollback of a
+# failed update. It keeps the time that was in force just before it and never makes it later, so any cancellation or
+# earlier time Core set still applies; the latest time seen and the last accepted issue time never move back; and it
+# keeps the current write-lock credential (every credential row as it stood, ended ones still ended).
+def _write_lock_before(params):
+    con = db.connect(params)
+    try:
+        if not con.run("SELECT to_regclass('oap.write_lock') IS NOT NULL")[0][0]:
+            return None
+        cols = ("writes_until", "latest_seen", "last_issue_at", "credential_id", "ended_noted_for", "note")
+        row = con.run("SELECT %s FROM oap.write_lock WHERE id = 1" % ", ".join(cols))
+        creds = con.run("SELECT id, salt, token_hash, created_at, ended_at, ended_why FROM oap.write_lock_credentials")
+        return {"row": dict(zip(cols, row[0])) if row else None, "creds": creds}
+    finally:
+        con.close()
+
+
+def _write_lock_after(params, before):
+    if before is None:
+        return
+    con = db.connect(params)
+    try:
+        con.run("BEGIN")
+        if not con.run("SELECT to_regclass('oap.write_lock') IS NOT NULL")[0][0]:
+            con.run("ROLLBACK")
+            return
+        for cid, salt, h, created, ended, why in before["creds"]:
+            have = con.run("SELECT ended_at FROM oap.write_lock_credentials WHERE id = :i", i=cid)
+            if not have:
+                con.run("INSERT INTO oap.write_lock_credentials (id, salt, token_hash, created_at, ended_at, ended_why) "
+                        "VALUES (:i, :s, :h, :c, :e, :w)", i=cid, s=salt, h=h, c=created, e=ended, w=why)
+            elif have[0][0] is None and ended is not None:
+                con.run("UPDATE oap.write_lock_credentials SET ended_at = :e, ended_why = :w WHERE id = :i",
+                        i=cid, e=ended, w=why)
+        con.run("SELECT setval(pg_get_serial_sequence('oap.write_lock_credentials', 'id'), "
+                "GREATEST((SELECT max(id) FROM oap.write_lock_credentials), 1))")
+        if not con.run("SELECT 1 FROM oap.write_lock WHERE id = 1"):
+            con.run("INSERT INTO oap.write_lock (id) VALUES (1)")
+        b = before["row"] or {}
+        con.run("UPDATE oap.write_lock SET writes_until = :u, credential_id = :c, note = :n, ended_noted_for = :e, "
+                "latest_seen = GREATEST(latest_seen, CAST(:s AS timestamptz)), "
+                "last_issue_at = GREATEST(last_issue_at, CAST(:i AS timestamptz)), nonce_hash = NULL WHERE id = 1",
+                u=b.get("writes_until"), c=b.get("credential_id"), n=b.get("note"), e=b.get("ended_noted_for"),
+                s=b.get("latest_seen"), i=b.get("last_issue_at"))
+        con.run("COMMIT")
+    finally:
+        con.close()
 
 
 def run(params, step, folder, keep=None):

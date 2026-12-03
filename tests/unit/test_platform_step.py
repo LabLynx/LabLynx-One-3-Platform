@@ -201,3 +201,28 @@ def test_the_staged_step_keeps_backups_where_only_the_platform_can_reach(tmp_pat
 def test_the_command_refuses_a_step_it_does_not_know(scratch_params, tmp_path, capsys):
     assert cli.main(["--database", scratch_params["database"], "platform-step", "nothing", "--dir", str(tmp_path)]) == 1
     assert "no such step" in capsys.readouterr().out
+
+
+def test_an_automatic_rollback_keeps_the_write_lock_time_in_force_and_never_makes_it_later(scratch_params, shared, keep):
+    """#103 R115 (6): the time that was in force just before the rollback stays, and the current credential with it."""
+    con = db.connect(scratch_params)
+    con.run("INSERT INTO oap.write_lock_credentials (salt, token_hash) VALUES (:s, :h)", s=b"s" * 16, h=b"h" * 32)
+    con.run("UPDATE oap.write_lock SET writes_until = '2999-01-01Z', credential_id = 1, latest_seen = '2026-01-01Z'")
+    con.close()
+    S.run(scratch_params, "backup:wl.db", shared, keep)
+    con = db.connect(scratch_params)
+    con.run("UPDATE oap.write_lock_credentials SET ended_at = now(), ended_why = 'replaced' WHERE id = 1")
+    con.run("INSERT INTO oap.write_lock_credentials (salt, token_hash) VALUES (:s, :h)", s=b"t" * 16, h=b"i" * 32)
+    con.run("UPDATE oap.write_lock SET writes_until = '2026-02-01Z', credential_id = 2, latest_seen = '2026-03-01Z'")
+    con.close()
+    S.run(scratch_params, "restore:wl.db", shared, keep)
+    assert str(value(scratch_params, "SELECT writes_until FROM oap.write_lock")).startswith("2026-02-01")
+    assert value(scratch_params, "SELECT credential_id FROM oap.write_lock") == 2
+    assert str(value(scratch_params, "SELECT latest_seen FROM oap.write_lock")).startswith("2026-03-01")
+    assert value(scratch_params, "SELECT ended_at IS NOT NULL FROM oap.write_lock_credentials WHERE id = 1") is True
+    con = db.connect(scratch_params)
+    try:
+        assert con.run("INSERT INTO oap.write_lock_credentials (salt, token_hash) VALUES (:s, :h) RETURNING id",
+                       s=b"u" * 16, h=b"j" * 32)[0][0] == 3
+    finally:
+        con.close()
