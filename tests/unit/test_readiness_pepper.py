@@ -28,6 +28,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from conftest import open_write_lock  # noqa: E402
 from oap import settings as settings_mod  # noqa: E402
 from oap.auth import apikeys, saml, sessions, xmldsig  # noqa: E402
 from oap.auth.saml import CODE_REDIRECT  # noqa: E402
@@ -48,6 +49,8 @@ def cfg(scratchdb, tmp_path_factory):
                               files_root=str(t / "files"), base_url=BASE, timezone="America/Chicago", pool_size=2,
                               rate_burst=0, saml_sp_key=kp, saml_sp_crt=cp)
     apikeys.make_pepper_file(c.api_key_pepper_file)
+    c.write_lock_record_file = str(t / "write-lock-record.json")      # #103 R115: the tests' installation is open
+    open_write_lock(c)
     return c
 
 
@@ -93,6 +96,7 @@ def health(client, headers=None, cookies=None):
     body = r.json()
     if r.status_code == 200:
         assert isinstance(body.pop("audit_copy"), dict)
+        assert set(body.pop("write_lock")) == {"locked", "writes_until", "time"}     # #103 R115 (7), never part of ok
     return r.status_code, body
 
 

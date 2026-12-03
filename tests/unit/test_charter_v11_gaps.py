@@ -242,7 +242,10 @@ def test_a55_the_chain_holds_across_the_migration_and_names_an_altered_applicati
             cfg = settings_mod.Settings(database_url="postgresql:///%s" % name, api_key_pepper_file=pepper_file,
                                         files_root=str(tmp_path / "files"), base_url="http://testserver",
                                         timezone="America/Chicago", pool_size=2, rate_burst=0,
-                                        audit_copy_place=_stand_in_place())
+                                        audit_copy_place=_stand_in_place(),
+                                        write_lock_record_file=str(tmp_path / "write-lock-record.json"))
+            from conftest import open_write_lock
+            open_write_lock(cfg)                                # #103 R115: the installation is open for this test
             pool = db.Pool(cfg.db_params(), size=2)
             world = World(cfg, pool)
             app = _application_key(pool, cfg, world.teams["A"], "module-chain")

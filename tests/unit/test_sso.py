@@ -5,6 +5,7 @@
 (tests/saml_idp_local.py) that signs its own assertions with a throwaway key. Nothing is sent to a
 real identity provider: the browser's part (carrying the request out and the response back) is
 played by the test client."""
+from conftest import open_write_lock  # noqa: E402
 from oap.auth.saml import CODE_POST, CODE_REDIRECT
 import base64
 import datetime as dt
@@ -38,6 +39,8 @@ def cfg(scratchdb, tmp_path_factory):
                               files_root=str(t / "files"), base_url=BASE, timezone="America/Chicago", pool_size=4,
                               rate_burst=0, saml_sp_key=kp, saml_sp_crt=cp)
     apikeys.make_pepper_file(c.api_key_pepper_file)
+    c.write_lock_record_file = str(t / "write-lock-record.json")      # #103 R115: the tests' installation is open
+    open_write_lock(c)
     c.sp_cert = cert
     return c
 
