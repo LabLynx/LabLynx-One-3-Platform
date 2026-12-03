@@ -35,6 +35,13 @@ from ..pdf import texmath
 from .. import csvsafe
 
 SYNC_LIMIT = 500
+# A PDF is built in memory, so its memory is bounded here (SE9; security findings 8 and 9). The records' text in one
+# PDF may not pass PDF_MAX_TEXT_BYTES; building it then holds at most PDF_MEMORY_FACTOR times that (measured about 16
+# times, so 20 leaves room): 16 MB of text, 320 MB at most. The attached PDFs one PDF reads in all may not pass
+# PDF_ATTACHED_MAX_MB, whatever OAP_EXPORT_MAX_MB says (which still bounds ZIP and .eln, written to disk).
+PDF_MAX_TEXT_BYTES = 16 * 1024 * 1024
+PDF_MEMORY_FACTOR = 20
+PDF_ATTACHED_MAX_MB = 128
 CHUNK = 1024 * 1024
 ARCHIVES = ("zip", "zipa", "eln")
 FORMATS = ("csv", "json", "pdf", "pdfa", "zip", "zipa", "eln")
@@ -338,6 +345,21 @@ def files_of(tx, rec):
     return rows
 
 
+def pdf_attached_mb(cfg):
+    """The most attached PDF one PDF export reads: the site's export limit, never above PDF_ATTACHED_MAX_MB, never off."""
+    mb = _export_mb(cfg)
+    return min(mb, PDF_ATTACHED_MAX_MB) if mb > 0 else PDF_ATTACHED_MAX_MB
+
+
+def check_pdf_size(recs):
+    """413 before a PDF is built when the records' text passes PDF_MAX_TEXT_BYTES, so its memory stays bounded."""
+    total = sum(len(json.dumps(r, default=str)) for r in recs)
+    if total > PDF_MAX_TEXT_BYTES:
+        raise errors.OAPError(413, "This export is too large for one PDF.",
+                              "The records come to %d MB of text; one PDF carries at most %d MB. Export fewer records, "
+                              "or export as ZIP." % (total // (1024 * 1024), PDF_MAX_TEXT_BYTES // (1024 * 1024)))
+
+
 def _export_mb(cfg):
     return int(getattr(cfg, "export_max_mb", 1024) or 0)
 
@@ -462,7 +484,8 @@ def render(tx, cfg, p, kind, ids, fmt, base_url, single=False, changelog=True, r
     elif fmt == "csv":
         data = to_csv(recs)
     elif fmt in ("pdf", "pdfa"):
-        attached = attached_pdfs(tx, fstore.for_settings(cfg), recs, fmt == "pdfa", _export_mb(cfg)) \
+        check_pdf_size(recs)
+        attached = attached_pdfs(tx, fstore.for_settings(cfg), recs, fmt == "pdfa", pdf_attached_mb(cfg)) \
             if wants_attached_pdfs(tx, p) else None
         data = to_pdf(recs, recs[0].get("title") if single and recs else "Export", fmt == "pdfa", attached)
     elif fmt in ("zip", "zipa"):
