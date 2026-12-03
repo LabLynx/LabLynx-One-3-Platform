@@ -612,7 +612,21 @@
     "build/db/Dockerfile"
    ],
    "copies": [],
-   "made": []
+   "made": [],
+   "known_base_keys": [
+    {
+     "path": "/usr/lib/x86_64-linux-gnu/libgnutls.so.30.40.3",
+     "sha256": "4b14edde42e7cbeefd8a6d88d035e096f2e6412a535388bb1d073a1c196e2822",
+     "why": "GnuTLS's built-in self-test keys, compiled into Debian's library (base layer 2 of postgres:18.7-trixie, amd64): public, the same on every Debian system, never used to protect anything.",
+     "removed": false
+    },
+    {
+     "path": "/etc/ssl/private/ssl-cert-snakeoil.key",
+     "sha256": "e2da248e814f36c56cb5c90ced5f3b3184ed91e6dd912e7b1a8ff4a8c9580de1",
+     "why": "The ssl-cert package's placeholder key, made once when the official image was built (base layer 8): the same for everyone who pulls it. PostgreSQL here never uses it, and build/db/Dockerfile deletes it.",
+     "removed": true
+    }
+   ]
   }
  }
 }

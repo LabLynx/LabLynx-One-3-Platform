@@ -63,6 +63,15 @@ def base_images_for(repo, name, spec):
 
 # Key-shaped text is built here from pieces, so no key-shaped text is stored in this file.
 FAKE_BEGIN = "-----" + "BEGIN"
+FAKE_END = "-----" + "END"
+
+
+def fake_key(kind="RSA PRIVATE KEY", lines=3):
+    """A made-up, complete, real-looking key block, built from pieces so no key-shaped text is stored."""
+    import base64
+    body = base64.b64encode(bytes((i * 37 + 11) % 256 for i in range(48 * lines))).decode()
+    wrapped = "\n".join(body[i:i + 64] for i in range(0, len(body), 64))
+    return "%s %s-----\n%s\n%s %s-----\n" % (FAKE_BEGIN, kind, wrapped, FAKE_END, kind)
 
 
 class Fake:
@@ -277,9 +286,32 @@ class Staging(Base):
         self.refused(self.check(out), "missing from the context")
 
     def test_key_in_listed_file_refused(self):
-        f = Fake(self.tmp, files={"app/util.py": "K = '''" + FAKE_BEGIN + " RSA PRIVATE KEY-----\nabc\n'''\n"})
+        f = Fake(self.tmp, files={"app/util.py": "K = '''" + fake_key() + "'''\n"})
         _, out = self.ctx(f)
         self.refused(self.check(out), "a private key")
+
+    def test_text_that_only_mentions_a_key_header_passes(self):
+        # npm's docs, cryptography's ssh.py source and its bytecode name the headers without holding a key (Umar's dry run, 2.x-free).
+        mention = ("Set the key with a line that starts " + FAKE_BEGIN + " PRIVATE KEY-----, then the body, then " + FAKE_END
+                   + " PRIVATE KEY-----.\n")
+        code = ("_SK_START = b'" + FAKE_BEGIN + " OPENSSH PRIVATE KEY-----'\n_SK_END = b'" + FAKE_END + " OPENSSH PRIVATE KEY-----'\n"
+                "m = re.compile(_SK_START + b'(.*?)' + _SK_END)\n")
+        pyc = (FAKE_BEGIN + " OPENSSH PRIVATE KEY-----").encode() + b"\x00\xe3\x01" + (FAKE_END + " OPENSSH PRIVATE KEY-----").encode()
+        header_only = FAKE_BEGIN + " PRIVATE KEY-----\n"
+        short_body = FAKE_BEGIN + " PRIVATE KEY-----\nabc\n" + FAKE_END + " PRIVATE KEY-----\n"
+        bad_body = FAKE_BEGIN + " PRIVATE KEY-----\n" + "!" * 80 + "\n" + FAKE_END + " PRIVATE KEY-----\n"
+        mismatch = fake_key("RSA PRIVATE KEY").replace(FAKE_END + " RSA", FAKE_END + " EC")
+        for text in (mention, code, header_only, short_body, bad_body, mismatch):
+            self.assertEqual(L.text_reasons(text.encode(), owned=False), [], text[:40])
+        self.assertEqual(L.text_reasons(pyc, owned=False), [])
+
+    def test_every_real_looking_key_shape_refused(self):
+        for kind in ("RSA PRIVATE KEY", "EC PRIVATE KEY", "OPENSSH PRIVATE KEY", "PRIVATE KEY", "ENCRYPTED PRIVATE KEY", "PGP PRIVATE KEY BLOCK"):
+            self.assertEqual(L.text_reasons(("see below\n" + fake_key(kind, 5)).encode(), owned=False), ["a private key"], kind)
+        crlf = fake_key().replace("\n", "\r\n")
+        self.assertEqual(L.text_reasons(crlf.encode(), owned=False), ["a private key"])
+        old = fake_key().replace("\n", "\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,00112233445566778899AABBCCDDEEFF\n\n", 1)
+        self.assertEqual(L.text_reasons(old.encode(), owned=False), ["a private key"])
 
     def test_two_x_setting_refused(self):
         f = Fake(self.tmp, files={"app/util.py": "import os\nH = os.environ.get('ELN_DB_HOST')\n"})
@@ -343,8 +375,59 @@ class Layers(Base):
     def test_private_key_in_base_layer_refused(self):
         _, out = self.ctx()
         layers, _ = good_layers(out)
-        layers[0] = BASE_LAYER + [("/etc/ssl/private/leak.txt", (FAKE_BEGIN + " OPENSSH PRIVATE KEY-----\n").encode())]
+        layers[0] = BASE_LAYER + [("/etc/ssl/private/leak.txt", fake_key("OPENSSH PRIVATE KEY").encode())]
         self.refused(self.check(out, layers), "a private key")
+
+    # KNOWN BASE-LAYER KEYS (task 1177, third dry run): the exact public key a pinned base carries may be named, with its
+    # SHA-256, and is then excused in a base layer only; every other case is still refused.
+    KNOWN_PATH = "/etc/ssl/private/ssl-cert-snakeoil.key"
+
+    def known_ctx(self, removed, sha=None):
+        key = fake_key("PRIVATE KEY").encode()
+        fake = Fake(self.tmp)
+        fake.spec["known_base_keys"] = [{"path": self.KNOWN_PATH, "sha256": sha or hashlib.sha256(key).hexdigest(),
+                                         "why": "made when the pinned base was built; the same for everyone", "removed": removed}]
+        fake.w("boundary.json", json.dumps({"images": {"app": fake.spec}}))
+        run("git", *ID, "-C", fake.repo, "commit", "-q", "-am", "known key")
+        _, out = self.ctx(fake)
+        layers, _ = good_layers(out)
+        layers[0] = BASE_LAYER + [(self.KNOWN_PATH, key)]
+        return out, layers, key
+
+    def test_known_base_key_exact_bytes_pass(self):
+        out, layers, _ = self.known_ctx(removed=False)
+        p = self.check(out, layers)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+
+    def test_known_base_key_other_bytes_refused(self):
+        out, layers, _ = self.known_ctx(removed=False)
+        layers[0] = BASE_LAYER + [(self.KNOWN_PATH, fake_key("PRIVATE KEY", 4).encode())]
+        self.refused(self.check(out, layers), "a private key")
+
+    def test_known_base_key_in_a_build_layer_refused(self):
+        out, layers, key = self.known_ctx(removed=False)
+        layers[2].append(("/etc/ssl/private/other.pem", key))
+        self.refused(self.check(out, layers), "a private key")
+
+    def test_known_base_key_to_remove_still_there_refused(self):
+        out, layers, _ = self.known_ctx(removed=True)
+        self.refused(self.check(out, layers), "a known base key it must remove")
+
+    def test_known_base_key_removed_passes(self):
+        out, layers, _ = self.known_ctx(removed=True)
+        layers[2].append(("/etc/ssl/private/.wh.ssl-cert-snakeoil.key", b""))
+        p = self.check(out, layers)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+
+    def test_known_base_key_absent_from_base_refused(self):
+        out, layers, _ = self.known_ctx(removed=False)
+        layers[0] = BASE_LAYER
+        self.refused(self.check(out, layers), "is in no base layer")
+
+    def test_known_base_key_entry_without_hash_refused(self):
+        with self.assertRaises(L.Refused):
+            L.validate_spec("app", dict(Fake(self.tmp).spec, known_base_keys=[
+                {"path": self.KNOWN_PATH, "sha256": "not-a-hash", "why": "x", "removed": True}]))
 
     def test_listed_file_whited_out_refused(self):
         _, out = self.ctx()

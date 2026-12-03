@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
+# LIVE SYSTEM: one test (test_dr09) asks a database server's TCP port, 127.0.0.1:5432, for a login with a wrong password; needs LABLYNX_LIVE_APPROVAL
 # oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the earlier product's names; a line naming one of the platform's own routes is not covered
 """The answers to the Validation Manual's exercises that once said "record what happens".
 
@@ -50,6 +51,7 @@ import time
 
 import pytest
 
+import safety_guard                      # the test safety guard (tests/safety_guard.py), loaded first by conftest.py
 from oap.audit import verify as chain
 from oap.auth import apikeys, saml, sessions, xmldsig
 from oap.files import store as store_mod
@@ -432,6 +434,7 @@ def _fingerprint(pool):
                       "FROM oap.records")
 
 
+@safety_guard.live_system("a database server's TCP port, 127.0.0.1:5432, asked for a login with a wrong password")
 def test_dr09_a_wrong_database_password_stops_the_start_at_once_and_changes_nothing(client, world, pool, cfg, tmp_path):
     import pg8000.native
     params = cfg.db_params()

@@ -109,6 +109,8 @@ def check_image(tar_path, m, base_ids):
         with open(os.path.join(m["_ctx"], spec["lock"]), encoding="utf-8") as fh:
             pins = L.lock_pins(fh.read())
     markers = m.get("held_markers", [])
+    known = {e["path"]: e for e in spec.get("known_base_keys", [])}       # imagelib.validate_spec: exact path and bytes
+    known_seen = set()
     bad, final, ever = [], {}, {}
     layers = image_layers(tar_path)
     if not any(did in base_ids for did, _ in layers):
@@ -136,7 +138,11 @@ def check_image(tar_path, m, base_ids):
             if path.endswith(L.KEY_ENDINGS) and not base and not path.startswith("/etc/ssl/"):
                 bad.append("%s %s: a key file (only a link to %s is allowed)" % (where, path, L.SECRET_LINK))
             in_owned = owned_place(path, owned)
-            for why in L.text_reasons(val, owned=(not base and (in_owned or path in dests))):
+            reasons = L.text_reasons(val, owned=(not base and (in_owned or path in dests)))
+            if base and path in known and L.sha256_bytes(val) == known[path]["sha256"]:
+                known_seen.add(path)          # the named public key, in a base layer, byte for byte: only that is excused
+                reasons = [r for r in reasons if r != "a private key"]
+            for why in reasons:
                 bad.append("%s %s %s" % (where, path, why))
             for why in L.markers_text(val, markers):
                 bad.append("%s %s %s" % (where, path, why))
@@ -156,6 +162,12 @@ def check_image(tar_path, m, base_ids):
                         bad.append("%s %s: Python package %s %s is not in the lock %s" % (where, path, nm, vr, spec["lock"]))
             elif in_owned:
                 bad.append("%s %s is not on the list of %s and no build step of it makes it" % (where, path, m["image"]))
+    for path, e in known.items():
+        if path not in known_seen:
+            bad.append("known base key %s is in no base layer with its listed SHA-256: the base changed, so review it again"
+                       % path)
+        elif e["removed"] and path in final:
+            bad.append("final image still holds %s, a known base key it must remove" % path)
     for path, rel in dests.items():
         if path.startswith("/tmp/"):
             if ever.get(path) != m["files"][rel]:

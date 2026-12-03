@@ -28,9 +28,11 @@ AN IMAGE'S LIST lives in the boundary file of the repository that builds it, und
 A release image's build context is never the repository: image_context.py stages exactly the listed files, from the
 commit, into an empty folder, and the image is built from that folder alone. layer_check.py checks that folder and,
 once an image exists, every layer of it."""
-import hashlib, json, os, re
+import base64, hashlib, json, os, re
 
-IMAGE_KEYS = {"record", "dockerfile", "bases", "files", "copies", "made", "owned", "lock", "strip_holds", "inputs", "why"}
+IMAGE_KEYS = {"record", "dockerfile", "bases", "files", "copies", "made", "owned", "lock", "strip_holds", "inputs", "why",
+              "known_base_keys"}
+KNOWN_KEY_FIELDS = {"path", "sha256", "why", "removed"}
 RECORDS = ("oap", "stack", "license")
 
 # Where only listed or made files may be, in any image (a whiteout for a listed file is fine).
@@ -72,7 +74,6 @@ SECRET_LINK = "/run/secrets/"
 
 # Refused in any text, base layers included.
 SECRET_TEXT = [
-    (rb"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY", "a private key"),
     (rb"\bAKIA[0-9A-Z]{16}\b", "an AWS access key"),
     (rb"\bsk-ant-[A-Za-z0-9_-]{20,}", "an Anthropic key"),
     (rb"\bsk-(?:proj-)?[A-Za-z0-9]{32,}", "an API key"),
@@ -88,6 +89,28 @@ LABLYNX_TEXT = [
     (rb"eln-lablynx-one-sync|deploy-repo/", "names 2.x's refresh or deployment copy"),
 ]
 TEXT_LIMIT = 4 * 1024 * 1024
+
+# A private key is key MATERIAL: a complete armored block (BEGIN line, optional header lines, a base64 body that decodes to
+# real bytes, the matching END line), or a PuTTY key file. Text, docs or code that only mention the header are not keys.
+_KEY_BLOCK = re.compile(
+    rb"-----BEGIN ((?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?)-----[ \t]*\r?\n"
+    rb"((?:[A-Za-z][A-Za-z0-9-]*:[^\r\n]*\r?\n)*)"          # optional headers (Proc-Type:, DEK-Info:, Version:)
+    rb"[ \t]*\r?\n?"
+    rb"((?:[A-Za-z0-9+/=]{16,}[ \t]*\r?\n){1,})"             # the body
+    rb"-----END \1-----")
+_PUTTY_KEY = re.compile(rb"^PuTTY-User-Key-File-[23]: [\w-]+\r?\nEncryption: \S+\r?\nComment: [^\r\n]*\r?\nPublic-Lines: \d+\r?\n", re.M)
+
+
+def has_private_key(data):
+    for m in _KEY_BLOCK.finditer(data):
+        body = b"".join(m.group(3).split())
+        try:
+            raw = base64.b64decode(body, validate=True)
+        except ValueError:
+            continue
+        if len(raw) >= 32:
+            return True
+    return bool(_PUTTY_KEY.search(data))
 
 
 class Refused(Exception):
@@ -125,6 +148,8 @@ def text_reasons(data, owned):
     if len(data) > TEXT_LIMIT:
         data = data[:TEXT_LIMIT]
     out = [why for pat, why in SECRET_TEXT if re.search(pat, data)]
+    if has_private_key(data):
+        out.insert(0, "a private key")
     if owned:
         out += [why for pat, why in LABLYNX_TEXT if re.search(pat, data, re.M)]
     return out
@@ -178,6 +203,21 @@ def validate_spec(name, s):
     for p in s.get("made", []) + s.get("owned", []):
         if not p.startswith("/"):
             raise Refused("image %s: made and owned paths are absolute image paths" % name)
+    # KNOWN BASE-LAYER KEY FILES (third dry run, 2026-12-03, task 1177). The pinned upstream base can carry public key
+    # material that is the same for everyone who pulls it: a library's built-in self-test keys, or a certificate's key
+    # made when the base was built. Each is named here by exact path and SHA-256, with why, and is allowed ONLY in a
+    # recorded base layer and ONLY with those exact bytes; "removed" means the image must not still hold it at the end.
+    seen = set()
+    for e in s.get("known_base_keys", []):
+        if not isinstance(e, dict) or set(e) != KNOWN_KEY_FIELDS:
+            raise Refused("image %s: each known base key needs exactly %s" % (name, ", ".join(sorted(KNOWN_KEY_FIELDS))))
+        if not isinstance(e["path"], str) or not e["path"].startswith("/") or "*" in e["path"] or e["path"] in seen:
+            raise Refused("image %s: a known base key needs one exact absolute path, named once" % name)
+        if not re.fullmatch(r"[0-9a-f]{64}", str(e["sha256"])):
+            raise Refused("image %s: known base key %s needs its SHA-256 (64 lowercase hex)" % (name, e["path"]))
+        if not str(e["why"]).strip() or not isinstance(e["removed"], bool):
+            raise Refused("image %s: known base key %s needs a reason and removed true or false" % (name, e["path"]))
+        seen.add(e["path"])
 
 
 def covered(src, files):
