@@ -244,6 +244,17 @@ def setup_write_lock_credential(cfg, args):
     if not operator:
         print("Name the operator running this command (--operator).")
         return 1
+    from . import errors
+    from .people import handover, setup_record as SR
+    try:
+        record = SR.load(cfg)
+    except errors.OAPError as ex:
+        print(ex.message)
+        return 1
+    if record is None and handover.is_release(cfg):
+        print("This is a release installation and it has no setup record (OAP_SETUP_RECORD_FILE): every use of this "
+              "command is checked against it (#103 R93 (11)).")
+        return 1
     pool = db.Pool(cfg.db_params(), size=1)
     try:
         with pool.tx() as tx:
@@ -262,6 +273,17 @@ def setup_write_lock_credential(cfg, args):
                     print("The first use needs --approved-by, the person who checks the setup record, who can't be the "
                           "operator.")
                     return 1
+                if record is not None:
+                    # R93 (11): the first use has the approval of the person who checks the setup record under R93 (2)
+                    checker = str(record.get("checked_by") or "").strip().lower()
+                    if not checker or approver.lower() != checker:
+                        print("The first use needs the approval of the person the setup record names as its checker "
+                              "(checked_by). %s isn't that person." % ("That name" if approver else "No one"))
+                        return 1
+                    if str(record.get("setup_by") or "").strip().lower() == approver.lower():
+                        print("The person who did the setup can't approve the first use.")
+                        return 1
+                    detail["checked_against_record"] = True
                 detail.update(use="first", approved_by=approver)
                 why = "first use"
             else:
@@ -281,6 +303,18 @@ def setup_write_lock_credential(cfg, args):
                 if args.reset_issue_time and (details.get("reset") != "issue time" or not details.get("approved_by_john")):
                     print("Grant %d doesn't name the issue-time reset with John Jones's approval on record." % args.grant)
                     return 1
+                if record is not None:
+                    from .auth import grants as _G
+                    try:
+                        _req, _apps = _G.people(record)
+                    except errors.OAPError as ex:
+                        print(ex.message)
+                        return 1
+                    if str(g["approved_by"] or "").strip().lower() not in {str(a.get("email") or "").strip().lower()
+                                                                          for a in _apps}:
+                        print("The grant wasn't approved by an approver the setup record names (#103 R93 (11)).")
+                        return 1
+                    detail["checked_against_record"] = True
                 detail.update(use="later", grant=g["id"], approved_by=g["approved_by"],
                               reason=details.get("reason"))
                 why = "reset of the issue time" if args.reset_issue_time else "replacement"
