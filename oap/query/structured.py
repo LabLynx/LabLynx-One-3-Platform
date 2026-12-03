@@ -378,6 +378,18 @@ def _agg_spec(a):
 
 
 @sql_fragment
+def _counting_filter(p):
+    """The permission filter for a count or another grouped answer asked for a person: the same records list_filter
+    selects, written as engine.reach() deals it, the record's own columns first and the rule that reads another table as a
+    list of record numbers. A count has to look at every record the person may read, and written as one OR the named
+    rule is judged record by record: a team of 200,000 planned at 1,600,000 against a limit of 500,000 and answered 413
+    to a person, while the site-scope key's count ran at once. Written this way the named rule is read once. It selects
+    the same records (tests/unit/test_list_reach.py holds reach() to list_filter), so a person's total counts what they may
+    read and nothing else."""
+    halves, params = engine.reach(p, engine.READ)
+    return "r.rid IN (" + " UNION ".join("SELECT r.rid FROM oap.records r WHERE " + h for h in halves) + ")", params
+
+
 def compile_query(p, body):
     """(sql, params, columns) for a query body, or 400."""
     if not isinstance(body, dict):
@@ -458,6 +470,8 @@ def compile_query(p, body):
         conds.append("r.kind_id = %s" % c.param(kind.id))
     if source in (None, "events"):
         perm, perm_params = engine.job_filter(p) if p.job else engine.list_filter(p, engine.READ, "r")
+        if source is None and grouped and not p.job and not p.site_scope:
+            perm, perm_params = _counting_filter(p)
         conds.append(perm)
         c.params.update(perm_params)
     if source is not None and not sees_every_team(p):
