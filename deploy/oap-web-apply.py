@@ -58,7 +58,7 @@ OFF = ("", "0", "false", "no", "off")
 # block, which send their own policy, each set headers of their own. No Content-Security-Policy goes on those: the
 # sign-in page posts to the identity provider. They hide the platform's Cross-Origin-Resource-Policy and add one here,
 # so nginx's own 502 and 413 carry it too and no answer carries two.
-PAGE_HEADERS = """    add_header Content-Security-Policy "default-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+PAGE_HEADERS = """    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
     add_header Strict-Transport-Security "max-age=31536000" always;
     add_header X-Content-Type-Options "nosniff" always;
     add_header Referrer-Policy "no-referrer" always;

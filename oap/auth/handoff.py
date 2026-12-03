@@ -180,14 +180,15 @@ def platform_session(tx, claims):
     return row
 
 
-def page_form(action, code, nonce):
+def page_form(action, code):
     """The page that posts the code to the site at once (a button if scripts are off)."""
     from html import escape
+    from .saml import SUBMIT_SCRIPT
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Signing in</title></head>'
             '<body><form id="f" method="post" action="%s"><input type="hidden" name="code" value="%s">'
             '<noscript><button type="submit">Continue</button></noscript></form>'
-            '<script nonce="%s">document.getElementById("f").submit();</script></body></html>'
-            % (escape(action, quote=True), escape(code, quote=True), nonce))
+            '<script src="%s"></script></body></html>'
+            % (escape(action, quote=True), escape(code, quote=True), SUBMIT_SCRIPT))
 
 
 # ------------------------------------------------------------------------------------------------------ sign-out

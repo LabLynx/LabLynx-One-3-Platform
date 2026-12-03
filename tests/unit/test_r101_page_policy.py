@@ -2,14 +2,12 @@
 # Copyright (c) 2026 LabLynx, Inc.
 """#103 R101: styling a record's text may keep, and the policy every page carries (A108).
 
-The allow list is the product side's (LabLynx.One's recorddoc.py STYLE_OK); a copy of its text is held in
-tests/fixtures/product_style_ok.txt and this test holds the Platform's list to it."""
-import os
-
+The allow list is the product side's (LabLynx.One's recorddoc.py STYLE_OK); PRODUCT_STYLE_OK below is a copy of its
+text (Products repository, step 5.3, commit ae4e780) and this test holds the Platform's list to it."""
 from oap import pagepolicy
 from oap.records import service
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+PRODUCT_STYLE_OK = frozenset("color background-color font font-family font-size font-style font-weight font-variant text-align text-decoration text-decoration-line text-decoration-color text-decoration-style text-indent text-transform vertical-align line-height letter-spacing word-spacing white-space word-break overflow-wrap word-wrap direction list-style-type list-style-position padding padding-top padding-right padding-bottom padding-left margin margin-top margin-right margin-bottom margin-left border border-top border-right border-bottom border-left border-width border-style border-color border-collapse border-spacing border-radius width height min-width max-width min-height float clear caption-side table-layout empty-cells".split())
 
 CASES = [
     ("color: red; font-weight: bold", "color:red;font-weight:bold;"),
@@ -44,9 +42,7 @@ def test_r101_a_records_style_keeps_only_allowed_safe_declarations():
 
 
 def test_r101_the_allow_list_is_the_products_exactly():
-    with open(os.path.join(HERE, "..", "fixtures", "product_style_ok.txt"), encoding="utf-8") as fh:
-        product = frozenset(fh.read().split())
-    assert pagepolicy.STYLE_OK == product, sorted(pagepolicy.STYLE_OK ^ product)
+    assert pagepolicy.STYLE_OK == PRODUCT_STYLE_OK, sorted(pagepolicy.STYLE_OK ^ PRODUCT_STYLE_OK)
 
 
 def test_r101_the_policy_a_page_builds_meets_the_rule_and_the_planted_ones_do_not():
@@ -60,3 +56,20 @@ def test_r101_the_policy_a_page_builds_meets_the_rule_and_the_planted_ones_do_no
                     "frame-ancestors 'none'",
                     "default-src 'none'; script-src 'self'; object-src 'none'; base-uri 'none'"):
         assert pagepolicy.violations(planted), planted
+
+
+def test_r101_every_answer_carries_the_policy_and_no_page_has_inline_script_or_style(client):
+    import re
+    from oap.api import sso as sso_routes
+    from oap.auth import handoff, saml
+    for path in ("/healthz", "/api/v2/openapi.json", "/no-such-page", "/auth/saml/submit.js", "/auth/saml/metadata"):
+        r = client.get(path)
+        assert pagepolicy.violations(r.headers.get("content-security-policy")) == [], (path, r.headers.get("content-security-policy"))
+
+    class SP:
+        key = cert = None
+    pages = [saml.post_page(SP, "https://idp.example/sso", "SAMLRequest", "<x/>", "r"),
+             handoff.page_form("https://site.example/handoff", "c"), sso_routes.HANDOFF_REFUSED % "why"]
+    for page in pages:
+        assert not re.search(r"<script(?![^>]*\ssrc=)", page), page          # every script is a file
+        assert not re.search(r"\sstyle=|<style|\son[a-z]+=|nonce", page), page
