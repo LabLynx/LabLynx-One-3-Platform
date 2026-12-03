@@ -1,0 +1,2130 @@
+{
+ "_what": "LabLynx OAP's own requests, one per catalog entry it exercises, run in order on a scratch Platform by tests/unit/test_catalog_answers.py (#103 R11). Each step names its catalog entry; its method and path must be that entry's; its expected status must be one the catalog lists; the fields it checks must be fields the catalog's answer names; and a later read checks what a write saved. Every expected value here is written from the catalog (docs/api-contract.json) and from what the request sends, never from another product's answers. Placeholders in braces are filled from the scratch world ({A}, {B}, {C} the teams; {alice_id}, {bob_id}, {sys_id}, {admin_id} the people; {group} a team group) and from earlier steps' saved values.",
+ "codes_shorthand": {
+  "R": "200,401,403,404",
+  "W": "200,400,401,403,404",
+  "C": "201,400,401,403",
+  "D": "204,401,403,404"
+ },
+ "object_named_by": {
+  "REC-03": [
+   "REC-01"
+  ],
+  "REC-04": [
+   "REC-01"
+  ],
+  "CMT-03": [
+   "CMT-01"
+  ],
+  "UPL-03": [
+   "UPL-01"
+  ],
+  "CMP-02": [
+   "CMP-03"
+  ],
+  "LKP-03": [
+   "LKP-01"
+  ],
+  "USR-02": [
+   "USR-01"
+  ],
+  "EXP-03": [
+   "EXP-01"
+  ],
+  "CFG-01": [
+   "X-22",
+   "CFG-02"
+  ],
+  "EVT-03": [
+   "EVT-01"
+  ]
+ },
+ "steps": [
+  {
+   "step": "INF-01",
+   "as": "alice",
+   "path": "/api/v2/info",
+   "expect": 200,
+   "fields": [
+    "ts_balance"
+   ]
+  },
+  {
+   "step": "WEB-05",
+   "as": null,
+   "path": "/healthz",
+   "expect": 200,
+   "fields": [
+    "ok"
+   ]
+  },
+  {
+   "step": "WEB-08",
+   "as": null,
+   "path": "/api/v2/openapi.json",
+   "expect": 200
+  },
+  {
+   "step": "X-04",
+   "as": "alice",
+   "path": "/api/v2/oap/session",
+   "expect": 200,
+   "fields": [
+    "userid",
+    "team",
+    "teams",
+    "expires_at",
+    "csrf_token",
+    "read_only",
+    "can_write"
+   ],
+   "equals": {
+    "userid": "{alice_id}",
+    "team": "{A}"
+   }
+  },
+  {
+   "step": "X-21",
+   "as": "alice",
+   "path": "/api/v2/oap/write-policy",
+   "expect": 200,
+   "fields": [
+    "read_only",
+    "banner",
+    "caller_can_write"
+   ],
+   "equals": {
+    "caller_can_write": true
+   }
+  },
+  {
+   "step": "REC-02",
+   "as": "alice",
+   "path": "/api/v2/experiments",
+   "json": {
+    "title": "Catalog run one",
+    "body": "<p>first</p>",
+    "tags": [
+     "alpha"
+    ]
+   },
+   "expect": 201,
+   "save": {
+    "exp": "location"
+   }
+  },
+  {
+   "step": "REC-02",
+   "as": "alice",
+   "path": "/api/v2/experiments",
+   "json": {
+    "title": "Catalog run two"
+   },
+   "expect": 201,
+   "save": {
+    "exp2": "location"
+   }
+  },
+  {
+   "step": "REC-02",
+   "as": "alice",
+   "path": "/api/v2/items",
+   "json": {
+    "title": "Catalog item"
+   },
+   "expect": 201,
+   "save": {
+    "item": "location"
+   }
+  },
+  {
+   "step": "REC-03",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}",
+   "expect": 200,
+   "fields": [
+    "id",
+    "title",
+    "body",
+    "elabid",
+    "locked",
+    "state",
+    "canread",
+    "canwrite"
+   ],
+   "equals": {
+    "title": "Catalog run one",
+    "locked": 0,
+    "state": 1
+   }
+  },
+  {
+   "step": "REC-04",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}",
+   "json": {
+    "title": "Catalog run one, renamed"
+   },
+   "expect": 200,
+   "fields": [
+    "id",
+    "title"
+   ],
+   "equals": {
+    "title": "Catalog run one, renamed"
+   }
+  },
+  {
+   "step": "REC-03",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}",
+   "expect": 200,
+   "equals": {
+    "title": "Catalog run one, renamed"
+   }
+  },
+  {
+   "step": "REC-03",
+   "as": "bea",
+   "path": "/api/v2/experiments/{exp}",
+   "expect": 403
+  },
+  {
+   "step": "REC-03",
+   "as": "alice",
+   "path": "/api/v2/experiments/999999",
+   "expect": 404
+  },
+  {
+   "step": "REC-01",
+   "as": "alice",
+   "path": "/api/v2/experiments?limit=50",
+   "expect": 200,
+   "fields": [
+    "id",
+    "title",
+    "custom_id",
+    "date",
+    "category",
+    "status",
+    "team",
+    "locked",
+    "state",
+    "tags"
+   ],
+   "contains_id": "exp"
+  },
+  {
+   "step": "REC-05",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp2}",
+   "json": {
+    "action": "duplicate"
+   },
+   "expect": 201,
+   "save": {
+    "copy": "location"
+   }
+  },
+  {
+   "step": "REC-06",
+   "as": "alice",
+   "path": "/api/v2/experiments/{copy}",
+   "expect": 204
+  },
+  {
+   "step": "TAG-02",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}/tags",
+   "json": {
+    "tag": "beta"
+   },
+   "expect": 201
+  },
+  {
+   "step": "TAG-01",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}/tags",
+   "expect": 200,
+   "fields": [
+    "tag_id",
+    "tag",
+    "is_favorite"
+   ],
+   "has": {
+    "tag": "beta"
+   },
+   "save": {
+    "tag_beta": "json:find:tag=beta:tag_id"
+   }
+  },
+  {
+   "step": "FAV-02",
+   "as": "alice",
+   "path": "/api/v2/favtags",
+   "json": {
+    "tag": "beta"
+   },
+   "expect": 201
+  },
+  {
+   "step": "FAV-01",
+   "as": "alice",
+   "path": "/api/v2/favtags",
+   "expect": 200,
+   "fields": [
+    "tags_id",
+    "tag"
+   ],
+   "has": {
+    "tag": "beta"
+   }
+  },
+  {
+   "step": "FAV-03",
+   "as": "alice",
+   "path": "/api/v2/favtags/{tag_beta}",
+   "expect": 204
+  },
+  {
+   "step": "TTG-01",
+   "as": "admin",
+   "path": "/api/v2/teams/{A}/tags",
+   "expect": 200,
+   "fields": [
+    "id",
+    "tag",
+    "item_count",
+    "is_favorite",
+    "team"
+   ],
+   "has": {
+    "tag": "alpha"
+   },
+   "save": {
+    "tag_alpha": "json:find:tag=alpha:id"
+   }
+  },
+  {
+   "step": "TTG-02",
+   "as": "admin",
+   "path": "/api/v2/teams/{A}/tags/{tag_alpha}",
+   "json": {
+    "tag": "alpha-renamed"
+   },
+   "expect": 200
+  },
+  {
+   "step": "TTG-01",
+   "as": "admin",
+   "path": "/api/v2/teams/{A}/tags",
+   "expect": 200,
+   "has": {
+    "tag": "alpha-renamed"
+   }
+  },
+  {
+   "step": "TAG-03",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}/tags/{tag_beta}",
+   "expect": 204
+  },
+  {
+   "step": "TTG-03",
+   "as": "admin",
+   "path": "/api/v2/teams/{A}/tags/{tag_alpha}",
+   "expect": 204
+  },
+  {
+   "step": "STP-02",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}/steps",
+   "json": {
+    "body": "Weigh the sample"
+   },
+   "expect": 201
+  },
+  {
+   "step": "STP-01",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}/steps",
+   "expect": 200,
+   "fields": [
+    "id",
+    "item_id",
+    "body",
+    "ordering",
+    "finished",
+    "finished_time",
+    "deadline"
+   ],
+   "has": {
+    "body": "Weigh the sample"
+   },
+   "save": {
+    "step": "json:0:id"
+   }
+  },
+  {
+   "step": "STP-03",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}/steps/{step}",
+   "json": {
+    "action": "finish"
+   },
+   "expect": 200
+  },
+  {
+   "step": "MISC-01",
+   "as": "alice",
+   "path": "/api/v2/unfinished_steps",
+   "expect": 200,
+   "fields": [
+    "experiments",
+    "items"
+   ]
+  },
+  {
+   "step": "STP-04",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}/steps/{step}",
+   "expect": 204
+  },
+  {
+   "step": "CMT-02",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}/comments",
+   "json": {
+    "comment": "Looks right"
+   },
+   "expect": 201,
+   "save": {
+    "cmt": "location"
+   }
+  },
+  {
+   "step": "CMT-01",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}/comments",
+   "expect": 200,
+   "fields": [
+    "id",
+    "created_at",
+    "item_id",
+    "comment",
+    "userid"
+   ],
+   "has": {
+    "comment": "Looks right"
+   }
+  },
+  {
+   "step": "CMT-04",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}/comments/{cmt}",
+   "json": {
+    "comment": "Looks right, checked"
+   },
+   "expect": 200
+  },
+  {
+   "step": "CMT-03",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}/comments/{cmt}",
+   "expect": 200,
+   "equals": {
+    "comment": "Looks right, checked"
+   }
+  },
+  {
+   "step": "CMT-05",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}/comments/{cmt}",
+   "expect": 204
+  },
+  {
+   "step": "UPL-02",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}/uploads",
+   "files": {
+    "file": [
+     "notes.txt",
+     "first version"
+    ]
+   },
+   "expect": 201,
+   "save": {
+    "upl": "location"
+   }
+  },
+  {
+   "step": "UPL-01",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}/uploads",
+   "expect": 200,
+   "fields": [
+    "id",
+    "real_name",
+    "long_name",
+    "comment",
+    "item_id",
+    "userid",
+    "type",
+    "created_at",
+    "hash"
+   ],
+   "has": {
+    "real_name": "notes.txt"
+   }
+  },
+  {
+   "step": "UPL-05",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}/uploads/{upl}",
+   "json": {
+    "comment": "the raw notes"
+   },
+   "expect": 200
+  },
+  {
+   "step": "UPL-03",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}/uploads/{upl}",
+   "expect": 200,
+   "equals": {
+    "comment": "the raw notes",
+    "real_name": "notes.txt"
+   }
+  },
+  {
+   "step": "UPL-04",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}/uploads/{upl}",
+   "files": {
+    "file": [
+     "notes.txt",
+     "second version"
+    ]
+   },
+   "data": {
+    "action": "replace"
+   },
+   "expect": 201,
+   "save": {
+    "upl2": "location"
+   }
+  },
+  {
+   "step": "UPL-03",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}/uploads/{upl2}?format=binary",
+   "expect": 200,
+   "body_is": "second version"
+  },
+  {
+   "step": "UPL-06",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}/uploads/{upl2}",
+   "expect": 204
+  },
+  {
+   "step": "REC-04",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}",
+   "json": {
+    "body": "<p>second</p>"
+   },
+   "expect": 200
+  },
+  {
+   "step": "REV-01",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}/revisions",
+   "expect": 200,
+   "fields": [
+    "id",
+    "created_at",
+    "userid",
+    "content_type"
+   ],
+   "save": {
+    "rev": "json:-1:id"
+   }
+  },
+  {
+   "step": "REV-02",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}/revisions/{rev}",
+   "expect": 200,
+   "fields": [
+    "id",
+    "body",
+    "content_type",
+    "created_at",
+    "userid"
+   ]
+  },
+  {
+   "step": "REV-03",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}/revisions/{rev}",
+   "json": {
+    "action": "replace"
+   },
+   "expect": 200
+  },
+  {
+   "step": "LNK-02",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}/experiments_links/{exp2}",
+   "json": {},
+   "expect": 201
+  },
+  {
+   "step": "LNK-01",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}/experiments_links",
+   "expect": 200,
+   "fields": [
+    "entityid",
+    "title",
+    "custom_id",
+    "elabid",
+    "page",
+    "type"
+   ],
+   "has": {
+    "entityid": "{exp2}"
+   }
+  },
+  {
+   "step": "LNK-05",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}/items_links/{item}",
+   "json": {},
+   "expect": 201
+  },
+  {
+   "step": "LNK-04",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}/items_links",
+   "expect": 200,
+   "fields": [
+    "entityid",
+    "title"
+   ],
+   "has": {
+    "entityid": "{item}"
+   }
+  },
+  {
+   "step": "LNK-06",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}/items_links/{item}",
+   "expect": 204
+  },
+  {
+   "step": "LNK-03",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}/experiments_links/{exp2}",
+   "expect": 204
+  },
+  {
+   "step": "LNK-07",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}/items_links",
+   "json": {
+    "id": "{item}"
+   },
+   "expect": 201
+  },
+  {
+   "step": "LNK-04",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}/items_links",
+   "expect": 200,
+   "has": {
+    "entityid": "{item}"
+   }
+  },
+  {
+   "step": "RQA-02",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}/request_actions",
+   "json": {
+    "target_userid": "{bob_id}",
+    "target_action": 10
+   },
+   "expect": 201,
+   "save": {
+    "rqa": "location"
+   }
+  },
+  {
+   "step": "RQA-01",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}/request_actions",
+   "expect": 200,
+   "fields": [
+    "id",
+    "created_at",
+    "requester_userid",
+    "target_userid",
+    "entity_id",
+    "action",
+    "state"
+   ]
+  },
+  {
+   "step": "X-07",
+   "as": "bob",
+   "path": "/api/v2/oap/request_actions",
+   "expect": 200
+  },
+  {
+   "step": "RQA-04",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}/request_actions/{rqa}",
+   "expect": 204
+  },
+  {
+   "step": "X-12",
+   "as": "alice",
+   "path": "/api/v2/oap/entries/{exp}/notes",
+   "json": {
+    "target": "body",
+    "text": "checked against the method"
+   },
+   "expect": 201
+  },
+  {
+   "step": "X-11",
+   "as": "alice",
+   "path": "/api/v2/oap/entries/{exp}/changelog",
+   "expect": 200,
+   "fields": [
+    "entries",
+    "next"
+   ]
+  },
+  {
+   "step": "X-13",
+   "as": "alice",
+   "path": "/api/v2/oap/entries/batch-read",
+   "json": {
+    "ids": [
+     "{exp}",
+     999999
+    ]
+   },
+   "expect": 200,
+   "fields": [
+    "records",
+    "missing",
+    "refused"
+   ]
+  },
+  {
+   "step": "X-09",
+   "as": "alice",
+   "path": "/api/v2/oap/query",
+   "json": {
+    "from": "entries",
+    "select": [
+     "id",
+     "title"
+    ],
+    "where": [
+     {
+      "field": "id",
+      "op": "=",
+      "value": "{exp}"
+     }
+    ]
+   },
+   "expect": 200,
+   "fields": [
+    "columns",
+    "rows",
+    "next"
+   ]
+  },
+  {
+   "step": "X-08",
+   "as": "alice",
+   "path": "/api/v2/oap/changes?cursor=0",
+   "expect": 200,
+   "fields": [
+    "changes",
+    "next_cursor"
+   ]
+  },
+  {
+   "step": "X-27",
+   "as": "alice",
+   "path": "/api/v2/oap/entries/extra-fields",
+   "expect": 200,
+   "fields": [
+    "fields"
+   ]
+  },
+  {
+   "step": "X-31",
+   "as": "alice",
+   "path": "/api/v2/oap/entries/where-found",
+   "json": {
+    "word": "renamed",
+    "teams": [
+     "{A}"
+    ]
+   },
+   "expect": 200,
+   "fields": [
+    "found"
+   ]
+  },
+  {
+   "step": "MISC-02",
+   "as": "alice",
+   "path": "/api/v2/extra_fields_keys",
+   "expect": 200
+  },
+  {
+   "step": "TODO-02",
+   "as": "alice",
+   "path": "/api/v2/todolist",
+   "json": {
+    "content": "Order gloves"
+   },
+   "expect": 201,
+   "save": {
+    "todo": "location"
+   }
+  },
+  {
+   "step": "TODO-01",
+   "as": "alice",
+   "path": "/api/v2/todolist",
+   "expect": 200,
+   "fields": [
+    "id",
+    "body",
+    "creation_time",
+    "ordering"
+   ],
+   "has": {
+    "body": "Order gloves"
+   }
+  },
+  {
+   "step": "TODO-03",
+   "as": "alice",
+   "path": "/api/v2/todolist/{todo}",
+   "json": {
+    "content": "Order nitrile gloves"
+   },
+   "expect": 200
+  },
+  {
+   "step": "TODO-01",
+   "as": "alice",
+   "path": "/api/v2/todolist",
+   "expect": 200,
+   "has": {
+    "body": "Order nitrile gloves"
+   }
+  },
+  {
+   "step": "TODO-04",
+   "as": "alice",
+   "path": "/api/v2/todolist/{todo}",
+   "expect": 204
+  },
+  {
+   "step": "STU-02",
+   "as": "alice",
+   "path": "/api/v2/storage_units",
+   "json": {
+    "name": "Freezer 1"
+   },
+   "expect": 201,
+   "save": {
+    "stu": "location"
+   }
+  },
+  {
+   "step": "STU-03",
+   "as": "alice",
+   "path": "/api/v2/storage_units/{stu}",
+   "json": {
+    "name": "Freezer One"
+   },
+   "expect": 200
+  },
+  {
+   "step": "STU-05",
+   "as": "alice",
+   "path": "/api/v2/storage_units/{stu}",
+   "expect": 200,
+   "fields": [
+    "id",
+    "name",
+    "parent_id",
+    "full_path",
+    "level_depth",
+    "children_count"
+   ],
+   "equals": {
+    "name": "Freezer One"
+   }
+  },
+  {
+   "step": "STU-01",
+   "as": "alice",
+   "path": "/api/v2/storage_units",
+   "expect": 200,
+   "fields": [
+    "id",
+    "name",
+    "parent_id",
+    "full_path",
+    "children_count"
+   ],
+   "has": {
+    "name": "Freezer One"
+   }
+  },
+  {
+   "step": "STU-04",
+   "as": "alice",
+   "path": "/api/v2/storage_units/{stu}",
+   "expect": 204
+  },
+  {
+   "step": "CMP-03",
+   "as": "alice",
+   "path": "/api/v2/compounds",
+   "json": {
+    "name": "Caffeine",
+    "cas_number": "58-08-2"
+   },
+   "expect": 201,
+   "save": {
+    "cmp": "location"
+   }
+  },
+  {
+   "step": "CMP-04",
+   "as": "alice",
+   "path": "/api/v2/compounds/{cmp}",
+   "json": {
+    "name": "Caffeine, anhydrous"
+   },
+   "expect": 200
+  },
+  {
+   "step": "CMP-02",
+   "as": "alice",
+   "path": "/api/v2/compounds/{cmp}",
+   "expect": 200,
+   "equals": {
+    "name": "Caffeine, anhydrous",
+    "cas_number": "58-08-2"
+   }
+  },
+  {
+   "step": "CMP-01",
+   "as": "alice",
+   "path": "/api/v2/compounds",
+   "expect": 200,
+   "has": {
+    "name": "Caffeine, anhydrous"
+   }
+  },
+  {
+   "step": "CMP-05",
+   "as": "alice",
+   "path": "/api/v2/compounds/{cmp}",
+   "expect": 204
+  },
+  {
+   "step": "LKP-02",
+   "as": "admin",
+   "path": "/api/v2/teams/{A}/experiments_status",
+   "json": {
+    "title": "Under review",
+    "color": "29aeb9"
+   },
+   "expect": 201,
+   "save": {
+    "st": "location"
+   }
+  },
+  {
+   "step": "LKP-04",
+   "as": "admin",
+   "path": "/api/v2/teams/{A}/experiments_status/{st}",
+   "json": {
+    "title": "In review"
+   },
+   "expect": 200
+  },
+  {
+   "step": "LKP-03",
+   "as": "admin",
+   "path": "/api/v2/teams/{A}/experiments_status/{st}",
+   "expect": 200,
+   "equals": {
+    "title": "In review"
+   }
+  },
+  {
+   "step": "LKP-01",
+   "as": "alice",
+   "path": "/api/v2/teams/{A}/experiments_status",
+   "expect": 200,
+   "fields": [
+    "id",
+    "title",
+    "color",
+    "ordering",
+    "state",
+    "team",
+    "is_default"
+   ],
+   "has": {
+    "title": "In review"
+   }
+  },
+  {
+   "step": "LKP-05",
+   "as": "admin",
+   "path": "/api/v2/teams/{A}/experiments_status/{st}",
+   "expect": 204
+  },
+  {
+   "step": "GRP-02",
+   "as": "admin",
+   "path": "/api/v2/teams/{A}/teamgroups",
+   "json": {
+    "name": "Reviewers"
+   },
+   "expect": 201,
+   "save": {
+    "grp": "location"
+   }
+  },
+  {
+   "step": "GRP-03",
+   "as": "admin",
+   "path": "/api/v2/teams/{A}/teamgroups/{grp}",
+   "json": {
+    "userid": "{alice_id}",
+    "how": "add"
+   },
+   "expect": 200
+  },
+  {
+   "step": "GRP-01",
+   "as": "admin",
+   "path": "/api/v2/teams/{A}/teamgroups",
+   "expect": 200,
+   "keyed_by_id": true,
+   "fields": [
+    "id",
+    "name",
+    "team",
+    "users"
+   ],
+   "has": {
+    "name": "Reviewers"
+   }
+  },
+  {
+   "step": "GRP-04",
+   "as": "admin",
+   "path": "/api/v2/teams/{A}/teamgroups/{grp}",
+   "expect": 204
+  },
+  {
+   "step": "TEAM-01",
+   "as": "alice",
+   "path": "/api/v2/teams",
+   "expect": 200
+  },
+  {
+   "step": "TEAM-02",
+   "as": "alice",
+   "path": "/api/v2/teams/{A}",
+   "expect": 200,
+   "fields": [
+    "id",
+    "name",
+    "force_exp_tpl",
+    "force_res_tpl"
+   ],
+   "equals": {
+    "name": "Team A"
+   }
+  },
+  {
+   "step": "TEAM-03",
+   "as": "sys",
+   "path": "/api/v2/teams",
+   "json": {
+    "name": "Catalog team"
+   },
+   "expect": 201,
+   "save": {
+    "team_new": "location"
+   }
+  },
+  {
+   "step": "TEAM-04",
+   "as": "sys",
+   "path": "/api/v2/teams/{team_new}",
+   "json": {
+    "name": "Catalog team, renamed"
+   },
+   "expect": 200
+  },
+  {
+   "step": "TEAM-02",
+   "as": "sys",
+   "path": "/api/v2/teams/{team_new}",
+   "expect": 200,
+   "equals": {
+    "name": "Catalog team, renamed"
+   }
+  },
+  {
+   "step": "X-26",
+   "as": "sys",
+   "path": "/api/v2/oap/teams",
+   "expect": 200,
+   "fields": [
+    "id",
+    "name",
+    "orgid",
+    "visible",
+    "archived",
+    "members",
+    "created_at"
+   ],
+   "has": {
+    "name": "Catalog team, renamed"
+   }
+  },
+  {
+   "step": "TEAM-05",
+   "as": "sys",
+   "path": "/api/v2/teams/{team_new}",
+   "expect": 204
+  },
+  {
+   "step": "X-10",
+   "as": "admin",
+   "path": "/api/v2/oap/teams/{A}/stats",
+   "expect": 200,
+   "fields": [
+    "experiments",
+    "items",
+    "members",
+    "admins"
+   ]
+  },
+  {
+   "step": "X-41",
+   "as": "alice",
+   "path": "/api/v2/oap/teams/{A}/member-names",
+   "expect": 200,
+   "fields": [
+    "userid",
+    "firstname",
+    "lastname"
+   ]
+  },
+  {
+   "step": "PRC-01",
+   "as": "admin",
+   "path": "/api/v2/teams/{A}/procurement_requests",
+   "expect": 200
+  },
+  {
+   "step": "USR-01",
+   "as": "alice",
+   "path": "/api/v2/users",
+   "expect": 200,
+   "fields": [
+    "userid",
+    "firstname",
+    "lastname",
+    "fullname"
+   ]
+  },
+  {
+   "step": "USR-01",
+   "as": "sys",
+   "path": "/api/v2/users",
+   "expect": 200,
+   "fields": [
+    "userid",
+    "firstname",
+    "lastname",
+    "fullname",
+    "email"
+   ]
+  },
+  {
+   "step": "USR-02",
+   "as": "alice",
+   "path": "/api/v2/users/me",
+   "expect": 200,
+   "fields": [
+    "userid",
+    "firstname",
+    "lastname",
+    "email"
+   ],
+   "equals": {
+    "userid": "{alice_id}"
+   }
+  },
+  {
+   "step": "USR-03",
+   "as": "sys",
+   "path": "/api/v2/users",
+   "json": {
+    "email": "carol@example.com",
+    "firstname": "Carol",
+    "lastname": "Test",
+    "usergroup": 4,
+    "team": "{A}"
+   },
+   "expect": 201,
+   "save": {
+    "carol": "location"
+   }
+  },
+  {
+   "step": "USR-04",
+   "as": "sys",
+   "path": "/api/v2/users/{carol}",
+   "json": {
+    "firstname": "Caroline"
+   },
+   "expect": 200
+  },
+  {
+   "step": "USR-02",
+   "as": "sys",
+   "path": "/api/v2/users/{carol}",
+   "expect": 200,
+   "equals": {
+    "firstname": "Caroline",
+    "email": "carol@example.com"
+   }
+  },
+  {
+   "step": "NTF-01",
+   "as": "alice",
+   "path": "/api/v2/users/me/notifications",
+   "expect": 200
+  },
+  {
+   "step": "NTF-03",
+   "as": "alice",
+   "path": "/api/v2/users/me/notifications",
+   "json": {},
+   "expect": 200
+  },
+  {
+   "step": "KEY-02",
+   "as": "alice",
+   "path": "/api/v2/apikeys",
+   "json": {
+    "name": "catalog key",
+    "canwrite": 0
+   },
+   "expect": 201,
+   "save": {
+    "key": "location"
+   }
+  },
+  {
+   "step": "KEY-01",
+   "as": "alice",
+   "path": "/api/v2/apikeys",
+   "expect": 200,
+   "fields": [
+    "id",
+    "name",
+    "created_at",
+    "last_used_at",
+    "can_write",
+    "team"
+   ],
+   "has": {
+    "name": "catalog key"
+   }
+  },
+  {
+   "step": "X-24",
+   "as": "sys",
+   "path": "/api/v2/oap/apikeys",
+   "expect": 200,
+   "has": {
+    "name": "catalog key"
+   }
+  },
+  {
+   "step": "KEY-03",
+   "as": "alice",
+   "path": "/api/v2/apikeys/{key}",
+   "expect": 204
+  },
+  {
+   "step": "EXP-02",
+   "as": "alice",
+   "path": "/api/v2/exports",
+   "json": {
+    "format": "json",
+    "experiments": [
+     "{exp}"
+    ]
+   },
+   "expect": 201,
+   "save": {
+    "export": "location"
+   }
+  },
+  {
+   "step": "EXP-01",
+   "as": "alice",
+   "path": "/api/v2/exports",
+   "expect": 200,
+   "fields": [
+    "id",
+    "created_at",
+    "requester_userid",
+    "state",
+    "format"
+   ]
+  },
+  {
+   "step": "EXP-03",
+   "as": "alice",
+   "path": "/api/v2/exports/{export}",
+   "expect": 200,
+   "fields": [
+    "id",
+    "state",
+    "format"
+   ]
+  },
+  {
+   "step": "EXP-04",
+   "as": "alice",
+   "path": "/api/v2/exports/{export}",
+   "expect": 204
+  },
+  {
+   "step": "IMP-01",
+   "as": "alice",
+   "path": "/api/v2/import",
+   "expect": 200,
+   "fields": [
+    "allowed_extensions",
+    "max_filesize",
+    "max_upload_size",
+    "max_upload_time"
+   ]
+  },
+  {
+   "step": "IMP-02",
+   "as": "alice",
+   "path": "/api/v2/import",
+   "files": {
+    "file": [
+     "two.csv",
+     "title,body\nImported one,first\nImported two,second\n"
+    ]
+   },
+   "data": {
+    "entity_type": "items"
+   },
+   "expect": 201,
+   "location_ends": "/import/2"
+  },
+  {
+   "step": "BAT-01",
+   "as": "admin",
+   "path": "/api/v2/batch",
+   "json": {
+    "action": "lock",
+    "users_experiments": [
+     "{alice_id}"
+    ]
+   },
+   "expect": 201
+  },
+  {
+   "step": "REC-03",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}",
+   "expect": 200,
+   "equals": {
+    "locked": 1
+   }
+  },
+  {
+   "step": "REC-04",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}",
+   "json": {
+    "title": "refused while locked"
+   },
+   "expect": 423
+  },
+  {
+   "step": "REC-03",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp}",
+   "expect": 200,
+   "equals": {
+    "title": "Catalog run one, renamed"
+   }
+  },
+  {
+   "step": "CFG-01",
+   "as": "sys",
+   "path": "/api/v2/config",
+   "expect": 200,
+   "fields": [
+    "read_only"
+   ]
+  },
+  {
+   "step": "CFG-01",
+   "as": "alice",
+   "path": "/api/v2/config",
+   "expect": 403
+  },
+  {
+   "step": "RPT-01",
+   "as": "sys",
+   "path": "/api/v2/reports",
+   "expect": 200
+  },
+  {
+   "step": "X-02",
+   "as": "sys",
+   "path": "/api/v2/oap/audit?limit=5",
+   "expect": 200,
+   "fields": [
+    "events"
+   ]
+  },
+  {
+   "step": "X-03",
+   "as": "sys",
+   "path": "/api/v2/oap/audit/verify",
+   "expect": 200,
+   "fields": [
+    "ok",
+    "result",
+    "checks"
+   ]
+  },
+  {
+   "step": "X-25",
+   "as": "sys",
+   "path": "/api/v2/oap/health",
+   "expect": 200,
+   "fields": [
+    "ok",
+    "checks"
+   ]
+  },
+  {
+   "step": "X-29",
+   "as": "sys",
+   "path": "/api/v2/oap/jobs",
+   "expect": 200,
+   "fields": [
+    "counts",
+    "schedules"
+   ]
+  },
+  {
+   "step": "X-32",
+   "as": "alice",
+   "path": "/api/v2/oap/identifier-scope",
+   "expect": 200,
+   "fields": [
+    "scope"
+   ]
+  },
+  {
+   "step": "X-38",
+   "as": "alice",
+   "path": "/api/v2/oap/identifiers?value=ABC-1",
+   "expect": 200,
+   "fields": [
+    "value",
+    "state"
+   ]
+  },
+  {
+   "step": "X-22",
+   "as": "sys",
+   "path": "/api/v2/oap/write-policy",
+   "json": {
+    "read_only": true,
+    "banner": "Maintenance"
+   },
+   "expect": 200
+  },
+  {
+   "step": "X-21",
+   "as": "alice",
+   "path": "/api/v2/oap/write-policy",
+   "expect": 200,
+   "equals": {
+    "read_only": true,
+    "caller_can_write": false
+   }
+  },
+  {
+   "step": "REC-02",
+   "as": "alice",
+   "path": "/api/v2/experiments",
+   "json": {
+    "title": "refused while read-only"
+   },
+   "expect": 403
+  },
+  {
+   "step": "X-22",
+   "as": "sys",
+   "path": "/api/v2/oap/write-policy",
+   "json": {
+    "read_only": false,
+    "banner": ""
+   },
+   "expect": 200
+  },
+  {
+   "step": "X-21",
+   "as": "alice",
+   "path": "/api/v2/oap/write-policy",
+   "expect": 200,
+   "equals": {
+    "read_only": false,
+    "caller_can_write": true
+   }
+  },
+  {
+   "step": "REC-02",
+   "as": "admin",
+   "path": "/api/v2/items",
+   "json": {
+    "title": "Bookable balance"
+   },
+   "expect": 201,
+   "save": {
+    "bk": "location"
+   }
+  },
+  {
+   "step": "REC-04",
+   "as": "admin",
+   "path": "/api/v2/items/{bk}",
+   "json": {
+    "is_bookable": 1
+   },
+   "expect": 200
+  },
+  {
+   "step": "EVT-02",
+   "as": "alice",
+   "path": "/api/v2/events/{bk}",
+   "json": {
+    "start": "{t_2_10}",
+    "end": "{t_2_11}",
+    "title": "Run A"
+   },
+   "expect": 201,
+   "save": {
+    "ev": "location"
+   }
+  },
+  {
+   "step": "EVT-03",
+   "as": "alice",
+   "path": "/api/v2/event/{ev}",
+   "expect": 200,
+   "fields": [
+    "id",
+    "team",
+    "item",
+    "start",
+    "end",
+    "title",
+    "userid",
+    "title_only"
+   ],
+   "equals": {
+    "item": "{bk}",
+    "title_only": "Run A"
+   }
+  },
+  {
+   "step": "EVT-04",
+   "as": "alice",
+   "path": "/api/v2/event/{ev}",
+   "json": {
+    "target": "title",
+    "title": "Run B"
+   },
+   "expect": 200
+  },
+  {
+   "step": "EVT-03",
+   "as": "alice",
+   "path": "/api/v2/event/{ev}",
+   "expect": 200,
+   "equals": {
+    "title_only": "Run B"
+   }
+  },
+  {
+   "step": "EVT-01",
+   "as": "alice",
+   "path": "/api/v2/events?start={t_1_00}&end={t_4_00}",
+   "expect": 200,
+   "fields": [
+    "id",
+    "team",
+    "item",
+    "start",
+    "end",
+    "title",
+    "userid"
+   ],
+   "contains_id": "ev"
+  },
+  {
+   "step": "EVT-05",
+   "as": "alice",
+   "path": "/api/v2/event/{ev}",
+   "expect": 204
+  },
+  {
+   "step": "RQA-02",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp2}/request_actions",
+   "json": {
+    "target_userid": "{bob_id}",
+    "target_action": 10
+   },
+   "expect": 201,
+   "save": {
+    "rqa2": "location"
+   }
+  },
+  {
+   "step": "RQA-03",
+   "as": "alice",
+   "path": "/api/v2/experiments/{exp2}/request_actions/{rqa2}",
+   "json": {
+    "action": "cancel"
+   },
+   "expect": 200
+  },
+  {
+   "step": "SGK-02",
+   "as": "alice",
+   "path": "/api/v2/users/me/sig_keys",
+   "json": {
+    "action": "create",
+    "passphrase": "a long enough passphrase"
+   },
+   "expect": 201
+  },
+  {
+   "step": "SGK-01",
+   "as": "alice",
+   "path": "/api/v2/users/me/sig_keys",
+   "expect": 200,
+   "fields": [
+    "id",
+    "pubkey",
+    "created_at",
+    "state",
+    "type"
+   ]
+  },
+  {
+   "step": "USR-05",
+   "as": "sys",
+   "path": "/api/v2/users/{carol}",
+   "expect": 204
+  },
+  {
+   "step": "CFG-02",
+   "as": "sys",
+   "path": "/api/v2/config",
+   "json": {
+    "autologout_time": "30"
+   },
+   "expect": 409,
+   "save": {
+    "open_sessions": "header:X-OAP-Open-Sessions"
+   }
+  },
+  {
+   "step": "CFG-02",
+   "as": "sys",
+   "path": "/api/v2/config",
+   "json": {
+    "autologout_time": "30",
+    "confirm_open_sessions": "{open_sessions}"
+   },
+   "expect": 200
+  },
+  {
+   "step": "CFG-01",
+   "as": "sys",
+   "path": "/api/v2/config",
+   "expect": 200,
+   "equals": {
+    "autologout_time": "30"
+   }
+  },
+  {
+   "step": "IDP-01",
+   "as": "sys",
+   "path": "/api/v2/idps",
+   "expect": 200
+  },
+  {
+   "step": "IDP-06",
+   "as": "sys",
+   "path": "/api/v2/idps_sources",
+   "expect": 200
+  },
+  {
+   "step": "INS-01",
+   "as": "sys",
+   "path": "/api/v2/instance",
+   "json": {
+    "action": "test",
+    "email": "nobody@example.com"
+   },
+   "expect": 400
+  },
+  {
+   "step": "X-14",
+   "as": "sys",
+   "path": "/api/v2/oap/mail",
+   "json": {
+    "to": "nobody@example.com",
+    "subject": "s",
+    "text": "t"
+   },
+   "expect": 202
+  },
+  {
+   "step": "LKP-01",
+   "as": "admin",
+   "path": "/api/v2/teams/{A}/experiments_status",
+   "expect": 200,
+   "save": {
+    "status_ids": "json:ids"
+   }
+  },
+  {
+   "step": "X-01",
+   "as": "admin",
+   "path": "/api/v2/oap/teams/{A}/entries_status/order",
+   "json": {
+    "ids": "{status_ids}"
+   },
+   "expect": 200
+  },
+  {
+   "step": "X-15",
+   "as": null,
+   "path": "/api/v2/oap/site/assets/login_image",
+   "expect": 404
+  },
+  {
+   "step": "X-16",
+   "as": "sys",
+   "path": "/api/v2/oap/site/assets/login_image",
+   "files": {
+    "file": [
+     "a.svg",
+     "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"7\" height=\"7\"></svg>",
+     "image/svg+xml"
+    ]
+   },
+   "expect": 200
+  },
+  {
+   "step": "X-15",
+   "as": null,
+   "path": "/api/v2/oap/site/assets/login_image",
+   "expect": 200
+  },
+  {
+   "step": "TEAM-03",
+   "as": "sys",
+   "path": "/api/v2/teams",
+   "json": {
+    "name": "Archive me"
+   },
+   "expect": 201,
+   "save": {
+    "team_arch": "location"
+   }
+  },
+  {
+   "step": "X-20",
+   "as": "sys",
+   "path": "/api/v2/oap/teams/{team_arch}/purge",
+   "json": {
+    "kinds": [
+     "experiments"
+    ],
+    "confirm": "Archive me"
+   },
+   "expect": 403
+  },
+  {
+   "step": "X-23",
+   "as": "sys",
+   "path": "/api/v2/oap/teams/{team_arch}/archive",
+   "json": {
+    "action": "archive",
+    "confirm": "Archive me"
+   },
+   "expect": 200,
+   "fields": [
+    "action",
+    "team_id",
+    "records",
+    "memberships",
+    "visibility"
+   ],
+   "equals": {
+    "action": "archive",
+    "team_id": "{team_arch}"
+   }
+  },
+  {
+   "step": "X-26",
+   "as": "sys",
+   "path": "/api/v2/oap/teams",
+   "expect": 200,
+   "has": {
+    "name": "Archive me",
+    "archived": true
+   }
+  },
+  {
+   "step": "X-33",
+   "as": "sys",
+   "path": "/api/v2/oap/identifier-scope",
+   "json": {
+    "scope": "team"
+   },
+   "expect": 200
+  },
+  {
+   "step": "X-32",
+   "as": "alice",
+   "path": "/api/v2/oap/identifier-scope",
+   "expect": 200,
+   "equals": {
+    "scope": "team"
+   }
+  },
+  {
+   "step": "X-35",
+   "as": "admin",
+   "path": "/api/v2/oap/teams/{A}/identifier-rule",
+   "json": {
+    "rule": {
+     "on": true,
+     "separator": "-",
+     "parts": [
+      {
+       "type": "text",
+       "value": "RD"
+      },
+      {
+       "type": "sequence",
+       "width": 3
+      }
+     ]
+    }
+   },
+   "expect": 200
+  },
+  {
+   "step": "X-34",
+   "as": "admin",
+   "path": "/api/v2/oap/teams/{A}/identifier-rule",
+   "expect": 200,
+   "fields": [
+    "team",
+    "scope",
+    "rule",
+    "active",
+    "made_at",
+    "made_by",
+    "can_change"
+   ],
+   "equals": {
+    "team": "{A}",
+    "scope": "team"
+   }
+  },
+  {
+   "step": "X-36",
+   "as": "admin",
+   "path": "/api/v2/oap/teams/{A}/identifier-rule/preview",
+   "json": {},
+   "expect": 200,
+   "fields": [
+    "team",
+    "scope",
+    "next",
+    "number",
+    "derived"
+   ]
+  },
+  {
+   "step": "X-37",
+   "as": "admin",
+   "path": "/api/v2/oap/entries/{exp2}/identifier",
+   "json": {
+    "value": "RD-900",
+    "reason": "catalog run"
+   },
+   "expect": 200,
+   "fields": [
+    "id",
+    "value",
+    "old",
+    "reason"
+   ],
+   "equals": {
+    "value": "RD-900"
+   }
+  },
+  {
+   "step": "X-38",
+   "as": "alice",
+   "path": "/api/v2/oap/identifiers?value=RD-900",
+   "expect": 200,
+   "equals": {
+    "value": "RD-900",
+    "state": "held"
+   }
+  },
+  {
+   "step": "X-39",
+   "as": "admin",
+   "path": "/api/v2/oap/identifiers/history?team={A}",
+   "expect": 200,
+   "fields": [
+    "id",
+    "at",
+    "team",
+    "kind",
+    "record",
+    "old",
+    "new",
+    "reason"
+   ]
+  },
+  {
+   "step": "X-40",
+   "as": "sys",
+   "path": "/api/v2/oap/sequences/catalog/next",
+   "json": {},
+   "expect": 200,
+   "fields": [
+    "name",
+    "value"
+   ]
+  },
+  {
+   "step": "X-50",
+   "as": "sys",
+   "path": "/api/v2/oap/access-grants",
+   "expect": 200
+  },
+  {
+   "step": "WEB-03",
+   "as": null,
+   "path": "/auth/saml/metadata",
+   "expect": 200
+  },
+  {
+   "step": "WEB-06",
+   "as": null,
+   "path": "/readyz",
+   "expect": 200,
+   "fields": [
+    "ok",
+    "checks"
+   ]
+  },
+  {
+   "step": "WEB-07",
+   "as": null,
+   "path": "/metrics",
+   "expect": 200
+  },
+  {
+   "step": "PKG-02",
+   "as": "sys",
+   "path": "/api/v2/oap/packages",
+   "expect": 200
+  },
+  {
+   "step": "PKG-06",
+   "as": "sys",
+   "path": "/api/v2/oap/wanted",
+   "expect": 200
+  },
+  {
+   "step": "PKG-11",
+   "as": "sys",
+   "path": "/api/v2/oap/reported",
+   "expect": 200
+  },
+  {
+   "step": "PKG-14",
+   "as": "sys",
+   "path": "/api/v2/oap/addresses",
+   "expect": 200
+  },
+  {
+   "step": "PKG-15",
+   "as": "sys",
+   "path": "/api/v2/oap/outside-addresses",
+   "expect": 200
+  },
+  {
+   "step": "PKG-18",
+   "as": "sys",
+   "path": "/api/v2/oap/units",
+   "expect": 200
+  },
+  {
+   "step": "PKG-21",
+   "as": "sys",
+   "path": "/api/v2/oap/unit-ceilings",
+   "expect": 200,
+   "fields": [
+    "units_memory_mb",
+    "memory_mb_at_most",
+    "kinds",
+    "sharing"
+   ]
+  },
+  {
+   "step": "PKG-25",
+   "as": "sys",
+   "path": "/api/v2/oap/store",
+   "expect": 200,
+   "fields": [
+    "packages"
+   ]
+  },
+  {
+   "step": "PKG-27",
+   "as": "sys",
+   "path": "/api/v2/oap/store/requests",
+   "expect": 200
+  },
+  {
+   "step": "PKG-31",
+   "as": "sys",
+   "path": "/api/v2/oap/files-check",
+   "json": {},
+   "expect": 201,
+   "fields": [
+    "asked"
+   ]
+  },
+  {
+   "step": "PKG-32",
+   "as": "sys",
+   "path": "/api/v2/oap/files-check",
+   "expect": 200,
+   "fields": [
+    "asked"
+   ]
+  }
+ ],
+ "not_yet": {
+  "X-17": "The catalog lists this route and the Platform serves none: a request answers 400 'Invalid endpoint'. The entry or the route needs a decision (finding, not fixed here).",
+  "X-18": "The catalog lists this route and the Platform serves none: a request answers 400 'Invalid endpoint'. The entry or the route needs a decision (finding, not fixed here).",
+  "X-19": "The catalog lists this route and the Platform serves none: a request answers 400 'Invalid endpoint'. The entry or the route needs a decision (finding, not fixed here).",
+  "X-05": "Needs a person's browser session (cookie and its token); this table signs in with keys. Covered by tests/unit/test_review_302_f020_sessions.py and test_session_idle.py, not yet in this table.",
+  "X-06": "Needs a person's browser session (cookie and its token); this table signs in with keys. Covered by tests/unit/test_review_302_f020_sessions.py and test_session_idle.py, not yet in this table.",
+  "X-42": "Needs a person's browser session (cookie and its token); this table signs in with keys. Covered by tests/unit/test_review_302_f020_sessions.py and test_session_idle.py, not yet in this table.",
+  "X-43": "Needs a person's browser session (cookie and its token); this table signs in with keys. Covered by tests/unit/test_review_302_f020_sessions.py and test_session_idle.py, not yet in this table.",
+  "X-44": "Needs a person's browser session (cookie and its token); this table signs in with keys. Covered by tests/unit/test_review_302_f020_sessions.py and test_session_idle.py, not yet in this table.",
+  "X-45": "Needs a person's browser session (cookie and its token); this table signs in with keys. Covered by tests/unit/test_review_302_f020_sessions.py and test_session_idle.py, not yet in this table.",
+  "X-46": "Needs a person's browser session (cookie and its token); this table signs in with keys. Covered by tests/unit/test_review_302_f020_sessions.py and test_session_idle.py, not yet in this table.",
+  "WEB-01": "Sign-in and application tickets need the local identity provider stand-in (tests/saml_idp_local.py). Covered by tests/unit/test_sso.py and test_application_tickets.py, not yet in this table.",
+  "WEB-02": "Sign-in and application tickets need the local identity provider stand-in (tests/saml_idp_local.py). Covered by tests/unit/test_sso.py and test_application_tickets.py, not yet in this table.",
+  "WEB-04": "Sign-in and application tickets need the local identity provider stand-in (tests/saml_idp_local.py). Covered by tests/unit/test_sso.py and test_application_tickets.py, not yet in this table.",
+  "WEB-09": "Sign-in and application tickets need the local identity provider stand-in (tests/saml_idp_local.py). Covered by tests/unit/test_sso.py and test_application_tickets.py, not yet in this table.",
+  "PKG-12": "Sign-in and application tickets need the local identity provider stand-in (tests/saml_idp_local.py). Covered by tests/unit/test_sso.py and test_application_tickets.py, not yet in this table.",
+  "PKG-13": "Sign-in and application tickets need the local identity provider stand-in (tests/saml_idp_local.py). Covered by tests/unit/test_sso.py and test_application_tickets.py, not yet in this table.",
+  "IDP-02": "Identity provider records need a provider certificate and metadata fixture. Covered by tests/unit/test_sso.py and test_storage_idp.py, not yet in this table.",
+  "IDP-03": "Identity provider records need a provider certificate and metadata fixture. Covered by tests/unit/test_sso.py and test_storage_idp.py, not yet in this table.",
+  "IDP-04": "Identity provider records need a provider certificate and metadata fixture. Covered by tests/unit/test_sso.py and test_storage_idp.py, not yet in this table.",
+  "IDP-05": "Identity provider records need a provider certificate and metadata fixture. Covered by tests/unit/test_sso.py and test_storage_idp.py, not yet in this table.",
+  "IDP-07": "Identity provider records need a provider certificate and metadata fixture. Covered by tests/unit/test_sso.py and test_storage_idp.py, not yet in this table.",
+  "IDP-08": "Identity provider records need a provider certificate and metadata fixture. Covered by tests/unit/test_sso.py and test_storage_idp.py, not yet in this table.",
+  "IDP-09": "Identity provider records need a provider certificate and metadata fixture. Covered by tests/unit/test_sso.py and test_storage_idp.py, not yet in this table.",
+  "PKG-01": "Packages, units and the store need a package fixture and the Host's key. Covered by tests/unit/test_packages_api.py and the test_unit_*.py files, not yet in this table.",
+  "PKG-03": "Packages, units and the store need a package fixture and the Host's key. Covered by tests/unit/test_packages_api.py and the test_unit_*.py files, not yet in this table.",
+  "PKG-04": "Packages, units and the store need a package fixture and the Host's key. Covered by tests/unit/test_packages_api.py and the test_unit_*.py files, not yet in this table.",
+  "PKG-05": "Packages, units and the store need a package fixture and the Host's key. Covered by tests/unit/test_packages_api.py and the test_unit_*.py files, not yet in this table.",
+  "PKG-07": "Packages, units and the store need a package fixture and the Host's key. Covered by tests/unit/test_packages_api.py and the test_unit_*.py files, not yet in this table.",
+  "PKG-08": "Packages, units and the store need a package fixture and the Host's key. Covered by tests/unit/test_packages_api.py and the test_unit_*.py files, not yet in this table.",
+  "PKG-09": "Packages, units and the store need a package fixture and the Host's key. Covered by tests/unit/test_packages_api.py and the test_unit_*.py files, not yet in this table.",
+  "PKG-10": "Packages, units and the store need a package fixture and the Host's key. Covered by tests/unit/test_packages_api.py and the test_unit_*.py files, not yet in this table.",
+  "PKG-16": "Packages, units and the store need a package fixture and the Host's key. Covered by tests/unit/test_packages_api.py and the test_unit_*.py files, not yet in this table.",
+  "PKG-17": "Packages, units and the store need a package fixture and the Host's key. Covered by tests/unit/test_packages_api.py and the test_unit_*.py files, not yet in this table.",
+  "PKG-19": "Packages, units and the store need a package fixture and the Host's key. Covered by tests/unit/test_packages_api.py and the test_unit_*.py files, not yet in this table.",
+  "PKG-20": "Packages, units and the store need a package fixture and the Host's key. Covered by tests/unit/test_packages_api.py and the test_unit_*.py files, not yet in this table.",
+  "PKG-22": "Packages, units and the store need a package fixture and the Host's key. Covered by tests/unit/test_packages_api.py and the test_unit_*.py files, not yet in this table.",
+  "PKG-23": "Packages, units and the store need a package fixture and the Host's key. Covered by tests/unit/test_packages_api.py and the test_unit_*.py files, not yet in this table.",
+  "PKG-24": "Packages, units and the store need a package fixture and the Host's key. Covered by tests/unit/test_packages_api.py and the test_unit_*.py files, not yet in this table.",
+  "PKG-26": "Packages, units and the store need a package fixture and the Host's key. Covered by tests/unit/test_packages_api.py and the test_unit_*.py files, not yet in this table.",
+  "PKG-28": "Packages, units and the store need a package fixture and the Host's key. Covered by tests/unit/test_packages_api.py and the test_unit_*.py files, not yet in this table.",
+  "PKG-29": "Packages, units and the store need a package fixture and the Host's key. Covered by tests/unit/test_packages_api.py and the test_unit_*.py files, not yet in this table.",
+  "PKG-30": "Packages, units and the store need a package fixture and the Host's key. Covered by tests/unit/test_packages_api.py and the test_unit_*.py files, not yet in this table.",
+  "X-47": "Access grants need the setup record's requesters and approvers. Covered by tests/unit/test_access_grants.py, not yet in this table.",
+  "X-48": "Access grants need the setup record's requesters and approvers. Covered by tests/unit/test_access_grants.py, not yet in this table.",
+  "X-49": "Access grants need the setup record's requesters and approvers. Covered by tests/unit/test_access_grants.py, not yet in this table.",
+  "X-51": "Access grants need the setup record's requesters and approvers. Covered by tests/unit/test_access_grants.py, not yet in this table.",
+  "PRC-02": "Needs a purchase request, which no step in this table makes.",
+  "PRC-03": "Needs a purchase request, which no step in this table makes.",
+  "NTF-02": "Needs a notification addressed to the caller; no step in this table sends one.",
+  "UPL-07": "The download address takes its own query parameters; not yet in this table.",
+  "X-28": "An application key needs an installed application. Covered by tests/unit/test_application_route.py, not yet in this table.",
+  "X-30": "Needs a failed job. Covered by tests/unit/test_admin_jobs_route.py, not yet in this table."
+ }
+}

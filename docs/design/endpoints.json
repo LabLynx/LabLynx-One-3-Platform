@@ -1130,7 +1130,7 @@
   "summary": "List groups with members",
   "params": "",
   "body": "",
-  "response": "[{id, name, team, users:[{userid, fullname}]}]",
+  "response": "{group id: {id, name, team, users:[{userid, fullname}]}}, an object keyed by group id; [] when the team has none",
   "codes": "R",
   "perm": "member; an application's key with api:teams.read",
   "probes": [
@@ -1491,8 +1491,8 @@
   "summary": "Create (or replace) my signature key",
   "params": "",
   "body": "action: create, passphrase (min 12 chars)",
-  "response": "200",
-  "codes": "200,400,401",
+  "response": "201, no body",
+  "codes": "201,400,401",
   "perm": "self",
   "probes": [
    "me.sigkeys-create"
