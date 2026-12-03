@@ -13,8 +13,8 @@ Two kinds of check, so a failure always names WHICH check failed and never shows
   handover_check(pool, cfg)           both, for `oap handover-check`: a release installation is handed over only when
                                       the list of problems is empty. The check changes nothing.
 
-A RELEASE INSTALLATION is one whose image holds the release marker file (RELEASE_MARKER, written by the release Dockerfiles
-and never read from an environment setting, so nothing a server sets can turn the rule off), or one that names a setup
+A RELEASE INSTALLATION is one whose image holds the word "release" in oap/release_flag.txt (tools/release/image_context.py
+writes it when it stages a release context, and it is never read from an environment setting, so nothing a server sets can turn the rule off), or one that names a setup
 record. A release installation with no record, or a record that fails, does not start.
 
 THE RECORD (a JSON file, OAP_SETUP_RECORD_FILE; it holds no password and no private key):
@@ -44,7 +44,7 @@ import re
 
 from . import setup_record as SR
 
-RELEASE_MARKER = "/usr/share/oap/release"
+RELEASE_FLAG = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "release_flag.txt")
 BUILTIN_PROVIDER_IDS = ("urn:lablynx:demo", "https://idp.example.com/", "http://localhost")
 BUILTIN_ADMIN_EMAILS = ("admin@example.com", "admin@localhost", "host@oap-service.invalid", "demo@lablynx.com")
 _SECRET_KEYS = re.compile(r"(passw|secret|private|api_?key|token)", re.I)
@@ -56,8 +56,13 @@ class HandoverRefused(Exception):
 
 
 def is_release(cfg):
-    """True on a release image (the marker file) or when a setup record is named."""
-    return os.path.exists(RELEASE_MARKER) or bool(((getattr(cfg, "extra", None) or {}).get("OAP_SETUP_RECORD_FILE") or "").strip())
+    """True on a release image (the flag file says release) or when a setup record is named."""
+    try:
+        with open(RELEASE_FLAG, encoding="utf-8") as fh:
+            flagged = [x.strip() for x in fh if x.strip() and not x.startswith("#")][-1:] == ["release"]
+    except OSError:
+        flagged = False
+    return flagged or bool(((getattr(cfg, "extra", None) or {}).get("OAP_SETUP_RECORD_FILE") or "").strip())
 
 
 def _s(x):

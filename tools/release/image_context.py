@@ -90,6 +90,10 @@ def stage(repo, boundary, image, out, commit=None, base_images="build/base-image
             with open(os.path.join(out, rel), "wb") as fh:
                 fh.write(data)
             recorded[rel] = L.sha256_bytes(data)
+        flag = os.path.join(out, "oap", "release_flag.txt")
+        if release and os.path.exists(flag):
+            with open(flag, "w", encoding="utf-8") as fh:      # #103 R93 (1): a release image knows it is one
+                fh.write(open(flag, encoding="utf-8").read().rsplit("development", 1)[0] + "release\n")
         markers, removed = [], []
         if release and spec.get("strip_holds"):
             if not hold_tool:

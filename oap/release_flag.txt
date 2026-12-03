@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
+# development here; tools/release/image_context.py writes the word release when it stages a release image (#103 R93 (1)).
+development

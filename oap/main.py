@@ -37,6 +37,8 @@ def create_app(cfg=None):
     log = logs.setup(cfg.log_level)
     @contextlib.asynccontextmanager
     async def lifespan(started):
+        from .people import handover      # #103 R93 (5): a release installation with no good setup record doesn't start
+        handover.start_check(cfg)
         hook = getattr(started.state, "at_start", None)
         if hook is not None:
             hook()
