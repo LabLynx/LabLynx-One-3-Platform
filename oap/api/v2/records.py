@@ -47,6 +47,9 @@ def list_records(kind: KindName, request: Request, c: Ctx = Depends(ctx)):
             rows = S.list_records(tx, c.principal, K.get(kind), q, as_text=True)
             c.request.state.read_count = len(rows)
             c.disclosed((K.get(kind), _row_id(r)) for r in rows)        # #103 R107 (2): every record in the list
+            # a list that shows each record's fields (full=1, or a search) shows values copied from linked records too (R117),
+            # and its entry names those records as a view's does
+            c.request.state.shows_linked = bool(q.get("q") or q.get("extended") or str(q.get("full") or "") in ("1", "true"))
             if rows and isinstance(rows[0], str):
                 return Response(("[" + ",".join(rows) + "]").encode("utf-8"), media_type="application/json")
             return JSONResponse(rows)

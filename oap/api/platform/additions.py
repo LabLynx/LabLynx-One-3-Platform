@@ -43,8 +43,12 @@ router = APIRouter(prefix="/api/v2/oap", tags=["additions"])
 @for_jobs
 def structured_query(c: Ctx = Depends(ctx), body: Any = Body(None)):
     from ...query import structured
-    answer, pairs = structured.run_recorded(c.pool, c.settings, c.principal, old_names.query_body(c.request.app, body))
+    asked = old_names.query_body(c.request.app, body)
+    answer, pairs = structured.run_recorded(c.pool, c.settings, c.principal, asked)
     c.disclosed(pairs)
+    # an extra field's value can be one copied from a linked record (R117): a query that shows one names that record too
+    shown = (asked.get("select") or []) if isinstance(asked, dict) else []
+    c.request.state.shows_linked = any(isinstance(f, str) and f.startswith("meta:") for f in shown if isinstance(shown, list))
     return c.counted(answer, len(answer["rows"]))
 
 

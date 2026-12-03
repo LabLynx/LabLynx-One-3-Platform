@@ -57,8 +57,9 @@ def _leave(pool, request, category, principal, kind_how, body, count):
         detail["grant"] = principal.grant["id"]      # every use under a grant is recorded as R107 says (R97 (3), R114 (4))
     kind = access.refine(request, kind_how[0])
     with pool.tx() as tx:
-        if pairs and kind in access.WITH_LINKED and len(pairs) <= access.MOST_PER_ENTRY:
-            # #103 R117: values copied from linked records the reader can open are disclosed with the record
+        if pairs and (kind in access.WITH_LINKED or getattr(request.state, "shows_linked", False)):
+            # #103 R117: values copied from linked records the reader can open are disclosed with the record, in a view, an
+            # export, a printable copy, and a list or search that shows each record's fields (full=1, a search), however long
             from ..records import private_links
             linked = [x for x in private_links.shown_links(tx, principal, pairs) if x not in pairs]
             if linked:

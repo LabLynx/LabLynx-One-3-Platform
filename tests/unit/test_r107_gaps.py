@@ -132,3 +132,64 @@ def test_if_the_area_answer_cant_be_recorded_nothing_is_returned(sealed, world, 
     _fail(monkeypatch)
     r = sealed.client.get(AREA, headers=world.h("alice"))
     assert r.status_code == 503 and b"Batch" not in r.content
+
+
+# ------------------------------------------------------------------------------------ (2) lists name the linked records
+def _linked(client, world, pool, title):
+    from test_r117_private_links import _experiment
+    from test_charter_v11_gaps import _id
+    mine = _id(client.post("/api/v2/items", json={"title": title}, headers=world.h("alice")))
+    return _experiment(client, world, pool, mine), mine
+
+
+def _named_by_last(pool, top):
+    from test_r117_private_links import _entries_since
+    rows = _entries_since(pool, top)
+    return rows, {tuple(x) for r in rows for x in r["detail"]["records"]}
+
+
+def test_a_list_with_full_names_the_linked_records_whose_values_it_shows_and_a_plain_list_does_not(client, world, pool):
+    rid, mine = _linked(client, world, pool, "Linked for a list")
+    top = _top(pool)
+    r = client.get("/api/v2/experiments", params={"full": 1, "limit": 200}, headers=world.h("alice"))
+    assert r.status_code == 200 and rid in [x["id"] for x in r.json()]
+    rows, named = _named_by_last(pool, top)
+    assert (1, rid) in named and (2, mine) in named
+    top = _top(pool)
+    assert client.get("/api/v2/experiments", params={"limit": 200}, headers=world.h("alice")).status_code == 200
+    rows, named = _named_by_last(pool, top)
+    assert (1, rid) in named and (2, mine) not in named
+
+
+def test_a_search_names_the_linked_records_whose_values_it_shows(client, world, pool):
+    rid, mine = _linked(client, world, pool, "Linked for a search")
+    top = _top(pool)
+    r = client.get("/api/v2/experiments", params={"q": "R117 test"}, headers=world.h("alice"))
+    assert r.status_code == 200 and rid in [x["id"] for x in r.json()]
+    rows, named = _named_by_last(pool, top)
+    assert (2, mine) in named and rows[0]["detail"]["access"] == "search"
+
+
+def test_a_long_list_names_the_linked_records_in_entries_that_are_all_saved_first(client, world, pool, monkeypatch):
+    rid, mine = _linked(client, world, pool, "Linked for a long list")
+    monkeypatch.setattr(access, "MOST_PER_ENTRY", 2)
+    top = _top(pool)
+    r = client.get("/api/v2/experiments", params={"full": 1, "limit": 200}, headers=world.h("alice"))
+    assert r.status_code == 200 and len(r.json()) > 2
+    rows, named = _named_by_last(pool, top)
+    assert len(rows) > 1 and (2, mine) in named and {(1, x["id"]) for x in r.json()} <= named
+
+
+def test_a_query_that_shows_an_extra_field_names_the_linked_record_too(client, world, pool):
+    rid, mine = _linked(client, world, pool, "Linked for a query")
+    top = _top(pool)
+    r = client.post("/api/v2/oap/query", json={"from": "entries", "select": ["title", "meta:Strength"],
+                                               "where": [{"field": "id", "op": "=", "value": rid}]}, headers=world.h("alice"))
+    assert r.status_code == 200 and len(r.json()["rows"]) == 1, r.text
+    rows, named = _named_by_last(pool, top)
+    assert (1, rid) in named and (2, mine) in named
+    top = _top(pool)
+    assert client.post("/api/v2/oap/query", json={"from": "entries", "select": ["title"], "where": [{"field": "id", "op": "=", "value": rid}]},
+                       headers=world.h("alice")).status_code == 200
+    rows, named = _named_by_last(pool, top)
+    assert (2, mine) not in named
