@@ -12,11 +12,13 @@ from fastapi import Request
 
 from . import old_names
 from .. import errors, logs, ratelimit
+from ..audit import access
 from ..audit import writer as audit
 from ..auth import apikeys, handoff, principal as principal_mod, sessions
 from ..packages import limits, tickets
 
 WRITE_METHODS = {"POST", "PATCH", "PUT", "DELETE"}
+CLOSED_UNRECORDED = "This route is closed: it has no kind of access to record (#103 R107 (9))."
 A_NUMBER = re.compile(r"[0-9]+\Z")
 
 
@@ -73,6 +75,11 @@ class Ctx:
     request: Request
     principal: object
     actor: object
+
+    def disclosed(self, pairs, kind=None):
+        """Name the records this answer discloses, as (kind, id) pairs where kind is a records.kinds Kind or its id, for its
+        access entry (#103 R107 (2)). Called once the answer is known, before the route returns it."""
+        self.request.state.disclosed = [(k.id if hasattr(k, "id") else int(k), int(i)) for k, i in pairs]
 
     def counted(self, answer, how_many=None):
         """The answer, having said how many records it holds, for the row an audited read leaves. A list is its length,
@@ -292,16 +299,26 @@ def ctx(request: Request) -> Ctx:
     request.state.team = p.team_id
     if ratelimit.APP_SESSION in request.headers and not ratelimit.names_someone(request):
         raise errors.forbidden("An application session stands beside a request that names a person.")
+    reading = _reading(request)
+    kind_how = access.of(request) if reading else None
+    if reading and kind_how is None:
+        # #103 R107 (9): a read route with no kind of access in the table (and its catalog entry) is closed, so a route
+        # added later can't return records unrecorded.
+        raise errors.forbidden(CLOSED_UNRECORDED)
     if ratelimit.names_someone(request):
         p = _acting(request, p)
         request.state.user_id = p.user_id
         request.state.team = p.team_id
-        if _reading(request):
-            request.state.read_row = ("read.act_for", p)
+        if reading:
+            request.state.read_row = ("read.act_for", p, kind_how)
     elif p.limit:
         p = dataclasses.replace(p, **limits.enforce(request, request.app.state.pool, p.limit, p.team_id))
-        if p.job and _reading(request):
-            request.state.read_row = ("read.job", p)
+        if p.job and reading:
+            request.state.read_row = ("read.job", p, kind_how)
+    if kind_how is not None and kind_how[1] == "self":
+        request.state.read_row = None                                # the route saves its own entries (access-records)
+    elif reading and request.state.read_row is None and kind_how[0] != access.NONE:
+        request.state.read_row = ("read.access", p, kind_how)      # #103 R107: every credential's read of records
     _read_only_refusal(request, p)
     return Ctx(request=request, principal=p, actor=audit.actor_for(p, request.state.request_id))
 

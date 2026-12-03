@@ -529,6 +529,8 @@ def test_a64_every_route_not_marked_refuses_an_acting_request_including_one_adde
         return {"ok": True}
 
     app.add_api_route("/api/v2/oap/added-in-this-test", added, methods=["GET"])
+    from oap.audit import access     # a read route is also closed until it names its kind of access (#103 R107 (9))
+    access.ROUTES["GET /api/v2/oap/added-in-this-test"] = (access.NONE, None)
     try:
         assert client.get("/api/v2/oap/added-in-this-test", headers=world.h("alice")).status_code == 200
         key = cast.key("site")
@@ -546,6 +548,7 @@ def test_a64_every_route_not_marked_refuses_an_acting_request_including_one_adde
         assert {k: v for k, v in answers.items() if v != 403} == {}
         assert _top(pool) == top and calls == [world.users["alice"]]
     finally:
+        access.ROUTES.pop("GET /api/v2/oap/added-in-this-test", None)
         app.router.routes[:] = [r for r in app.router.routes if getattr(r, "path", "") != "/api/v2/oap/added-in-this-test"]
 
 

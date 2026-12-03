@@ -713,7 +713,7 @@ def test_a61_a_batch_over_a_locked_record_answers_423_and_changes_nothing(client
     assert r.status_code == 423, r.text
     assert r.json()["message"] == LOCKED
     assert _snapshot(client, world, urls) == before
-    assert not _rows(pool, "id > :t", t=top)
+    assert not _rows(pool, "id > :t AND category NOT LIKE 'read.%'", t=top)    # the snapshot's reads are recorded (R107)
     # the same batch, once a team admin has unlocked it
     assert _batch(client, world, "forceunlock", tag_id).status_code == 201
     r = _batch(client, world, action, tag_id, **fields)

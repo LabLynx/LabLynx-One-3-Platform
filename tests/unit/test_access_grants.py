@@ -376,3 +376,23 @@ def test_a_grant_never_changes_what_it_asked_for_and_is_never_removed(run, world
         with pool.tx() as tx:     # the approver is never the requester, whatever writes the row
             tx.run("UPDATE oap.access_grants SET approved_by = 'alice@example.com', approval = '{}', "
                    "approved_at = now() WHERE id = :g", g=gid)
+
+
+def test_every_read_under_a_grant_is_recorded_as_r107_says_and_names_the_grant(run, world, record, mailbox, client,
+                                                                               tmp_path, pool):
+    """#103 R114 (4), R97 (3): a grant never skips R107. The read's access entry names the person or key, the records it
+    showed and the grant, beside the grant's own use row."""
+    made = client.post("/api/v2/experiments", json={"title": "Read under a grant"}, headers=world.h("sys"))
+    eid = int(made.headers["location"].rsplit("/", 1)[1])
+    gid = _approved_grant(run, world, mailbox, routes=(("GET", "/api/v2/{kind}/{id}"),))
+    rc, out, kf = _mint(run, gid, tmp_path)
+    assert rc == 0, out
+    with pool.tx() as tx:
+        top = tx.val("SELECT max(id) FROM oap.audit_events")
+    assert client.get("/api/v2/experiments/%d" % eid, headers={"Authorization": kf.read_text().strip()}).status_code == 200
+    with pool.tx() as tx:
+        rows = tx.all("SELECT category, api_key_id, record_id, detail FROM oap.audit_events WHERE id > :t ORDER BY id", t=top)
+    assert [r["category"] for r in rows] == ["access_grant.use", "read.access"]
+    entry = rows[1]
+    assert entry["detail"]["grant"] == gid and entry["record_id"] == eid and entry["api_key_id"] is not None
+    assert entry["detail"]["records"] == [[1, eid]] and entry["detail"]["access"] == "view"

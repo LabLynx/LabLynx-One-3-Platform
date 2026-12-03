@@ -87,7 +87,9 @@ def test_only_the_four_read_routes_carry_the_mark(client):
                     if getattr(getattr(r, "endpoint", None), "oap_reads_only", False))
     # lxnum-123: begin (Entry Numbering, held from a Platform release)
     # the fourth: an identifier rule's preview (records/identifiers.py), which answers what a rule would give and takes nothing
-    assert marked == [(("POST",), "/api/v2/oap/query"), (("POST",), "/api/v2/oap/teams/{team}/identifier-rule/preview"),
+    # and the fifth: recording an access a server makes (#103 R107 (10)), which changes no customer data
+    assert marked == [(("POST",), "/api/v2/oap/access-records"), (("POST",), "/api/v2/oap/query"),
+                      (("POST",), "/api/v2/oap/teams/{team}/identifier-rule/preview"),
                       (("POST",), "/api/v2/oap/{kind:ownkind}/batch-read"),
                       (("POST",), "/api/v2/oap/{kind:ownkind}/where-found")]
     # lxnum-123: instead

@@ -111,6 +111,13 @@ def list_events(tx, p, q):
     if q.get("record_id"):
         where.append("a.record_id = :rec")
         params["rec"] = _int(q["record_id"], "record_id")
+    if q.get("accessed"):
+        # #103 R107 (2): who saw this record, from the index built from the access entries (audit/access.py)
+        kind_name, _, rec = str(q["accessed"]).partition(":")
+        if kind_name not in K.BY_OWN_NAME:
+            raise errors.bad("Incorrect value for accessed: <kind>:<record id>, kind one of %s" % ", ".join(K.BY_OWN_NAME))
+        where.append("a.id IN (SELECT x.event_id FROM oap.access_index x WHERE x.kind_id = :acc_kind AND x.record_id = :acc_rec)")
+        params.update(acc_kind=K.BY_OWN_NAME[kind_name].id, acc_rec=_int(rec, "accessed"))
     if "api_key_id" in q:
         where.append("a.api_key_id = :key")
         params["key"] = _key_id(q["api_key_id"])
