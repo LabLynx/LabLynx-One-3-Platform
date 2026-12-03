@@ -370,10 +370,12 @@
    "state": "partial",
    "checks": [],
    "partial": [
-    "tests/unit/test_r117_private_links.py::"
+    "tests/unit/test_r117_private_links.py::",
+    "tests/unit/test_r117_recalculation.py::",
+    "tests/unit/test_calculated_fields_evaluator.py::"
    ],
    "owed": [],
-   "still_owed": "recalculation from frozen copies on save when the module is on (#9 R81, R82: the platform needs #9's formula evaluator), and recording the view before showing (R107, step 5.10). Done: every JSON record answer, the history, the extended search and where-found, the structured query (filters, grouping, order, totals), exports and printable copies, saved archives withheld, and a reader's save never clears or overwrites a hidden value."
+   "still_owed": "recording the view before showing (R107, step 5.10). Done: every JSON record answer, the history, the extended search and where-found, the structured query (filters, grouping, order, totals), exports and printable copies, saved archives withheld, a reader's save never clears or overwrites a hidden value, and recalculation from frozen copies in the same save when Calculated Fields is on for the team (#9 R2, R81, R82; the Platform's own evaluator, oap/records/evaluator.py, passes #9 R81's worked examples, docs/design/calculated-fields-examples.json), on the record save and the field route, which the Notebook's page and its Data Import both write through."
   },
   {
    "requirement": "#103 R118",
