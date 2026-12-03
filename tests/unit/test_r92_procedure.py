@@ -95,7 +95,7 @@ def _audit(pool, gid):
                                               "'access_grant.%' ORDER BY id", g=str(gid))]
 
 
-def test_walking_the_procedure_with_made_up_accounts(run, world, record, mailbox, client, tmp_path, pool):
+def test_walking_the_procedure_with_made_up_accounts(client, run, world, record, mailbox, tmp_path, pool):
     # (3) asked by a named requester, identity checked, approved by a different named approver, done by an operator
     gid = _approved_grant(run, world, mailbox)
     g = client.get("/api/v2/oap/access-grants/%d" % gid, headers=world.h("sys")).json()

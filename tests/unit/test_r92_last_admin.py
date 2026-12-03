@@ -276,3 +276,17 @@ def test_overview_shows_the_administrators_line_and_says_so_when_fewer_than_two(
         ov = fh.read()
     assert "health.administrators" in ov and "needs attention" in ov and "adminWarning" in ov
     assert "a.words" in ov
+
+
+def test_refusing_the_last_permanent_administrator_is_refused_and_changes_nothing(client, pool, world):
+    """#103 R113 (6): the refusal route (X-62) applies the rule; it passes when another permanent administrator remains."""
+    only = admin(pool, world)
+    r = client.post("/api/v2/oap/users/%d/refuse" % only, json={}, headers=sysadmin_h(world))
+    assert r.status_code == 403, r.text
+    assert "no active site administrator" in r.json()["message"]
+    assert still_admin(pool, only)
+    with pool.tx(readonly=True) as tx:
+        assert tx.val("SELECT count(*) FROM oap.sessions WHERE user_id = :u AND revoked_at IS NOT NULL", u=only) == 0
+    second = admin(pool, world)
+    assert client.post("/api/v2/oap/users/%d/refuse" % second, json={}, headers=sysadmin_h(world)).status_code == 200
+    assert not still_admin(pool, second)

@@ -370,6 +370,7 @@ def refuse_account(tx, p, actor, user, body):
     if reason and reason.strip():
         detail["reason"] = reason.strip()
     audit.write(tx, actor, "user.refuse", target="validated", old=bool(row["validated"]), new=False, detail=detail)
+    LA.check_after(tx, bool(row["is_sysadmin"]))   # #103 R113 (6): refusing the last administrator is refused, nothing changes
     return {"userid": uid, "validated": False}
 
 
