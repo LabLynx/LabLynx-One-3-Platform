@@ -215,8 +215,12 @@
   },
   {
    "requirement": "#103 R96",
-   "state": "no checks yet",
-   "checks": [],
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_r96_admin_sessions.py::",
+    "tests/unit/test_r96_drafts.py::",
+    "tests/unit/test_review_302_f020_sessions.py::"
+   ],
    "partial": [],
    "owed": [],
    "still_owed": ""

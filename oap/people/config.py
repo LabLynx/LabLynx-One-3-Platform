@@ -55,14 +55,14 @@ ELAB_NAMES = frozenset((
 # master switch and the teams it is off for (#9 R2, R53: on everywhere unless a sysadmin turns it off; records/calculated.py).
 OAP_NAMES = frozenset(("read_only", "allow_purge", "write_policy_note", "s3_access_key", "s3_secret_key",
                        "upload_max_size", "mail_subject_prefix", "api_key_max_days", "calculated_fields",
-                       "calculated_fields_off_teams"))
-WHOLE_NUMBERS = frozenset(("api_key_max_days",))
+                       "calculated_fields_off_teams", "draft_retention_days"))
+WHOLE_NUMBERS = frozenset(("api_key_max_days", "draft_retention_days"))
 NAMES = ELAB_NAMES | OAP_NAMES
 SECRETS = frozenset(("smtp_password", "ldap_password", "dspace_password", "ts_password", "saml_privatekey",
                      "s3_access_key", "s3_secret_key"))
 # Not settable through the API: the schema version is LabLynx OAP's own (only migrations change it).
 READ_ONLY_NAMES = frozenset(("schema",))
-DEFAULTS = {"calculated_fields": "1", "calculated_fields_off_teams": "", "read_only": "0", "autologout_time": "15", "cookie_validity_time": "720", "allow_purge": "0", "api_key_max_days": "365", "min_delta_revisions": "100", "max_revisions": "10",
+DEFAULTS = {"draft_retention_days": "0", "calculated_fields": "1", "calculated_fields_off_teams": "", "read_only": "0", "autologout_time": "15", "cookie_validity_time": "720", "allow_purge": "0", "api_key_max_days": "365", "min_delta_revisions": "100", "max_revisions": "10",
             "min_days_revisions": "23", "upload_max_size": str(100 * 1024 * 1024),
             "inventory_require_edit_rights": "0", "compounds_require_edit_rights": "0", "ts_hash": "sha256",  # Compatibility API setting names
             "smtp_port": "25", "min_password_length": "12", "admins_create_users_remote_dir": "0",

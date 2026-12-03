@@ -418,12 +418,24 @@ def _session_shape(r, current):
             "expires_at": timefmt.out(r["expires_at"]), "user_agent": r["user_agent"]}
 
 
-def _ended(tx, c, rows, by, handle=None):
+def _reason(body):
+    """#103 R96 (1): why a site administrator ended sessions, if they said (at most 500 characters)."""
+    reason = body.get("reason") if isinstance(body, dict) else None
+    if reason is None or reason == "":
+        return None
+    if not isinstance(reason, str) or len(reason) > 500:
+        raise errors.bad("Incorrect value for reason: at most 500 characters")
+    return reason
+
+
+def _ended(tx, c, rows, by, handle=None, reason=None):
     """One auth.signout row for each session ended, as signing out writes; the answer says how many."""
     for r in rows:
         detail = {"by": by, "userid": r["user_id"]}
         if handle:
             detail["session"] = handle
+        if reason:
+            detail["reason"] = reason
         audit.write(tx, c.actor, "auth.signout", team_id=r["team_id"], target="session", detail=detail)
     return {"ended": len(rows)}
 
@@ -461,22 +473,53 @@ def sessions_end_one(handle: str, request: Request, c: Ctx = Depends(ctx)):
 
 @router.delete("/users/{user}/sessions", summary="End all of one person's sessions (sysadmin)")
 @lock_open
-def user_sessions_end(user: str, c: Ctx = Depends(ctx)):
-    p = c.principal
-    if not p.can_write:
-        raise errors.forbidden("This API key is read-only.")
-    if not p.is_sysadmin:     # as deleting an account: a team admin manages memberships, not a person's sign-ins
-        raise errors.forbidden("Only a sysadmin can end another person's sessions.")
-    try:
-        uid = int(user)
-    except ValueError:
-        raise errors.bad("Incorrect value for user")
+def user_sessions_end(user: str, c: Ctx = Depends(ctx), body: Any = Body(None)):
+    uid = _sysadmin_target(c, user, write=True)
+    reason = _reason(body)
     with c.pool.tx() as tx:
         if not tx.val("SELECT 1 FROM oap.users WHERE id = :u AND deleted_at IS NULL", u=uid):
             raise errors.not_found()
         rows = tx.all("UPDATE oap.sessions SET revoked_at = now() WHERE user_id = :u AND revoked_at IS NULL "
                       "AND expires_at > now() RETURNING user_id, team_id", u=uid)
-        return _ended(tx, c, rows, "sysadmin")
+        return _ended(tx, c, rows, "sysadmin", reason=reason)
+
+
+def _sysadmin_target(c, user, write):
+    p = c.principal
+    if write and not p.can_write:
+        raise errors.forbidden("This API key is read-only.")
+    if not p.is_sysadmin:     # as deleting an account: a team admin manages memberships, not a person's sign-ins
+        raise errors.forbidden("Only a sysadmin can %s another person's sessions." % ("end" if write else "list"))
+    try:
+        return int(user)
+    except ValueError:
+        raise errors.bad("Incorrect value for user")
+
+
+@router.get("/users/{user}/sessions", summary="One person's live sessions (sysadmin)")
+def user_sessions_list(user: str, c: Ctx = Depends(ctx)):
+    """#103 R96 (1), X-90: a site administrator lists any person's live sessions; the same shape as X-42, none current."""
+    uid = _sysadmin_target(c, user, write=False)
+    with c.pool.tx(readonly=True) as tx:
+        if not tx.val("SELECT 1 FROM oap.users WHERE id = :u AND deleted_at IS NULL", u=uid):
+            raise errors.not_found()
+        return [_session_shape(r, False) for r in sessions.live(tx, uid)]
+
+
+@router.delete("/users/{user}/sessions/{handle}", summary="End one of a person's sessions by its handle (sysadmin)")
+@lock_open
+def user_session_end_one(user: str, handle: str, c: Ctx = Depends(ctx), body: Any = Body(None)):
+    """#103 R96 (1), X-91."""
+    uid = _sysadmin_target(c, user, write=True)
+    reason = _reason(body)
+    with c.pool.tx() as tx:
+        if not tx.val("SELECT 1 FROM oap.users WHERE id = :u AND deleted_at IS NULL", u=uid):
+            raise errors.not_found()
+        found = next((r for r in sessions.live(tx, uid) if sessions.handle(r["id_hash"]) == handle), None)
+        if found is None:
+            raise errors.not_found()
+        rows = handoff.revoke_sign_in(tx, c.settings, bytes(found["id_hash"]))
+        return _ended(tx, c, rows, "sysadmin", handle, reason)
 
 
 @router.post("/users/{user}/refuse", summary="Refuse an account (site administrator): it can't sign in until approved again")
@@ -486,6 +529,35 @@ def user_refuse(user: str, c: Ctx = Depends(ctx), body: Any = Body(None)):
     from ...people import admin as people_admin
     with c.pool.tx() as tx:
         return people_admin.refuse_account(tx, c.principal, c.actor, user, body)
+
+
+# ------------------------------------------------------------------------------ unsaved work (#103 R96 (2))
+@router.put("/{kind:ownkind}/{rec_id}/draft", summary="Keep your unsaved work on a record on the server")
+def draft_save(kind: str, rec_id: int, c: Ctx = Depends(ctx), body: Any = Body(None)):
+    from ...records import drafts
+    with c.pool.tx() as tx:
+        return drafts.save(tx, c.principal, K.own(kind), rec_id, body)
+
+
+@router.get("/{kind:ownkind}/{rec_id}/draft", summary="Your own unsaved work on a record, and whether the record has changed since")
+def draft_read(kind: str, rec_id: int, c: Ctx = Depends(ctx)):
+    from ...records import drafts
+    with c.pool.tx(readonly=True) as tx:
+        return drafts.read(tx, c.principal, K.own(kind), rec_id)
+
+
+@router.delete("/{kind:ownkind}/{rec_id}/draft", summary="Discard your unsaved work on a record")
+def draft_discard(kind: str, rec_id: int, c: Ctx = Depends(ctx)):
+    from ...records import drafts
+    with c.pool.tx() as tx:
+        return drafts.discard(tx, c.principal, K.own(kind), rec_id)
+
+
+@router.get("/drafts", summary="Your own unsaved work: which records, when saved, whether each record changed since")
+def drafts_list(c: Ctx = Depends(ctx)):
+    from ...records import drafts
+    with c.pool.tx(readonly=True) as tx:
+        return drafts.list_own(tx, c.principal)
 
 
 # ------------------------------------------------------------------------------ history notes

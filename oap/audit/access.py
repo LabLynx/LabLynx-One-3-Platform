@@ -128,6 +128,7 @@ ROUTES = {
     "GET /api/v2/{kind}/{rec_id}/uploads/{upload_id}": ("view", "path"),
     "GET /api/v2/{kind}/{rec_id}/{links}": ("view", "links"),
     "GET /api/v2/oap/{kind}/{rec_id}/changelog": ("view", "path"),
+    "GET /api/v2/oap/{kind}/{rec_id}/draft": ("view", "path"),          # a person's own unsaved work on the record (R96 (2))
     "GET /app/download.php": ("download", "set"),
     "GET /api/v2/exports/{export_id}": ("download", "set"),
     "GET /api/v2/events": ("list", "events"),
@@ -145,7 +146,7 @@ ROUTES = {
         "/api/v2/apikeys", "/api/v2/compounds", "/api/v2/compounds/{compound_id}", "/api/v2/config",
         "/api/v2/exports", "/api/v2/extra_fields_keys", "/api/v2/favtags", "/api/v2/idps", "/api/v2/idps/{idp_id}",
         "/api/v2/idps_sources", "/api/v2/import", "/api/v2/info", "/api/v2/oap/access-grants",
-        "/api/v2/oap/access-grants/{grant_id}", "/api/v2/oap/addresses", "/api/v2/oap/apikeys",
+        "/api/v2/oap/access-grants/{grant_id}", "/api/v2/oap/addresses", "/api/v2/oap/drafts", "/api/v2/oap/apikeys",
         "/api/v2/oap/application-tickets/start", "/api/v2/oap/audit/verify", "/api/v2/oap/files-check",
         "/api/v2/oap/health", "/api/v2/oap/identifier-scope", "/api/v2/oap/identifiers",
         "/api/v2/oap/identifiers/history", "/api/v2/oap/installation-write-lock", "/api/v2/oap/jobs", "/api/v2/oap/notices",
@@ -158,7 +159,7 @@ ROUTES = {
         "/api/v2/oap/{kind}/extra-fields", "/api/v2/reports", "/api/v2/storage_units", "/api/v2/storage_units/{unit_id}",
         "/api/v2/teams", "/api/v2/teams/{team}", "/api/v2/teams/{team}/procurement_requests", "/api/v2/teams/{team}/tags",
         "/api/v2/teams/{team}/teamgroups", "/api/v2/teams/{team}/{lookup}", "/api/v2/teams/{team}/{lookup}/{lookup_id}",
-        "/api/v2/todolist", "/api/v2/users", "/api/v2/users/me/notifications", "/api/v2/users/me/sig_keys",
+        "/api/v2/todolist", "/api/v2/users", "/api/v2/users/me/notifications", "/api/v2/users/me/sig_keys", "/api/v2/oap/users/{user}/sessions",
         "/api/v2/users/{user}", "/api/v2/openapi.json")},
     "POST /api/v2/oap/teams/{team}/identifier-rule/preview": (NONE, None),
 }

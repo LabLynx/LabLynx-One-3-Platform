@@ -283,6 +283,10 @@ def _csrf(tx, request, cookie):
                            "Read it from GET /api/v2/oap/session and send it as X-CSRF-Token.")
 
 
+SESSION_ENDING_ROUTES = frozenset("/api/v2/oap" + x for x in (
+    "/sessions", "/sessions/{handle}", "/users/{user}/sessions", "/users/{user}/sessions/{handle}"))
+
+
 def _read_only_refusal(request, p):
     """While site setting read_only is on, every write under /api/v2 is refused for a person
     who is not write_exempt (signing out and switching team are not writes of data, and a route
@@ -295,6 +299,8 @@ def _read_only_refusal(request, p):
     path = request.url.path
     if path.endswith("/api/v2/oap/session") or path.endswith("/api/v2/oap/session/activity"):
         return
+    if request.method == "DELETE" and getattr(request.scope.get("route"), "path", None) in SESSION_ENDING_ROUTES:
+        return     # #103 R96 (1): ending a session works on a read-only installation, for whoever may end it
     if p.limit and (request.method, getattr(request.scope.get("route"), "path", None)) == limits.TICKET_ROUTE:
         return     # redeeming writes only the ticket's spending, its session and its audit row, so sessions open in an update window
     if path.endswith("/api/v2/oap/write-policy") and p.is_sysadmin:

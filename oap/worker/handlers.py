@@ -11,7 +11,7 @@ from ..audit import writer as audit
 from .. import mail, timefmt
 from ..db import jsonb
 from ..packages import tickets
-from ..records import kinds as K
+from ..records import drafts, kinds as K
 from . import jobs
 
 SYSTEM = audit.Actor(kind="system")
@@ -124,7 +124,8 @@ def sessions_cleanup(ctx, job):
         n = tx.run("DELETE FROM oap.sessions WHERE expires_at < now() - make_interval(days => :d) "
                    "OR revoked_at < now() - make_interval(days => :d)", d=SESSION_KEEP_DAYS)
         ended = tickets.remove_ended_sessions(tx)
-    return {"deleted": n, "application_sessions_removed": ended}
+        dropped = drafts.purge(tx)        # #103 R96 (2): only when the lab has set draft_retention_days
+    return {"deleted": n, "application_sessions_removed": ended, "drafts_removed": dropped}
 
 
 # ------------------------------------------------------------------------- access-grant-ends
