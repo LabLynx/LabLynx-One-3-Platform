@@ -442,6 +442,10 @@ def test_dr09_a_wrong_database_password_stops_the_start_at_once_and_changes_noth
         pytest.fail("the database took a wrong password")
     except pg8000.native.InterfaceError:
         pytest.skip("this database server takes no TCP connections, so a password cannot be wrong")
+    except RuntimeError as e:
+        if type(e).__name__ != "SharedPostgresRefused":
+            raise
+        pytest.skip("the private cluster takes no TCP connections (the shared one is never used), so a password cannot be wrong")
     except pg8000.native.DatabaseError as e:
         assert "28P01" in str(e)                                   # it asks for a password over TCP, as the stack's does
     wrong = tmp_path / "db_password"
