@@ -354,7 +354,7 @@ The platform works results out itself in one case: a person who can't open a rec
 value from changes an input. Then every result that the change reaches is worked out in the same save from the copies
 the record already holds (its `[fx-used: ...]` notes), and that person still sees only "unavailable". A result that
 needs a copy the record doesn't hold, or whose formula can't be worked out, stays as it was saved. In every other case
-the Notebook works the results out as people type, and the platform stores what it saves.
+the application works the results out as people type, and the platform stores what it saves.
 
 A calculated field with no number is stored and answered with `value` null and a `state`: `not started` (nothing has
 been entered in the record yet), `missing` (with `inputs`, the fields that have no value), `no numbers` (every entry of a

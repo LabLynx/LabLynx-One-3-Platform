@@ -12,7 +12,7 @@ value null and a state: 'not started', 'missing' (with inputs, the names of the 
 numbers' (with left_out and entries), or 'unavailable' (#103 R117). A save that gives a field one of these states with
 a number beside it is refused, so the API never gives an old number beside a state.
 
-RECALCULATION FROM FROZEN COPIES (#103 R117; #9 R40, R81). The Notebook works out a record's calculated fields as a
+RECALCULATION FROM FROZEN COPIES (#103 R117; #9 R40, R81). The application works out a record's calculated fields as a
 person fills it in and saves them with the record (#9 R86). A reader who can't open a linked record can't: the values
 copied from it are hidden from them. So when such a reader saves a change to an input, and Calculated Fields is on for
 the team, LabLynx OAP works out every result the change affects, from the record's frozen copies (the fx-used tokens),

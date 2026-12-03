@@ -3,9 +3,9 @@
 """LabLynx OAP's own calculated-field evaluator (#9 R25, R24, R26, R77; #103 R117, R91 (3)).
 
 A formula is the `[fx: ...]` token in an extra field's description (#9 R44, R56). This module reads one and works it
-out over a record's metadata. It is LabLynx OAP's own code (#9 R87 (1)): it shares no file with the Notebook's page.
+out over a record's metadata. It is LabLynx OAP's own code (#9 R87 (1)): it shares no file with any application's page.
 What keeps the two in step is #9 R81's set of worked examples, docs/design/calculated-fields-examples.json, which
-this evaluator passes in full (tests/unit/test_calculated_fields_evaluator.py) and the Notebook's engine must pass too.
+this evaluator passes in full (tests/unit/test_calculated_fields_evaluator.py) and any other engine must pass too.
 
 SAFETY. A formula is text a person typed, so it is only ever read by the small parser below: nothing is handed to
 eval, exec, compile, a template engine or the database, and no name in a formula reaches Python's attributes. Every
@@ -220,7 +220,7 @@ def iso_date(ms):
 
 
 def box_value(field):
-    """What the record's field holds as a value, read as the Notebook's box reads it: a number field holds only a
+    """What the record's field holds as a value, read as an application's input box reads it: a number field holds only a
     number, a date field only a real date, a checkbox only 'on'."""
     v = field.get("value") if isinstance(field, dict) else None
     v = "" if v is None else (v if isinstance(v, str) else (str(v).lower() if isinstance(v, bool)
