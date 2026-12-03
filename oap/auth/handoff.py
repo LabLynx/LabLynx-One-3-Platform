@@ -37,7 +37,7 @@ LIFETIME_SECONDS = 60
 SPENT_FOR_SECONDS = 3600         # past any code's life, so a used one is refused as expired from then on
 BIND_COOKIE = "oap_signin_bind"
 BIND_TTL = 600                   # as long as a sign-in may take (saml.REQUEST_TTL)
-SITE_PREFIX = "/oap"             # where the stack's front publishes the Platform on the site (build/front/lablynxone-front.conf)
+SITE_PREFIX = "/oap"             # the default of OAP_SITE_SIGNIN_PREFIX; where the stack's front publishes the Platform on the site (build/front/lablynxone-front.conf)
 HANDOFF_PATH = "/auth/saml/handoff"
 # A page may be 2048 characters (saml.safe_next), and base64 grows it by a third: 4096 holds it with the other claims.
 # A page that would still not fit (one whose characters JSON escapes) is trimmed to its path, so no code is ever made
@@ -57,6 +57,11 @@ def site(cfg):
         return None
     own = (urlparse(cfg.base_url).hostname or "").lower()
     return None if named[1] == own else named[1]
+
+
+def site_prefix(cfg):
+    """Where the front publishes the Platform on the site: OAP_SITE_SIGNIN_PREFIX, /oap unless the stack says otherwise."""
+    return cfg.site_signin_prefix
 
 
 def request_host(request):
