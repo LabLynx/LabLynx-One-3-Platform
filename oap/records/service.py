@@ -1194,8 +1194,10 @@ def apply_fields(tx, p, actor, kind, row, fields):
                    v=new, t=body_text(new), rid=row["rid"])
         elif col in ("metadata", "canread_target", "canwrite_target"):
             if col == "metadata":                    # #103 R102 (3): formulas are a system administrator's
-                from . import formulas, private_links
+                from . import calculated, formulas, private_links
                 new = private_links.keep_hidden(tx, p, old, new)     # #103 R117: never cleared by who can't see it
+                calculated.check_states(new)                         # #9 R25: no number beside a state
+                new = calculated.recalculate(tx, p, row, old, new)   # #103 R117: worked out from frozen copies
                 if old == new:
                     continue
                 formulas.on_change(tx, p, actor, kind, row, old, new,
@@ -1671,6 +1673,8 @@ def create(tx, p, actor, kind, body):
 
     from . import formulas                          # #103 R102 (3): a new record's formulas
     formulas.on_create(p, vals["metadata"], template_metadata=meta if template else None)
+    from . import calculated
+    calculated.check_states(vals["metadata"])          # #9 R25: no number beside a state
     rec_id = _new_id(tx, kind)
     rid = tx.val("""
         INSERT INTO oap.records (kind_id, id, elabid, team_id, owner_id, title, date, body, body_text, body_format,

@@ -50,7 +50,7 @@
    "what": "the refusal of what the screen refuses"
   },
   {
-   "built": false,
+   "built": true,
    "requirement": "#9 R25",
    "what": "the answer for a missing value, and 'not started', 'no numbers' and 'unavailable'"
   },

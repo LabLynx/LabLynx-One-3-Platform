@@ -51,16 +51,18 @@ ELAB_NAMES = frozenset((
     "ts_limit", "ts_login", "ts_password", "ts_url", "uploads_storage", "user_msg_need_local_account_created",
     "users_validity_is_externally_managed"))
 # LabLynx OAP's own settings: read-only mode and its note, whether a team's records may be purged, the S3 file
-# store's credentials, and the most days an API key a person makes may last (0: no end; people/me.py).
+# store's credentials, and the most days an API key a person makes may last (0: no end; people/me.py). Calculated Fields'
+# master switch and the teams it is off for (#9 R2, R53: on everywhere unless a sysadmin turns it off; records/calculated.py).
 OAP_NAMES = frozenset(("read_only", "allow_purge", "write_policy_note", "s3_access_key", "s3_secret_key",
-                       "upload_max_size", "mail_subject_prefix", "api_key_max_days"))
+                       "upload_max_size", "mail_subject_prefix", "api_key_max_days", "calculated_fields",
+                       "calculated_fields_off_teams"))
 WHOLE_NUMBERS = frozenset(("api_key_max_days",))
 NAMES = ELAB_NAMES | OAP_NAMES
 SECRETS = frozenset(("smtp_password", "ldap_password", "dspace_password", "ts_password", "saml_privatekey",
                      "s3_access_key", "s3_secret_key"))
 # Not settable through the API: the schema version is LabLynx OAP's own (only migrations change it).
 READ_ONLY_NAMES = frozenset(("schema",))
-DEFAULTS = {"read_only": "0", "autologout_time": "15", "cookie_validity_time": "720", "allow_purge": "0", "api_key_max_days": "365", "min_delta_revisions": "100", "max_revisions": "10",
+DEFAULTS = {"calculated_fields": "1", "calculated_fields_off_teams": "", "read_only": "0", "autologout_time": "15", "cookie_validity_time": "720", "allow_purge": "0", "api_key_max_days": "365", "min_delta_revisions": "100", "max_revisions": "10",
             "min_days_revisions": "23", "upload_max_size": str(100 * 1024 * 1024),
             "inventory_require_edit_rights": "0", "compounds_require_edit_rights": "0", "ts_hash": "sha256",  # Compatibility API setting names
             "smtp_port": "25", "min_password_length": "12", "admins_create_users_remote_dir": "0",
@@ -223,6 +225,28 @@ def _text(name, v):
     raise errors.bad("Incorrect value for %s" % name)
 
 
+def _check_calculated_fields(tx, values):
+    """#9 R2: calculated_fields is 1 (on) or 0 (off); calculated_fields_off_teams lists the ids of existing teams it is
+    off for, separated by commas, and is written back in order with no repeats. Anything else is refused."""
+    if "calculated_fields" in values:
+        v = str(values["calculated_fields"] if values["calculated_fields"] is not None else "1").strip().lower()
+        if v not in ("0", "1", "true", "false", "on", "off", "yes", "no"):
+            raise errors.bad("Incorrect value for calculated_fields: 1 (on) or 0 (off)")
+        values["calculated_fields"] = "1" if v in ("1", "true", "on", "yes") else "0"
+    if "calculated_fields_off_teams" in values:
+        text = str(values["calculated_fields_off_teams"] or "").strip()
+        parts = [x.strip() for x in text.split(",") if x.strip()] if text else []
+        if any(not x.isdecimal() or len(x) > 9 for x in parts):
+            raise errors.bad("Incorrect value for calculated_fields_off_teams: team ids separated by commas")
+        ids = sorted({int(x) for x in parts})
+        if ids:
+            known = {r["id"] for r in tx.all("SELECT id FROM oap.teams WHERE id = ANY(:ids)", ids=ids)}
+            unknown = [str(i) for i in ids if i not in known]
+            if unknown:
+                raise errors.bad("Incorrect value for calculated_fields_off_teams: no team %s" % ", ".join(unknown))
+        values["calculated_fields_off_teams"] = ",".join(str(i) for i in ids)
+
+
 SESSION_LIMITS = ("autologout_time", "cookie_validity_time")
 
 
@@ -310,6 +334,7 @@ def patch_config(tx, p, actor, cfg, body):
     for k in WHOLE_NUMBERS & set(values):
         if values[k] is not None and not str(values[k]).strip().isdecimal():
             raise errors.bad("Incorrect value for %s: give a whole number of days, 0 or more" % k)
+    _check_calculated_fields(tx, values)
     _check_session_limits(tx, values)
     _confirm_session_limits(tx, values, confirmed)
     sealed = {}

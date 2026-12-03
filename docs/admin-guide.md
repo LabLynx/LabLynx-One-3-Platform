@@ -377,6 +377,24 @@ never keep a session open, and nothing moves the total limit. A request whose se
 takes two steps: the first says how many open sessions it will affect and changes nothing; send the change again with
 that number (confirm_open_sessions) to apply it.
 
+## Calculated fields
+
+Calculated Fields is on for every team to start. A site administrator turns it off everywhere with the site setting
+`calculated_fields` (1 on, 0 off), or for chosen teams with `calculated_fields_off_teams` (team ids separated by
+commas), through `PATCH /api/v2/config`. Where it is off, the platform works nothing out.
+
+The platform works results out itself in one case: a person who can't open a record that a calculated field copies a
+value from changes an input. Then every result that the change reaches is worked out in the same save from the copies
+the record already holds (its `[fx-used: ...]` notes), and that person still sees only "unavailable". A result that
+needs a copy the record doesn't hold, or whose formula can't be worked out, stays as it was saved. In every other case
+the application works the results out as people type, and the platform stores what it saves.
+
+A calculated field with no number is stored and answered with `value` null and a `state`: `not started` (nothing has
+been entered in the record yet), `missing` (with `inputs`, the fields that have no value), `no numbers` (every entry of a
+total, minimum or maximum was text that isn't a number, with `left_out` and `entries`) or `unavailable`. A save that puts
+a number beside one of these states is refused. Exports and PDFs show "Missing value: " and the inputs, or "No numbers
+to use", in those words. A blank is never counted as zero; a zero someone typed is a zero.
+
 ## When the installation is read-only
 
 Every control that would change something stays on the screen, turned off, and says why. The program does

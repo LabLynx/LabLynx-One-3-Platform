@@ -46,7 +46,7 @@ LISTED_CHANGES = (
      "built": True},
     {"what": "the refusal of what the screen refuses", "requirement": "#103 R102", "route": None, "built": True},
     {"what": "the answer for a missing value, and 'not started', 'no numbers' and 'unavailable'", "requirement": "#9 R25",
-     "route": None},
+     "route": None, "built": True},
     {"what": "the installation write lock route", "requirement": "#103 R115",
      "route": ("PUT", "/api/v2/oap/installation-write-lock"), "built": True},
     {"what": "the lock state and end time in X-25", "requirement": "#103 R115", "route": None, "built": True},

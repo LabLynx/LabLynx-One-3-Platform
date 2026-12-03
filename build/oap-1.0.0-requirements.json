@@ -240,9 +240,11 @@
   "R117": {
    "checks": [],
    "partial": [
-    "tests/unit/test_r117_private_links.py::"
+    "tests/unit/test_r117_private_links.py::",
+    "tests/unit/test_r117_recalculation.py::",
+    "tests/unit/test_calculated_fields_evaluator.py::"
    ],
-   "still_owed": "recalculation from frozen copies on save when the module is on (#9 R81, R82: the platform needs #9's formula evaluator). Done: the view's access entry names the linked records whose values it shows, saved before anything is shown (R107); every JSON record answer, the history, the extended search and where-found, the structured query (filters, grouping, order, totals), exports and printable copies, saved archives withheld, and a reader's save never clears or overwrites a hidden value."
+   "still_owed": "nothing for this item. Done: the view's access entry names the linked records whose values it shows, saved before anything is shown (R107); every JSON record answer, the history, the extended search and where-found, the structured query (filters, grouping, order, totals), exports and printable copies, saved archives withheld, a reader's save never clears or overwrites a hidden value, and recalculation from frozen copies in the same save when Calculated Fields is on for the team (#9 R2, R81, R82; the Platform's own evaluator, oap/records/evaluator.py, passes #9 R81's worked examples, docs/design/calculated-fields-examples.json), on the record save and the field route, which an application's page and its imports both write through."
   },
   "R118": {
    "checks": []

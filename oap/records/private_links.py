@@ -23,6 +23,7 @@ import re
 from ..perms import engine
 
 UNAVAILABLE = "unavailable"
+RESULT_KEYS = ("value", "state", "inputs", "left_out", "entries")     # a calculated field's answer (evaluator.py)
 LINK_TYPES = ("items", "experiments")
 _FX = re.compile(r"\[fx:([^\]]*)\]")
 _USED = re.compile(r"\[fx-used:\s*([^>\]=]+?)\s*>([^\]=]*)=([^\]]*)\]")
@@ -103,6 +104,8 @@ def reader_view(tx, p, meta, cache=None):
                 lambda m: "[fx-used: %s >%s= %s]" % (m.group(1), m.group(2), UNAVAILABLE)
                 if m.group(1).strip() in closed else m.group(0), desc)
         if name in hidden:
+            for k in RESULT_KEYS:              # no inputs named, no count of entries left out: nothing that suggests it
+                f.pop(k, None)
             f["value"] = None
             f["state"] = UNAVAILABLE
     return out
@@ -216,9 +219,12 @@ def keep_hidden(tx, p, saved, incoming):
         if not isinstance(f, dict) or not isinstance(old_f.get(name), dict):
             continue
         before = old_f[name]
-        if name in hidden:
-            f["value"] = before.get("value")
-            f.pop("state", None)
+        if name in hidden:                     # the saved answer, exactly: its value and any state it was saved with
+            for k in RESULT_KEYS:
+                f.pop(k, None)
+                if k in before:
+                    f[k] = copy.deepcopy(before[k])
+            f.setdefault("value", None)
         desc, old_desc = f.get("description"), before.get("description")
         if isinstance(desc, str) and isinstance(old_desc, str):
             kept = {m.group(1).strip(): m.group(0) for m in _USED.finditer(old_desc) if m.group(1).strip() in closed}
