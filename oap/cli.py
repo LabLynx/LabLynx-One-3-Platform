@@ -29,6 +29,11 @@
     oap access-index [--rebuild]   the index of record access (#103 R107 (2)) checked against the access entries of
                                    the audit chain, which are the proof: exit 0 when they agree, 1 naming what differs;
                                    --rebuild makes the index again from the entries alone
+    oap refused-tries [--since ISO]
+                                   the refused tries (#103 R108), grouped, with the counts of one group in different
+                                   batches added together
+    oap refused-remove             the protected account's job: removes refused tries older than the time the client
+                                   chose (OAP_REFUSED_HOLD_DAYS; none by default), connecting as OAP_REFUSED_REMOVER_URL
     oap audit-copy-check           the outside audit copy's setup test: both keys do what they should, the
                                    storage refuses everything they are barred from, and the test object is
                                    locked for ten years; recorded in the audit log; exit 0 only on a pass
@@ -474,6 +479,30 @@ def sign_in_binding(cfg, args):
         pool.close()
 
 
+def refused_remove(cfg, pool=None, now=None):
+    """`oap refused-remove` (#103 R108 (5)): remove refused tries saved before the client's chosen time. With no time
+    chosen (refused_hold_days 0, the default) nothing is removed. It connects as the protected account named in
+    refused_remover_url; the platform's own account is refused by the table, so a pool of its own never removes."""
+    import dataclasses
+    import datetime as dt
+    from .audit import refused
+    days = int(cfg.refused_hold_days or 0)
+    if days <= 0:
+        return {"removed": 0, "kept_why": "no end chosen"}
+    now = now or dt.datetime.now(dt.timezone.utc)
+    own = pool is None
+    if own:
+        if not cfg.refused_remover_url:
+            raise SystemExit("refused-remove needs OAP_REFUSED_REMOVER_URL, the protected account's connection")
+        pool = db.Pool(dataclasses.replace(cfg, database_url=cfg.refused_remover_url).db_params(), size=1)
+    try:
+        with pool.tx() as tx:
+            return {"removed": int(refused.remove_before(tx, now - dt.timedelta(days=days)))}
+    finally:
+        if own:
+            pool.close()
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="oap")
     ap.add_argument("--database")
@@ -503,6 +532,9 @@ def main(argv=None):
     v.add_argument("--checkpoint", action="store_true")
     v.add_argument("--backup", action="store_true")
     sub.add_parser("audit-copy-check")
+    rt = sub.add_parser("refused-tries")
+    rt.add_argument("--since")
+    sub.add_parser("refused-remove")
     ai = sub.add_parser("access-index")
     ai.add_argument("--rebuild", action="store_true")
     rr = sub.add_parser("audit-restore-record")
@@ -628,6 +660,16 @@ def main(argv=None):
         return 0 if args.rebuild or out["ok"] else 1
     elif args.cmd == "audit-copy-check":
         return audit_copy_check(cfg)
+    elif args.cmd == "refused-tries":
+        from .audit import refused
+        pool = db.Pool(params, size=1)
+        try:
+            with pool.tx(readonly=True) as tx:
+                print(json.dumps(refused.groups(tx, since=args.since), default=str, indent=1))
+        finally:
+            pool.close()
+    elif args.cmd == "refused-remove":
+        print(json.dumps(refused_remove(cfg)))
     elif args.cmd == "worker":
         from .worker import runner
         return runner.run(cfg, once=args.once, seconds=args.seconds)

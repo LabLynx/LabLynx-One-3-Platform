@@ -25,6 +25,7 @@ from fastapi import APIRouter, Form, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from .. import errors, logs
+from ..audit import refused as refused_tries
 from ..audit import writer as audit
 from ..auth import binding, handoff, saml, sessions, signup
 from ..people import standing
@@ -192,21 +193,26 @@ def acs(request: Request, SAMLResponse: str = Form(""), RelayState: str = Form("
     try:
         login_ = saml.read_response(sp, SAMLResponse, provider, ids)
     except saml.ProviderStatus as e:
+        refused_tries.mark(request)
         raise _err(e)
     except saml.SamlError as e:
+        refused_tries.mark(request)      # #103 R95 (3), R108: a refused sign-in is a refused try
         logs.security_event(request, "auth.signin.refused", e)
         raise _err(e)
     p = by_rid[login_.in_response_to]
     # FRESH SIGN-IN (#103 R42): never an answer to a passive request (one made before this rule, still in a cookie),
     # and never the provider's earlier session: its sign-in time must not be before this request was sent
     if p.get("passive"):
+        refused_tries.mark(request)      # #103 R95 (3), R108: a refused sign-in is a refused try
         logs.security_event(request, "auth.signin.refused", "answer to a passive request")
         raise errors.forbidden("A sign-in is never started without the person: sign in again.")
     if not saml.fresh_enough(login_, p.get("at")):
+        refused_tries.mark(request)      # #103 R95 (3), R108: a refused sign-in is a refused try
         logs.security_event(request, "auth.signin.refused", "not a fresh sign-in")
         raise errors.forbidden("The identity provider used an earlier sign-in. This site needs a fresh one: sign in "
                                "again.")
     if p.get("idp") is not None and str(p.get("idp")) != str(login_.idp_id):
+        refused_tries.mark(request)      # #103 R95 (3), R108: a refused sign-in is a refused try
         logs.security_event(request, "auth.signin.refused", "answered by another identity provider")
         # The answer must come from the provider the sign-in was started at, or a person of one
         # enabled provider could answer a sign-in begun at another
@@ -214,6 +220,7 @@ def acs(request: Request, SAMLResponse: str = Form(""), RelayState: str = Form("
                                "started at: sign in again.")
     with pool.tx() as tx:
         if not saml.remember_assertion(tx, login_):
+            refused_tries.mark(request)      # #103 R95 (3), R108: a refused sign-in is a refused try
             logs.security_event(request, "auth.signin.refused", "assertion replayed")
             raise errors.OAPError(403, "This assertion has already been used: sign in again.")
     rid_ = getattr(request.state, "request_id", None)
@@ -230,6 +237,7 @@ def acs(request: Request, SAMLResponse: str = Form(""), RelayState: str = Form("
             if not waiting:
                 team = _team_for(tx, user_id, p.get("team"))
                 if team is None:
+                    refused_tries.mark(request)
                     raise errors.forbidden("Your account is not a member of any team.")
                 ident = binding.identifier(tx, login_)
                 tx.run("UPDATE oap.users SET last_login_at = now() WHERE id = :u", u=user_id)
@@ -240,12 +248,15 @@ def acs(request: Request, SAMLResponse: str = Form(""), RelayState: str = Form("
                 audit.write(tx, actor, "auth.signin", team_id=team, target="session",
                             detail={"idp": login_.idp_id, "passive": False, "identifier": bool(ident)})
     except signup.Refused as refusal:      # nothing was created: the transaction rolled back
+        refused_tries.mark(request)
         raise errors.forbidden(refusal.message, refusal.hint or "")
     except binding.Refused as refusal:
+        refused_tries.mark(request)
         with pool.tx() as tx:      # the refused sign-in rolled back; its refusal is kept
             binding.write_refusal(tx, refusal, rid_)
         raise errors.forbidden(refusal.message)
     if waiting:      # committed without a session: an account this sign-in made stays, waiting for approval
+        refused_tries.mark(request)      # #103 R95 (3), R108: a refused sign-in is a refused try
         logs.security_event(request, "auth.signin.refused", "account not approved or past its end date")
         raise errors.forbidden(standing.CANT_SIGN_IN)
     if p.get("handoff"):
@@ -283,6 +294,7 @@ HANDOFF_REFUSED = ('<!doctype html><html lang="en"><head><meta charset="utf-8"><
 def _handoff_refused(request, why, claims=None):
     """A refused hand-over: no session, the reason recorded, and plain words for the person."""
     rid_ = getattr(request.state, "request_id", None)
+    refused_tries.mark(request)          # #103 R108: a refused sign-in hand-over is a refused try
     log.warning("sign-in hand-over refused: %s", why)
     if claims is not None:      # a code this Platform signed earns a row in the audit log; anything else is only logged
         with request.app.state.pool.tx() as tx:

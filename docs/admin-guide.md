@@ -517,6 +517,28 @@ read-only mode.
 Printing a page that is already on the screen happens in the browser and can't be recorded; only a printable copy the
 server makes is.
 
+## Refused tries
+
+Every refused try is kept, apart from the audit log (#103 R108): an unknown key or ended session, a closed route, a
+record the person can't open (a record that does not exist is kept the same, so the store never shows which), a read
+refused because its access couldn't be recorded, a request the write lock refuses, and a refused sign-in. A refused try
+adds nothing to the audit log or to the access entries. Each one is saved before the refusal is sent.
+
+- **What is kept.** The key's number (or the person's number for a session, or the address the try came from when the
+  credential is unknown), the route as its pattern, the kind of refusal, the minute, a count and the first and last
+  times. Never a key, a value that was presented, search words or record contents.
+- **Reading them.** `oap refused-tries [--since TIME]` lists the groups, with the counts of one group saved at different
+  times added together.
+- **A flood can't hide the rest.** Only `OAP_REFUSED_GROUPS_PER_MINUTE` (200) new groups are kept each minute; later
+  tries that minute are added to one counted overflow group, so none is lost without a count. `/metrics` publishes
+  `oap_refused_tries_total` and `oap_refused_overflow_total`.
+- **If a try can't be saved**, the request is still refused, an error line "refused try not saved" is logged, and
+  `oap_refused_not_saved_total` on `/metrics` rises; the entry is saved with the next batch that can be.
+- **Adds only.** The platform's own account can add and read refused tries and can't change or remove one. The
+  installation makes the protected role `oap_refused_remover`; `oap refused-remove` connects as it
+  (`OAP_REFUSED_REMOVER_URL`) and removes tries older than `OAP_REFUSED_HOLD_DAYS`. The default, 0, is no end: nothing is
+  ever removed until the client chooses a time.
+
 ## Secrets
 
 Passwords and private keys can be set and never read back. The API answers an empty value and whether one

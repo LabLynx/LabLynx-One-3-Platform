@@ -70,6 +70,7 @@ def _leave(pool, request, category, principal, kind_how, body, count):
 
 
 def refused(request):
+    request.state.refusal_message = access.REFUSED_MESSAGE      # kept as a refused try (#103 R108)
     return JSONResponse({"code": 503, "message": access.REFUSED_MESSAGE, "description": access.REFUSED_WHY},
                         status_code=503)
 
