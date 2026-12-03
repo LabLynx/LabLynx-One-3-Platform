@@ -40,7 +40,8 @@ NOT_CATALOG = {("GET", "/healthz"), ("GET", "/readyz"), ("GET", "/metrics"), ("G
 # from; `route` is how the running API is checked for it, where it is one route.
 LISTED_CHANGES = (
     {"what": "the activity route", "requirement": "#103 R42", "route": ("POST", "/api/v2/oap/session/activity"), "built": True},
-    {"what": "the access-recording route, its check, entries and answer", "requirement": "#103 R107 (10)", "route": None},
+    {"what": "the access-recording route, its check, entries and answer", "requirement": "#103 R107 (10)",
+     "route": ("POST", "/api/v2/oap/access-records"), "built": True},
     {"what": "the access-grant routes", "requirement": "#103 R114 (8)", "route": ("POST", "/api/v2/oap/access-grants"),
      "built": True},
     {"what": "the refusal of what the screen refuses", "requirement": "#103 R102", "route": None, "built": True},
@@ -49,7 +50,8 @@ LISTED_CHANGES = (
     {"what": "the installation write lock route", "requirement": "#103 R115", "route": None},
     {"what": "the lock state and end time in X-25", "requirement": "#103 R115", "route": None},
     {"what": "X-28's answer with no key for R115 (3)'s replacement", "requirement": "#103 R115 (3)", "route": None},
-    {"what": "how long reads wait for the audit chain's lock", "requirement": "#103 R107 (7)", "route": None},
+    {"what": "how long reads wait for the audit chain's lock", "requirement": "#103 R107 (7)", "route": ("GET", "/metrics"),
+     "built": True},
     {"what": "the provider check fields", "requirement": "#103 R93 (3)", "route": None, "built": True},
     {"what": "the provider multi-factor state", "requirement": "#103 R95 (7)", "route": None, "built": True},
     {"what": "the fields and answers of R117, R119 and R120", "requirement": "#103 R117, R119, R120", "route": None, "built": True},

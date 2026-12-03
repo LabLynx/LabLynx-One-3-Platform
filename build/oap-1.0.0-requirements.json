@@ -189,7 +189,14 @@
    "checks": []
   },
   "R107": {
-   "checks": []
+   "checks": [],
+   "partial": [
+    "tests/unit/test_access_recording.py::",
+    "tests/unit/test_access_grants.py::test_every_read_under_a_grant_is_recorded_as_r107_says_and_names_the_grant",
+    "tests/unit/test_r117_private_links.py::test_a_view_names_the_linked_record_whose_copied_values_it_shows",
+    "tests/unit/test_r117_private_links.py::test_with_the_recording_of_the_view_made_to_fail_the_reader_gets_nothing"
+   ],
+   "still_owed": "R107 (7): the measurement run on a recorded build that isn't the candidate (#128), John Jones's approval of the limits for page times, reads, the wait for the chain's lock and storage growth, then the candidate's final tests against them (the lock wait is published on /metrics; nothing else of (7) is code). (2): a grouped or aggregated structured query, a structured query of 50 fields without id, and the area extra-fields answer (X-27, which shows values with counts) name no records; a list with full=1 or a search shows values copied from linked records but its entry names only the listed records (a single view, an export and a printable copy name the linked records too). (1): a write whose answer carries the record (PATCH, duplicate) is not recorded as a view; an export's download names the records its creation named and doesn't check access again. (10): the route's place under the write lock (R115 (3), step 5.11), and the application's side (calling the route before each file and saved copy is shown) is the application's own work. Refused tries are R108's, not built here. Built: an entry in the chain for every successful view, search, list, download, export and printable copy by every credential (session, own key, site-scope key, grant key, acting, job), saved before the first byte and refused with one plain answer when it can't be; every record named, long answers in several entries; no search words or contents; the index from the entries with its check and rebuild (oap access-index) and 'who saw this record' (X-02 accessed=); the closed route rule (9) with the table checked against the catalog; POST /api/v2/oap/access-records (X-53) with its one-step check; the published lock-wait measurement."
   },
   "R108": {
    "checks": []
@@ -214,7 +221,7 @@
    "partial": [
     "tests/unit/test_access_grants.py::"
    ],
-   "still_owed": "R114 (1): matching a use against a grant's details for oap provider-mfa-values (the command is R95 (6), not built) and for USR-03 and USR-04 under the write lock (R115 (3a), step 5.11); (4): each use recorded as R107 says (step 5.10; today every use and refused try is an audit row); (8) (b): a way of sending codes other than the installation's own mail; the handover check that each approver's test code was received (R93 (2), A131); (8): the R115 (9) marks (step 5.11). Built: the record, the five routes, the six commands, mint-key --grant, the end at the end time decided on every request, the proof of (9), the setup test code."
+   "still_owed": "R114 (1): matching a use against a grant's details for oap provider-mfa-values (the command is R95 (6), not built) and for USR-03 and USR-04 under the write lock (R115 (3a), step 5.11); (8) (b): a way of sending codes other than the installation's own mail; the handover check that each approver's test code was received (R93 (2), A131); (8): the R115 (9) marks (step 5.11). Built: the record, the five routes, the six commands, mint-key --grant, the end at the end time decided on every request, the proof of (9), the setup test code."
   },
   "R115": {
    "checks": []
@@ -227,7 +234,7 @@
    "partial": [
     "tests/unit/test_r117_private_links.py::"
    ],
-   "still_owed": "recalculation from frozen copies on save when the module is on (#9 R81, R82: the platform needs #9's formula evaluator), and recording the view before showing (R107, step 5.10). Done: every JSON record answer, the history, the extended search and where-found, the structured query (filters, grouping, order, totals), exports and printable copies, saved archives withheld, and a reader's save never clears or overwrites a hidden value."
+   "still_owed": "recalculation from frozen copies on save when the module is on (#9 R81, R82: the platform needs #9's formula evaluator). Done: the view's access entry names the linked records whose values it shows, saved before anything is shown (R107); every JSON record answer, the history, the extended search and where-found, the structured query (filters, grouping, order, totals), exports and printable copies, saved archives withheld, and a reader's save never clears or overwrites a hidden value."
   },
   "R118": {
    "checks": []
