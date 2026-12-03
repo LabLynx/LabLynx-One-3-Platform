@@ -19,9 +19,20 @@ each checked as a WHOLE request: one that also holds any other field, action or 
 (a) to (d) need a site administrator in their own signed-in session. A grant's key can do only (e)'s changes. The routes
 of (3a) work only while read_only is off (R115 (8)).
 
-(a)'s refusal of an account is X-62 (R113). NOT BUILT HERE (owed): (e)'s use of (c)'s
-provider routes to replace a failed provider (C55), which needs the grant's provider details and the customer's
-confirmation; a grant key's use of (c) is refused until then.
+(a)'s refusal of an account is X-62 (R113).
+
+(e)'s PROVIDER REPLACEMENT (C55). With a grant's key, (c)'s provider routes work only to replace a failed provider, and only
+for the exact values the grant names under access.details.lockout:
+          {"route": "IDP", "failed": "<entityid of the failed provider>",
+           "new": {"entityid": "...", "address": "https://...", "fingerprint": "<sha256 of the certificate>"},
+           "no_admin_can_sign_in": true,
+           "confirmation": {"contact": "<the customer's named contact>", "reference": "<what they confirmed, and how>"}}
+The request may only ADD the new provider (POST /api/v2/idps), TURN IT ON with R93 (3)'s check, NAME IT for first sign-ins,
+or TURN THE FAILED ONE OFF (PATCH /api/v2/idps/{id} on the new provider or on the failed one). Its identifier, its one
+address and its certificates' fingerprint must be the grant's; the check's fingerprint must be the grant's, and R93 (3)'s
+own rules (a checker who isn't the person making the change, listed multi-factor values) apply in the route. Removing a
+provider and every metadata-source route are refused for a key made under a grant. A grant that doesn't say that no
+site administrator can sign in, or holds no confirmation from a named contact, replaces nothing.
 """
 from .. import errors, writelock
 from ..people import site as site_mod
@@ -132,10 +143,88 @@ def cfg02(c, body, kw):
                           "(cookie_validity_time) can be changed, with nothing else in the same request.")
 
 
+PROVIDER_FIELDS = frozenset(("name", "entityid", "enabled", "certs", "endpoints", "check", "first_sign_in",
+                             "first_sign_in_to", "email_attr", "fname_attr", "lname_attr", "team_attr", "orgid_attr", "orcid_attr"))
+OFF_FIELDS = frozenset(("enabled", "first_sign_in_to"))
+
+
+def _replacements(p):
+    out = []
+    for x in _lockout(p):
+        new = x.get("new")
+        if x.get("route") == "IDP" and x.get("no_admin_can_sign_in") is True and isinstance(new, dict) \
+                and isinstance(x.get("failed"), str) and x["failed"] \
+                and all(isinstance(new.get(k), str) and new[k] for k in ("entityid", "address", "fingerprint")) \
+                and isinstance(x.get("confirmation"), dict) \
+                and all(isinstance(x["confirmation"].get(k), str) and x["confirmation"][k].strip()
+                        for k in ("contact", "reference")):
+            out.append(x)
+    return out
+
+
+def _is_off(v):
+    return str(v).strip().lower() in ("0", "false", "off", "no")
+
+
+def _provider_replacement(c, body, kw):
+    """(e) with C55: a grant's key may only replace a failed provider, as the grant names it."""
+    import hashlib
+    items = _replacements(c.principal)
+    if not items:
+        raise _refused(c, "The grant doesn't name a provider replacement with the failed provider, the new provider's "
+                          "identifier, address and certificate fingerprint, that no site administrator can sign in, and "
+                          "the customer's confirmation from its named contact.")
+    method = c.request.method
+    template = getattr(c.request.scope.get("route"), "path", "")
+    if (method, template) not in (("POST", "/api/v2/idps"), ("PATCH", "/api/v2/idps/{idp_id}")):
+        raise _refused(c, "A grant's key may add, turn on, name or turn off a provider only; nothing else of the sign-in "
+                          "provider routes works for it while the lock is on.")
+    if not isinstance(body, dict):
+        raise _refused(c, "The grant doesn't name this request.")
+    fingerprints = lambda: {hashlib.sha256("".join(str(x if isinstance(x, str) else (x or {}).get("x509", "")).split())
+                                           .encode()).hexdigest() for x in body.get("certs") or []}
+    row = None
+    if method == "PATCH":
+        with c.pool.tx(readonly=True) as tx:
+            row = tx.val("SELECT entityid FROM oap.idps WHERE id = :i", i=kw.get("idp_id"))
+        if row is None:
+            raise _refused(c, "The grant doesn't name this provider.")
+    for x in items:
+        new = x["new"]
+        if method == "PATCH" and row == x["failed"]:
+            # Turning the failed provider off: enabled off, and (to leave the rule that one provider is named for first
+            # sign-ins true) naming the new one, nothing else.
+            if set(body) <= OFF_FIELDS and "enabled" in body and _is_off(body["enabled"]):
+                return
+            continue
+        if method == "PATCH" and row != new["entityid"]:
+            continue
+        if not set(body) <= PROVIDER_FIELDS:
+            continue
+        if method == "POST" and body.get("entityid") != new["entityid"]:
+            continue
+        if "entityid" in body and body["entityid"] != new["entityid"]:
+            continue
+        if any((e or {}).get("location") != new["address"] for e in body.get("endpoints") or []):
+            continue
+        if any(f != new["fingerprint"].lower().replace(":", "") for f in fingerprints()):
+            continue
+        chk = body.get("check")
+        if isinstance(chk, dict) and str(chk.get("fingerprint") or "").lower().replace(":", "") != \
+                new["fingerprint"].lower().replace(":", ""):
+            continue
+        return
+    raise _refused(c, "The grant doesn't name this change: the provider's identifier, address and certificate fingerprint "
+                      "must be the grant's, and only adding it, turning it on, naming it for first sign-ins or turning "
+                      "the failed one off is allowed.")
+
+
 def idp(c, body, kw):
-    """(c): the sign-in provider routes, by a site administrator in their own session. R93's check still applies in the
-    route itself."""
+    """(c): the sign-in provider routes, by a site administrator in their own session; or (e), C55, with a grant's key to
+    replace a failed provider. R93's check still applies in the route itself."""
     _base(c)
+    if c.principal.grant is not None:
+        return _provider_replacement(c, body, kw)
     _need_admin_session(c)
 
 
