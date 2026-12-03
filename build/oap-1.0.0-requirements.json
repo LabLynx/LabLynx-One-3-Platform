@@ -219,7 +219,10 @@
    "checks": []
   },
   "R112": {
-   "checks": []
+   "checks": [
+    "tests/unit/test_r112_records_storage.py::"
+   ],
+   "note": "Fingerprints of the 27 tables that store records and application definitions after each of the migrations 0001 to 0029 equal schema v1's; a change needs an approved specification named in docs/design/records-storage-baseline.json; a planted one is found."
   },
   "R113": {
    "checks": []

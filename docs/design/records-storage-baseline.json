@@ -1,0 +1,33 @@
+{
+ "_what": "The stored form of records and application definitions: schema v1 as migration 0001 makes it (its schema named oap, as 0007 names it). Each table's fingerprint is made by tests/records_storage.py. A migration that changes one needs an approved specification named in approved_changes (#103 R112, Charter 11.3 and 3.7).",
+ "approved_changes": {},
+ "tables": {
+  "categories": "form-35b5d01bd625aaf0efda529f46fcffb72e8c20be3c26dc9cd724dca42bd8126b",
+  "comments": "form-bf9dd69e9eed262a8c32f1a4232b423ce6e72270e69d5c44be812b0d0b5e58b3",
+  "compounds": "form-6c5e6e910d05dfdd9acab67276c6fe023fde55ec19f393e6bbfc94119078e843",
+  "edit_locks": "form-55b21ea2a62799cd495520c7ded3a3f3ea5a1b8175d9bec5698a8149cbdebb66",
+  "events": "form-cef05d86b63fc49b8b3a8b4fde8536816b7b55a03ce9ae5a532df72ab2e58f2a",
+  "favorite_tags": "form-2c5996a1fef8919ce27f38c31a723b052c9f2c77abaf376112d919a80d4f2935",
+  "file_blobs": "form-beb9e95d56c142917d114a006cfc23f1d9ce7798df5f6140a390f50020bdc268",
+  "pins": "form-92d6a9a5250be3acafcce96509dcb2a86361bb62bacd6518fa908c6fb0866c7a",
+  "procurement_requests": "form-d6c78ec35002d73acbce43195243d1b6f8d458246b6278d644abbe8361893012",
+  "record_access": "form-320b5374b1c38ad85d15c487aed1be74ef625472e9add024830a1466162ba17b",
+  "record_compounds": "form-d4823d04505a44e99fc22df2b1430046c1f729a4ffd81e40c9439cc20118f530",
+  "record_containers": "form-15dde3da867359a3b749c4aed056beb9c98de4646af62db079c2bfa4a8d6d676",
+  "record_kinds": "form-ed863982cb006eae46775d1ad34d80a15f68db32d505d750d2d586376e0c3c0a",
+  "record_links": "form-a760bb30a3670ec4876671a9e4adb75378e0a749183c4836a9210326b7ae61e1",
+  "record_tags": "form-4d7e8db822bd29c752981f858a26631ca6c284d61cc79530447749e7162023ce",
+  "records": "form-978e06465c4db3915516c4272685d3e57c0eaede6f0e7246757a54a148890b98",
+  "request_actions": "form-f760f52ba5d515ba670066dfcd0d8fff17da7f2c26d49e8e18b9b8ccd23ac736",
+  "resource_booking": "form-de752d59d886ae10a74a71ee665cf2eafd063a95d68d8466eb330954c2fc4fa4",
+  "revisions": "form-10c261af207d06a3fdeebbad8d48223afcf8c0b9f43140a37000aab137fd1cf1",
+  "signatures": "form-ae9d4fd3dfb55b3b38acbb497a00e46cb71e8b64b8f1f133b36358796a936037",
+  "statuses": "form-57a5f71ea726cc9fe8a655c34ce2f79e0abdf4e7dd749da9761e4f6b59da426e",
+  "steps": "form-fbacc53858561ff0216f0eaeb859a90e15a2f0529c3e297c3c862f27c4b6709f",
+  "storage_units": "form-f2f83499090568e2c7a1d3c9f730274d720ea9baf59918636016c150a70c4cb2",
+  "tags": "form-272871503f8a11a6b29394d18acdf4d8006f90c8942d332e9efba13aa2ff1b8b",
+  "timestamps": "form-9e7d56c6ccf6fffd1148ce800141012a5cc7902c7a7c7935ecbfaba2e715d988",
+  "todo_items": "form-b2adf53c6e449663d3ed56f424d234c2e37cfef7b0ffe109565e5431c82a3c10",
+  "uploads": "form-b2a33af82c2687f385fdfe594d6d4d2fa03221f2b2ec6dc144f791b16c89fd44"
+ }
+}
