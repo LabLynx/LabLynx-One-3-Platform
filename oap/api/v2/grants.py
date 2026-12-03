@@ -9,7 +9,7 @@ from fastapi import APIRouter, Body, Depends, Request
 from ... import errors
 from ...auth import grants as G
 from ...people import setup_record as SR
-from ..deps import Ctx, ctx
+from ..deps import Ctx, ctx, lock_open
 
 router = APIRouter(tags=["access_grants"])
 BASE = "/api/v2/oap/access-grants"
@@ -31,6 +31,7 @@ def _site_admin(c: Ctx):
 
 
 @router.post(BASE, status_code=201, summary="Ask for an access grant")
+@lock_open
 def request_grant(request: Request, c: Ctx = Depends(ctx), body: Any = Body(None)):
     _signed_in(c)
     if not isinstance(body, dict):
@@ -45,6 +46,7 @@ def request_grant(request: Request, c: Ctx = Depends(ctx), body: Any = Body(None
 
 
 @router.post(BASE + "/{grant_id}/approval", summary="Approve an access grant")
+@lock_open
 def approve_grant(grant_id: int, c: Ctx = Depends(ctx)):
     _signed_in(c)
     record = SR.load(c.settings)
@@ -54,6 +56,7 @@ def approve_grant(grant_id: int, c: Ctx = Depends(ctx)):
 
 
 @router.post(BASE + "/{grant_id}/end", summary="End an access grant now")
+@lock_open
 def end_grant(grant_id: int, c: Ctx = Depends(ctx)):
     if not (G.may_read(c.principal) and not c.principal.limit):
         raise errors.forbidden("Only a site administrator can end an access grant.")

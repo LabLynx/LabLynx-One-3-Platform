@@ -3,6 +3,7 @@
 """What every route needs: the caller, the transaction, the read-only guard, and the CSRF rule for
 cookie-authenticated writes."""
 import dataclasses
+import functools
 import hmac
 import hashlib
 import re
@@ -11,7 +12,7 @@ from dataclasses import dataclass
 from fastapi import Request
 
 from . import old_names
-from .. import errors, logs, ratelimit
+from .. import errors, logs, ratelimit, writelock
 from ..audit import writer as audit
 from ..auth import apikeys, handoff, principal as principal_mod, sessions
 from ..packages import limits, tickets
@@ -55,6 +56,104 @@ def for_jobs(endpoint):
     until someone opens it here and marks job true on its endpoints.json entry."""
     endpoint.oap_job = True
     return endpoint
+
+
+# THE INSTALLATION WRITE LOCK (#103 R115 (9)). Each route that makes a change is marked here, on its own function, as
+# its endpoints.json entry is marked: 'open' (one of R115 (3)'s routes, never locked), '(3a)' (one of R115 (3a)'s, which
+# works under the lock only when its check passes for the whole request) or nothing, which is 'locked'. So a route added
+# later is closed under the lock until someone marks it. A read (GET, and a POST marked reads_only) is never locked.
+def lock_open(endpoint):
+    endpoint.oap_lock = "open"
+    return endpoint
+
+
+def lock_open_when(allowed, why):
+    """'open' for one use only (X-28's key replacement, R115 (3); the package routes, for the sealed Core, Notebook and
+    LabLynx OAP packages the two sealed records list). `allowed(request)` says whether this request is that use; every
+    other use is locked."""
+    def mark(endpoint):
+        endpoint.oap_lock = "open"
+        endpoint.oap_lock_only = (allowed, why)
+        return endpoint
+    return mark
+
+
+def lock_3a(check):
+    """A route of R115 (3a). While the lock is on, `check(c, body, kwargs)` decides the whole request before the route
+    runs, and refuses it (raising) when it holds anything (3a) doesn't allow. While the lock is off it isn't called."""
+    def mark(fn):
+        @functools.wraps(fn)
+        def wrapper(*a, **kw):
+            c = kw.get("c")
+            if c is not None and getattr(c.request.state, "write_locked", False):
+                check(c, kw.get("body"), kw)
+            return fn(*a, **kw)
+        wrapper.oap_lock = "(3a)"
+        return wrapper
+    return mark
+
+
+def lock_deferred(check):
+    """A locked route whose refusal does something first (X-22 keeps a request to turn read_only on, R115 (8)): while the
+    lock is on, `check` runs and always refuses."""
+    def mark(fn):
+        @functools.wraps(fn)
+        def wrapper(*a, **kw):
+            c = kw.get("c")
+            if c is not None and getattr(c.request.state, "write_locked", False):
+                check(c, kw.get("body"), kw)
+                raise errors.forbidden(writelock.LOCKED_MESSAGE)
+            return fn(*a, **kw)
+        wrapper.oap_lock_deferred = True
+        return wrapper
+    return mark
+
+
+def _not_yet(_request):
+    return False
+
+
+# R115 (3): while locked, the package routes work only for sealed LabLynx Core, Notebook and OAP packages at a version the
+# two sealed records for the installation list (#111 R67 (1)). Those records aren't held here yet, so no package route
+# passes the lock until they are.
+PACKAGES_UNDER_LOCK = (_not_yet, "the check against the two sealed records (#111 R67 (1)) isn't built")
+# R115 (3): X-28 is open only for the key replacement of Core's or the Notebook's application key, after the Host's
+# latest report says that key is missing or refused. That replacement isn't built, so every use of X-28 is locked.
+KEY_REPLACEMENT_UNDER_LOCK = (_not_yet, "X-28's key replacement of R115 (3) (i), (ii) isn't built")
+
+
+def route_lock(endpoint):
+    """The mark a route's function carries: 'open', '(3a)' or 'locked'."""
+    return getattr(endpoint, "oap_lock", None) or "locked"
+
+
+def _write_lock_refusal(request, p):
+    """While the installation write lock is on (R115), every write that isn't marked open is refused, whoever calls it:
+    a person's session or key, a site-scope key, an application's key acting or doing a job, an application session,
+    the Host's key, a write_exempt account, a site administrator and LabLynx OAP Admin (R115 (2)). A route of (3a) goes
+    on to its own check. When the lock is off and a request to turn read_only on was kept, it is applied first."""
+    request.state.write_locked = False
+    if request.method not in WRITE_METHODS or _route_reads_only(request):
+        return
+    endpoint = getattr(request.scope.get("route"), "endpoint", None)
+    mark = route_lock(endpoint)
+    only = getattr(endpoint, "oap_lock_only", None)
+    if mark == "open" and only is None:
+        return
+    pool, cfg = request.app.state.pool, request.app.state.settings
+    row, ev = writelock.state(pool, cfg)
+    if not ev["locked"]:
+        if row is not None and row["read_only_wanted"]:
+            writelock.apply_wanted_read_only(pool, cfg)
+        return
+    if mark == "open" and only[0](request):
+        return
+    route = "%s %s" % (request.method, getattr(request.scope.get("route"), "path", None) or request.url.path)
+    if mark == "(3a)" or getattr(endpoint, "oap_lock_deferred", False):
+        request.state.write_locked = True
+        request.state.write_lock_route = route
+        return
+    writelock.refuse(pool, row, ev, route, audit.actor_for(p, getattr(request.state, "request_id", None)))
 
 
 def _route_acts_for(request):
@@ -302,6 +401,7 @@ def ctx(request: Request) -> Ctx:
         p = dataclasses.replace(p, **limits.enforce(request, request.app.state.pool, p.limit, p.team_id))
         if p.job and _reading(request):
             request.state.read_row = ("read.job", p)
+    _write_lock_refusal(request, p)
     _read_only_refusal(request, p)
     return Ctx(request=request, principal=p, actor=audit.actor_for(p, request.state.request_id))
 

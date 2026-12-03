@@ -31,7 +31,8 @@ from ...records import service as S
 from ...records import subs
 from .. import convertors  # noqa: F401
 from ...records import request_numbers as RN
-from ..deps import Ctx, acts_for, ctx, for_jobs, query_dict, reads_only
+from ..deps import Ctx, acts_for, ctx, for_jobs, lock_deferred, lock_open, query_dict, reads_only
+from .. import lockgate
 
 router = APIRouter(prefix="/api/v2/oap", tags=["additions"])
 
@@ -179,6 +180,7 @@ def write_policy(c: Ctx = Depends(ctx)):
 
 
 @router.patch("/write-policy", summary="Turn read-only on or off (sysadmin)")
+@lock_deferred(lockgate.keep_read_only_request)
 def set_write_policy(c: Ctx = Depends(ctx), body: Any = Body(None)):
     with c.pool.tx() as tx:
         site_svc.set_write_policy(tx, c.principal, c.actor, body or {})
@@ -213,7 +215,11 @@ def health(request: Request, c: Ctx = Depends(ctx)):
     from ...audit import copier
     with c.pool.tx(readonly=True) as tx:
         audit_copy = copier.state(tx)             # shown, never part of ok (#103 R88 (5))
-    return {"ok": ok, "checks": checks, "audit_copy": audit_copy}
+    from ... import writelock
+    # The installation write lock (#103 R115 (7)): whether it is on, and the time writes end or ended, that no time is set,
+    # or that it can't be read. Nothing else about it. Shown, never part of ok.
+    return {"ok": ok, "checks": checks, "audit_copy": audit_copy,
+            "write_lock": writelock.health(c.pool, c.settings)}
 
 
 @router.get("/jobs", summary="The background work: jobs by state, the schedules and the newest jobs (sysadmin)")
@@ -288,6 +294,7 @@ def session_read(request: Request, c: Ctx = Depends(ctx)):
 
 
 @router.post("/session/activity", summary="The activity signal: the person really used the page (moves the idle expiry, at most once a minute)")
+@lock_open
 def session_activity(request: Request, c: Ctx = Depends(ctx)):
     """#103 R42: the only route that moves a session's idle expiry. It needs the person's own signed-in browser session
     (and the CSRF check every session write has); an API key, ticket or application session is refused. Nothing moves
@@ -302,6 +309,7 @@ def session_activity(request: Request, c: Ctx = Depends(ctx)):
 
 
 @router.patch("/session", summary="Switch the session's current team")
+@lock_open
 def session_switch(request: Request, c: Ctx = Depends(ctx), body: Any = Body(None)):
     p = c.principal
     if p.via != "session":
@@ -323,6 +331,7 @@ def session_switch(request: Request, c: Ctx = Depends(ctx), body: Any = Body(Non
 
 
 @router.delete("/session", summary="Sign out: end the session and clear the cookie")
+@lock_open
 def session_end(request: Request, c: Ctx = Depends(ctx)):
     p = c.principal
     if p.via != "session":
@@ -389,6 +398,7 @@ def sessions_list(request: Request, c: Ctx = Depends(ctx)):
 
 
 @router.delete("/sessions", summary="End every one of your sessions but the one you are using")
+@lock_open
 def sessions_end_others(request: Request, c: Ctx = Depends(ctx)):
     with c.pool.tx() as tx:
         ended = []
@@ -399,6 +409,7 @@ def sessions_end_others(request: Request, c: Ctx = Depends(ctx)):
 
 
 @router.delete("/sessions/{handle}", summary="End one of your sessions by its handle")
+@lock_open
 def sessions_end_one(handle: str, request: Request, c: Ctx = Depends(ctx)):
     with c.pool.tx() as tx:
         found = next(((r, cur) for r, cur in _own_sessions(tx, request, c) if sessions.handle(r["id_hash"]) == handle),
@@ -412,6 +423,7 @@ def sessions_end_one(handle: str, request: Request, c: Ctx = Depends(ctx)):
 
 
 @router.delete("/users/{user}/sessions", summary="End all of one person's sessions (sysadmin)")
+@lock_open
 def user_sessions_end(user: str, c: Ctx = Depends(ctx)):
     p = c.principal
     if not p.can_write:

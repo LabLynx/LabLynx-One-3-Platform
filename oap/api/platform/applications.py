@@ -28,7 +28,7 @@ from ...packages import outside as O
 from ...packages import record as R
 from ...packages import tickets as T
 from ...packages import units as U
-from ..deps import Ctx, ctx, top_level
+from ..deps import PACKAGES_UNDER_LOCK, KEY_REPLACEMENT_UNDER_LOCK, Ctx, ctx, lock_open, lock_open_when, top_level
 
 router = APIRouter(prefix="/api/v2/oap", tags=["applications"])
 MAX_PACKAGE = 512 * 1024 * 1024
@@ -50,6 +50,7 @@ def _reader(c: Ctx):
 
 
 @router.post("/packages", status_code=201, summary="Upload a package (site administrator). Stored as data; only its manifest is read")
+@lock_open_when(*PACKAGES_UNDER_LOCK)
 async def upload(request: Request, c: Ctx = Depends(ctx)):
     _administrator(c)
     form = await request.form(max_files=1, max_fields=5)
@@ -95,6 +96,7 @@ def read_archive(package_id: int, c: Ctx = Depends(ctx)):
 
 
 @router.post("/packages/{package_id}/approve", summary="Approve exactly what a package asks for (site administrator)")
+@lock_open_when(*PACKAGES_UNDER_LOCK)
 def approve(package_id: int, c: Ctx = Depends(ctx), body: Any = Body(None)):
     _administrator(c)
     with c.pool.tx() as tx:
@@ -122,6 +124,7 @@ def wanted(request: Request, c: Ctx = Depends(ctx), wait: int = Query(0, ge=0, l
 
 
 @router.put("/wanted/{app}", summary="Say which package should be running for an application (site administrator)")
+@lock_open_when(*PACKAGES_UNDER_LOCK)
 def want(app: str, request: Request, c: Ctx = Depends(ctx), body: Any = Body(None)):
     _administrator(c)
     with c.pool.tx() as tx:
@@ -144,6 +147,7 @@ def outside_addresses(c: Ctx = Depends(ctx)):
 
 
 @router.put("/outside-addresses/{app}", summary="Approve an outside address for an application, named by its package or under a purpose it declares (site administrator)")
+@lock_open_when(*PACKAGES_UNDER_LOCK)
 def approve_outside_address(app: str, c: Ctx = Depends(ctx), body: Any = Body(None)):
     _administrator(c)
     with c.pool.tx() as tx:
@@ -230,6 +234,7 @@ def host_key(request: Request, c: Ctx = Depends(ctx), body: Any = Body(None)):
 
 
 @router.post("/application-keys", status_code=201, summary="Make an application's key that may act for a person; its text is answered once (site administrator)")
+@lock_open_when(*KEY_REPLACEMENT_UNDER_LOCK)
 def application_key(request: Request, c: Ctx = Depends(ctx), body: Any = Body(None)):
     _administrator(c)
     with c.pool.tx() as tx:
@@ -238,6 +243,7 @@ def application_key(request: Request, c: Ctx = Depends(ctx), body: Any = Body(No
 
 
 @router.post("/reports", status_code=201, summary="Report what happened (the Host's key only)")
+@lock_open
 def report(c: Ctx = Depends(ctx), body: Any = Body(None)):
     if not _is_host(c.principal):
         raise errors.forbidden("Only LabLynx OAP Host reports.")
@@ -309,6 +315,7 @@ def ticket_start(request: Request, app: str = Query(..., max_length=64), state: 
 
 
 @router.post("/application-tickets/redeem", summary="An application's own key, or its act-for unit's, presents a ticket and learns who is signed in")
+@lock_open
 def ticket_redeem(request: Request, c: Ctx = Depends(ctx), body: Any = Body(None)):
     """Any try at a real ticket uses it up, so the spending commits before the refusal is raised: a refusal raised
     inside the transaction would undo it and leave the ticket good."""

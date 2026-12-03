@@ -32,6 +32,8 @@ CLOSED = "There is no LabLynx.One account for this email address."
 CLOSED_HINT = "This site does not create accounts at sign-in; ask a site administrator."
 NO_TEAM = ("Your account cannot be created: the site setting saml_team_default names no team that exists, "
            "or names an archived team. Ask a site administrator.")
+LOCKED_HINT = ("This installation is locked against changes, so no account is made at sign-in; ask a site "
+               "administrator.")
 RETIRED = "The account for this email address is archived or deleted, so it cannot sign in. Ask a site administrator."
 
 
@@ -73,8 +75,11 @@ def _names(tx, login):
     return out
 
 
-def create(tx, login, request_id=None):
-    """The new account's id, made for an answer whose email address no live account holds. Raises Refused."""
+def create(tx, login, request_id=None, locked=False):
+    """The new account's id, made for an answer whose email address no live account holds. Raises Refused. While the
+    installation write lock is on, no account is made at sign-in (#103 R115 (3a))."""
+    if locked:
+        raise Refused(CLOSED, LOCKED_HINT)
     if tx.val("SELECT id FROM oap.users WHERE email = :e AND (archived_at IS NOT NULL OR deleted_at IS NOT NULL)",
               e=login.email) is not None:
         raise Refused(RETIRED)

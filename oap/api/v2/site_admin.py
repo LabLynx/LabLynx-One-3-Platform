@@ -18,7 +18,8 @@ from .. import old_names
 from ...people import site as SITE
 from ...people import setup_record as SR
 from ...records import request_numbers as RN
-from ..deps import Ctx, ctx, query_dict
+from ..deps import Ctx, ctx, lock_3a, query_dict
+from .. import lockgate
 
 router = APIRouter(tags=["site_admin"])
 
@@ -35,6 +36,7 @@ def read_config(c: Ctx = Depends(ctx)):
 
 
 @router.patch("/api/v2/config", summary="Change site configuration")
+@lock_3a(lockgate.cfg02)
 def patch_config(c: Ctx = Depends(ctx), body: Any = Body(None)):
     with c.pool.tx() as tx:
         return CFG.patch_config(tx, c.principal, c.actor, c.settings, body)
@@ -108,6 +110,7 @@ def batch(c: Ctx = Depends(ctx), body: Any = Body(None)):
 
 # ------------------------------------------------------------------------------- identity providers
 @router.post("/api/v2/idps", status_code=201, summary="Add an identity provider")
+@lock_3a(lockgate.idp)
 def create_idp(c: Ctx = Depends(ctx), body: Any = Body(None)):
     with c.pool.tx() as tx:
         iid = CFG.create_idp(tx, c.principal, c.actor, body, record=SR.load(c.settings))
@@ -115,12 +118,14 @@ def create_idp(c: Ctx = Depends(ctx), body: Any = Body(None)):
 
 
 @router.patch("/api/v2/idps/{idp_id}", summary="Change an identity provider")
+@lock_3a(lockgate.idp)
 def patch_idp(idp_id: int, c: Ctx = Depends(ctx), body: Any = Body(None)):
     with c.pool.tx() as tx:
         return CFG.patch_idp(tx, c.principal, c.actor, idp_id, body, record=SR.load(c.settings))
 
 
 @router.delete("/api/v2/idps/{idp_id}", status_code=204, summary="Remove an identity provider")
+@lock_3a(lockgate.idp)
 def delete_idp(idp_id: int, c: Ctx = Depends(ctx)):
     with c.pool.tx() as tx:
         CFG.delete_idp(tx, c.principal, c.actor, idp_id)
@@ -128,6 +133,7 @@ def delete_idp(idp_id: int, c: Ctx = Depends(ctx)):
 
 
 @router.post("/api/v2/idps_sources", status_code=201, summary="Add a metadata source")
+@lock_3a(lockgate.idp)
 def create_idp_source(c: Ctx = Depends(ctx), body: Any = Body(None)):
     with c.pool.tx() as tx:
         sid = CFG.create_idp_source(tx, c.principal, c.actor, body)
@@ -135,6 +141,7 @@ def create_idp_source(c: Ctx = Depends(ctx), body: Any = Body(None)):
 
 
 @router.patch("/api/v2/idps_sources/{source_id}", summary="Change a source, or refresh its metadata")
+@lock_3a(lockgate.idp)
 def patch_idp_source(source_id: int, c: Ctx = Depends(ctx), body: Any = Body(None)):
     if isinstance(body, dict) and body.get("action") == "refresh":
         from ...people import idp_refresh
@@ -146,6 +153,7 @@ def patch_idp_source(source_id: int, c: Ctx = Depends(ctx), body: Any = Body(Non
 
 
 @router.delete("/api/v2/idps_sources/{source_id}", status_code=204, summary="Remove a source")
+@lock_3a(lockgate.idp)
 def delete_idp_source(source_id: int, c: Ctx = Depends(ctx)):
     with c.pool.tx() as tx:
         CFG.delete_idp_source(tx, c.principal, c.actor, source_id)

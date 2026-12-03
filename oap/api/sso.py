@@ -205,9 +205,11 @@ def acs(request: Request, SAMLResponse: str = Form(""), RelayState: str = Form("
             logs.security_event(request, "auth.signin.refused", "assertion replayed")
             raise errors.OAPError(403, "This assertion has already been used: sign in again.")
     rid_ = getattr(request.state, "request_id", None)
+    from .. import writelock
+    locked = writelock.is_locked(pool, request.app.state.settings)       # #103 R115 (3a): R78 makes no account
     try:
         with pool.tx() as tx:
-            user_id = binding.admit(tx, login_, rid_)
+            user_id = binding.admit(tx, login_, rid_, locked)
             team = _team_for(tx, user_id, p.get("team"))
             if team is None:
                 raise errors.forbidden("Your account is not a member of any team.")
@@ -440,3 +442,9 @@ def logout_url(request, tx, cookie, relay_state="/"):
     _rid, xml_text = saml.logout_request(sp, provider, s["saml_name_id"], s["saml_session_index"], fmt)
     return saml.redirect_url(sp, provider.slo[1], "SAMLRequest", xml_text, relay_state or "/")
 
+
+
+# #103 R115 (3): signing in and out, and the hand-over of #114 R45, are not covered by the installation write lock. They
+# don't use the request context, so the lock never reaches them; the marks say so for the catalog (R115 (9)).
+acs.oap_lock = "open"
+handoff_redeem.oap_lock = "open"

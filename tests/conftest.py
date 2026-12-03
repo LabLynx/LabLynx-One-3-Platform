@@ -123,7 +123,42 @@ def cfg(scratchdb, tmp_path_factory):
     # in-process storage stand-in, never a cloud account. A test that needs no place sets audit_copy_place to None.
     from audit_copy_stand_in import Storage, place
     c.audit_copy_place = place(Storage())
+    # A new installation starts locked against changes (#103 R115 (1)). The tests' installation gets its write-lock
+    # credential and a time far ahead, through the same code Core's credential uses; a test of the lock itself locks it.
+    c.write_lock_record_file = str(t / "write-lock-record.json")
+    open_write_lock(c)
     return c
+
+
+FAR_AHEAD = "2999-01-01T00:00:00Z"
+_WRITE_LOCK_TOKENS = {}         # the tests' write-lock credential, by protected record (kept off Settings, which is copied)
+
+
+def write_lock_token(c, token=None):
+    if token is not None:
+        _WRITE_LOCK_TOKENS[c.write_lock_record_file] = token
+    return _WRITE_LOCK_TOKENS.get(c.write_lock_record_file)
+
+
+def open_write_lock(c, until=FAR_AHEAD):
+    """Make the tests' write-lock credential (if there is none) and set the time writes are allowed until. Returns the
+    credential's text."""
+    from oap import writelock
+    from oap.audit import writer as audit
+    p = db.Pool(c.db_params(), size=1)
+    try:
+        token = write_lock_token(c)
+        if token is None:
+            with p.tx() as tx:
+                _num, token = writelock.make_credential(tx, c, audit.Actor(kind="system"), "the tests' installation",
+                                                        {"operator": "tests"})
+            write_lock_token(c, token)
+        num = writelock.parse_token(token)[0]
+        nonce = writelock.read_for_core(p, c, num)["number"]
+        writelock.set_by_core(p, c, num, {"writes_until": until, "number": nonce})
+    finally:
+        p.close()
+    return token
 
 
 @pytest.fixture(scope="module")

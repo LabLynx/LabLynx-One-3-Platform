@@ -18,7 +18,7 @@ from ...files import uploads as U
 from ...records import kinds as K
 from ...records import request_numbers as RN
 from .. import convertors  # noqa: F401
-from ..deps import Ctx, acts_for, ctx
+from ..deps import Ctx, acts_for, ctx, lock_open
 
 router = APIRouter(tags=["files"])
 KindName = Literal["experiments", "items", "experiments_templates", "items_types"]
@@ -122,6 +122,7 @@ def compat_download(f: str, c: Ctx = Depends(ctx), name: Optional[str] = None, s
 
 # --------------------------------------------------------------------------------------- exports
 @router.post("/api/v2/exports", status_code=201, summary="Queue an export")
+@lock_open
 def queue_export(c: Ctx = Depends(ctx), body: Any = Body(None)):
     with c.pool.tx() as tx:
         eid = exq.create(tx, c.principal, c.actor, body or {})

@@ -506,8 +506,10 @@ def key_grant(row, now):
         return None
     g = {"approved_at": row["grant_approved_at"], "ended_at": row["grant_ended_at"], "starts_at": row["grant_starts_at"],
          "ends_at": row["grant_ends_at"]}
+    access = row["grant_access"] or {}
     return in_force(g, now), {"id": row["grant_id"], "routes": frozenset(
-        (r["method"], _shape(r["path"])) for r in ((row["grant_access"] or {}).get("routes") or []))}
+        (r["method"], _shape(r["path"])) for r in (access.get("routes") or [])),
+        "details": access.get("details") if isinstance(access.get("details"), dict) else None}
 
 
 def route_allowed(grant, method, route_path):

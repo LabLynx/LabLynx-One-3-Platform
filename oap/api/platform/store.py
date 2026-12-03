@@ -20,7 +20,7 @@ from ...files import store as store_mod
 from ...packages import manifest as M
 from ...packages import record as R
 from ...packages import store_requests as S
-from ..deps import Ctx, ctx
+from ..deps import PACKAGES_UNDER_LOCK, Ctx, ctx, lock_open_when
 from .applications import CHUNK, MAX_PACKAGE, _administrator, _is_host, _reader
 
 router = APIRouter(prefix="/api/v2/oap/store", tags=["applications"])
@@ -73,6 +73,7 @@ def store_refusal(request_id: int, c: Ctx = Depends(ctx), body: Any = Body(None)
 
 @router.post("/requests/{request_id}/package", status_code=201,
              summary="The version a fetch asked for, exactly as the Host checked it, kept as a package to approve (the Host's key only)")
+@lock_open_when(*PACKAGES_UNDER_LOCK)
 async def store_package(request_id: int, request: Request, c: Ctx = Depends(ctx), sha256: str = Query(..., min_length=64, max_length=64)):
     _host(c)
     with c.pool.tx(readonly=True) as tx:
