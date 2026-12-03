@@ -115,7 +115,12 @@ def run(tx, p, actor, team_id, body):
     if str(body.get("confirm") or "") != team["name"]:
         raise errors.bad("Type the team's name in confirm to %s it." % action)
     step = _archive if action == "archive" else _restore
+    from ..people import lastadmin
+    members_admin = action == "archive" and bool(tx.val(
+        "SELECT 1 FROM oap.memberships m JOIN oap.users u ON u.id = m.user_id WHERE m.team_id = :t AND u.is_sysadmin LIMIT 1",
+        t=team_id))
     aid, acted, records, memberships, visibility = step(tx, actor, team)
+    lastadmin.check_after(tx, members_admin)         # R92 (2): archiving this team's memberships can't leave no administrator
     if acted or records or memberships or visibility:
         after = (action == "restore") if visibility else bool(team["visible"])
         audit.write(tx, actor, "team." + action, team_id=team_id, target="visible", old=team["visible"], new=after,
