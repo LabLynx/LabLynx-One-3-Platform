@@ -196,6 +196,55 @@ def test_a_query_that_shows_an_extra_field_names_the_linked_record_too(client, w
     assert (2, mine) not in named
 
 
+def _link_rows(pool, rid, to_ids, user=1):
+    with pool.tx() as tx:
+        for t in to_ids:
+            tx.run("INSERT INTO oap.record_links (from_rid, to_rid, created_by) "
+                   "SELECT a.rid, b.rid, :u FROM oap.records a, oap.records b WHERE a.kind_id = 1 AND a.id = :f "
+                   "AND b.kind_id = 2 AND b.id = :t ON CONFLICT DO NOTHING", f=rid, t=t, u=user)
+
+
+def test_a_query_that_selects_links_fields_names_the_linked_records_it_shows(client, world, pool):
+    from test_charter_v11_gaps import _id
+    rid, mine = _linked(client, world, pool, "Linked by a links field")
+    other = _id(client.post("/api/v2/items", json={"title": "Second linked"}, headers=world.h("alice")))
+    _link_rows(pool, rid, [mine, other])
+    where = [{"field": "id", "op": "=", "value": rid}]
+    for select in (["id", "links.items.title"], ["links.items.id"], ["title", "links.items.elabid"]):
+        top = _top(pool)
+        r = client.post("/api/v2/oap/query", json={"from": "entries", "select": select, "where": where}, headers=world.h("alice"))
+        assert r.status_code == 200 and len(r.json()["rows"]) == 1, r.text
+        rows, named = _named_by_last(pool, top)
+        assert (1, rid) in named and (2, mine) in named and (2, other) in named, select
+    top = _top(pool)
+    assert client.post("/api/v2/oap/query", json={"from": "entries", "select": ["title"], "where": where},
+                       headers=world.h("alice")).status_code == 200
+    rows, named = _named_by_last(pool, top)
+    assert (2, mine) not in named and (2, other) not in named
+
+
+def test_a_linked_record_the_reader_cant_open_is_not_named_by_a_links_query(client, world, pool):
+    from test_charter_v11_gaps import _id
+    rid, mine = _linked(client, world, pool, "Linked and closed")
+    secret = _id(client.post("/api/v2/items", json={"title": "Closed one", "canread": json.dumps({"base": 10})}, headers=world.h("bea")))
+    _link_rows(pool, rid, [mine, secret])
+    top = _top(pool)
+    r = client.post("/api/v2/oap/query", json={"from": "entries", "select": ["links.items.title"],
+                                               "where": [{"field": "id", "op": "=", "value": rid}]}, headers=world.h("alice"))
+    assert r.status_code == 200 and "Closed one" not in json.dumps(r.json())
+    rows, named = _named_by_last(pool, top)
+    assert (2, mine) in named and (2, secret) not in named
+
+
+def test_a_links_query_that_cant_be_recorded_sends_nothing(client, world, pool, monkeypatch):
+    rid, mine = _linked(client, world, pool, "Linked, unrecorded")
+    _link_rows(pool, rid, [mine])
+    _fail(monkeypatch)
+    r = client.post("/api/v2/oap/query", json={"from": "entries", "select": ["links.items.title"],
+                                               "where": [{"field": "id", "op": "=", "value": rid}]}, headers=world.h("alice"))
+    assert r.status_code == 503 and "Linked" not in r.text
+
+
 # ------------------------------------------------------------------------------------ (1) a write whose answer carries the record
 def _made(client, world, title="Written then shown"):
     from test_charter_v11_gaps import _id

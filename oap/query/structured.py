@@ -554,7 +554,43 @@ def _timed_out(ex):
     return "57014" in str(ex) or "statement timeout" in str(ex)
 
 
-def run(pool, cfg, p, body, ids_out=None):
+def _link_kinds(body):
+    """The kinds of linked record a query's fields show: any links.<kind>.* it selects, groups by or orders by."""
+    if not isinstance(body, dict):
+        return []
+    names = []
+    for key in ("select", "group_by"):
+        v = body.get(key)
+        names += v if isinstance(v, list) else []
+    for o in body.get("order_by") or []:
+        names.append(o.get("field") if isinstance(o, dict) else o)
+    out = []
+    for n in names:
+        m = _LINK.match(n) if isinstance(n, str) else None
+        if m and m.group(1) not in out:
+            out.append(m.group(1))
+    return out
+
+
+def _linked_shown(tx, p, kind, record_ids, link_kinds):
+    """(#103 R107 (2)) The linked records of these records that the answer's links.<kind>.* fields show: those of the named kinds
+    the reader may read, the same test the field itself applies. As (kind, id) pairs."""
+    if not record_ids or not link_kinds:
+        return []
+    cond, perm = engine.list_filter(p, engine.READ, "o")
+    out = []
+    for name in link_kinds:
+        lk = K.own(name)
+        for r in tx.all("SELECT DISTINCT o.id FROM oap.record_links lk JOIN oap.records f ON f.rid = lk.from_rid "
+                        "JOIN oap.records o ON o.rid = lk.to_rid WHERE f.kind_id = :r107_fk AND f.id = ANY(CAST(:r107_ids AS int[])) "
+                        "AND o.kind_id = :r107_lk AND o.state <> 3 AND " + cond + " ORDER BY o.id",
+                        r107_fk=kind.id, r107_ids=sorted(record_ids), r107_lk=lk.id, **perm):
+            out.append((lk, r["id"]))
+    return out
+
+
+
+def run(pool, cfg, p, body, ids_out=None, linked_out=None):
     """The answer. With ids_out (a list), the record ids each row holds or came from, one list a row, are put in it, taken off
     the answer so it is exactly what was asked (#103 R107 (2))."""
     with_ids = ids_out is not None
@@ -582,6 +618,10 @@ def run(pool, cfg, p, body, ids_out=None):
                                       "It was stopped after %d ms. Narrow it with where, team or a smaller "
                                       "limit." % timeout_ms)
             raise
+        link_kinds = _link_kinds(body) if linked_out is not None and source_kind(body) is not None else []
+        if link_kinds and rows and len(rows[0]) > len(cols):
+            shown = {i for r in rows[:limit] for i in (r[-1] if isinstance(r[-1], (list, tuple)) else [r[-1]])}
+            linked_out.extend(_linked_shown(tx, p, source_kind(body), shown, link_kinds))
     ids = []
     if with_ids and rows and len(rows[0]) > len(cols):
         ids = [r[-1] if isinstance(r[-1], (list, tuple)) else [r[-1]] for r in rows]
@@ -598,14 +638,20 @@ def run(pool, cfg, p, body, ids_out=None):
     return {"columns": cols, "rows": rows[:limit], "next": nxt}
 
 
+def source_kind(body):
+    return K.BY_OWN_NAME.get(body.get("from")) if isinstance(body, dict) and isinstance(body.get("from"), str) else None
+
+
 def run_recorded(pool, cfg, p, body):
     """run(), and the records its answer discloses, as (kind, id) pairs for the access entry (#103 R107 (2)). A row of a
     record kind is each record that went into it: one record for a plain row, however many fields it selects (up to 50, with
     or without id), and every record of a group or a total for a grouped or totalled row, so a figure names what it was made
     from. The other sources answer no record."""
-    kind = K.BY_OWN_NAME.get(body.get("from")) if isinstance(body, dict) and isinstance(body.get("from"), str) else None
+    kind = source_kind(body)
     if kind is None:
         return run(pool, cfg, p, body), []
-    ids = []
-    answer = run(pool, cfg, p, body, ids)
-    return answer, [(kind, i) for row in ids for i in row]
+    ids, linked = [], []
+    answer = run(pool, cfg, p, body, ids, linked)
+    pairs = [(kind, i) for row in ids for i in row]
+    # a links.<kind>.* field shows linked records' ids, titles or numbers: the entry names those records too, in the same entry
+    return answer, pairs + [x for x in dict.fromkeys(linked) if x not in pairs]
