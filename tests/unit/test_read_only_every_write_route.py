@@ -14,7 +14,11 @@ import pytest
 READ_ONLY = "This is a read-only preview of LabLynx.One 3.x."
 WRITES = ("POST", "PATCH", "PUT", "DELETE")
 NOT_DATA_WRITES = {"/api/v2/oap/session", "/api/v2/oap/session/activity",   # the signal moves only the idle clock (#103 R42)
-                   "/api/v2/oap/installation-write-lock"}   # Core's credential alone; read_only allows it (#103 R115 (8))
+                   "/api/v2/oap/installation-write-lock",   # Core's credential alone; read_only allows it (#103 R115 (8))
+                   # ending a session works on a read-only installation, for a person and for a site administrator
+                   # (#103 R96 (1)); tests/unit/test_r96_admin_sessions.py proves it
+                   "/api/v2/oap/sessions", "/api/v2/oap/sessions/{handle}", "/api/v2/oap/users/{user}/sessions",
+                   "/api/v2/oap/users/{user}/sessions/{handle}"}
 SAMPLE = {"kind": "experiments", "lookup": "experiments_status", "links": "experiments_links",
           "ownkind": "entries", "ownlookup": "entries_status"}     # by convertor, else by name
 
