@@ -47,6 +47,9 @@ def list_records(kind: KindName, request: Request, c: Ctx = Depends(ctx)):
             rows = S.list_records(tx, c.principal, K.get(kind), q, as_text=True)
             c.request.state.read_count = len(rows)
             c.disclosed((K.get(kind), _row_id(r)) for r in rows)        # #103 R107 (2): every record in the list
+            # a list that shows each record's fields (full=1, or a search) shows values copied from linked records too (R117),
+            # and its entry names those records as a view's does
+            c.request.state.shows_linked = bool(q.get("q") or q.get("extended") or str(q.get("full") or "") in ("1", "true"))
             if rows and isinstance(rows[0], str):
                 return Response(("[" + ",".join(rows) + "]").encode("utf-8"), media_type="application/json")
             return JSONResponse(rows)
@@ -131,12 +134,24 @@ def patch_record(kind: KindName, rec_id: int, c: Ctx = Depends(ctx), body: Any =
     if action == "sign":
         from ...signing import service as SG
         with c.pool.tx() as tx:
-            return SG.sign(tx, c.settings, c.principal, c.actor, K.get(kind), rec_id, body, c.base_url)
+            return _shown(c, tx, K.get(kind), rec_id, SG.sign(tx, c.settings, c.principal, c.actor, K.get(kind), rec_id, body, c.base_url))
     if action == "timestamp":
         from ...signing import service as SG
-        return SG.timestamp(c.pool, c.settings, c.principal, c.actor, K.get(kind), rec_id, c.base_url)
+        done = SG.timestamp(c.pool, c.settings, c.principal, c.actor, K.get(kind), rec_id, c.base_url)
+        with c.pool.tx() as tx:      # the authority has answered and that stands; only the record's being shown waits on its entry
+            return _shown(c, tx, K.get(kind), rec_id, done)
     with c.pool.tx() as tx:
-        return S.patch(tx, c.principal, c.actor, K.get(kind), rec_id, body if body is not None else {}, c.base_url)
+        return _shown(c, tx, K.get(kind), rec_id,
+                      S.patch(tx, c.principal, c.actor, K.get(kind), rec_id, body if body is not None else {}, c.base_url))
+
+
+def _shown(c, tx, kind, rec_id, answer):
+    """A write's answer that carries the record is also a view of it (#103 R107 (1)): recorded in the write's transaction.
+    An answer that is only the record's number (an application acting for a person, a job) shows nothing to record."""
+    from ...audit import reads as audited
+    if isinstance(answer, dict) and len(answer) > 1:
+        audited.written_answer(c, tx, [(kind.id, rec_id)])
+    return answer
 
 
 @router.post("/{kind:kind}/{rec_id}", status_code=201, summary="Duplicate a record")
@@ -148,6 +163,11 @@ def duplicate_record(kind: KindName, rec_id: int, c: Ctx = Depends(ctx), body: A
                                 lambda: {"status": 201, "kind": kind,
                                          "id": S.duplicate(tx, c.principal, c.actor, K.get(kind), rec_id, body)},
                                 lambda r: _still_opens(tx, c, r))
+        if not _again:
+            # #103 R107 (1): a duplicate reads the whole record, its body, fields, steps and links, into a copy the person
+            # now holds, so it is a view of the source, saved in the same transaction as the copy
+            from ...audit import reads as audited
+            audited.written_answer(c, tx, [(K.get(kind).id, rec_id)])
     return _created(c, "%s/%d" % (kind, result["id"]))
 
 
@@ -202,7 +222,7 @@ def add_step(kind: KindName, rec_id: int, c: Ctx = Depends(ctx), body: Any = Bod
 @router.patch("/{kind:kind}/{rec_id}/steps/{step_id}", summary="Edit, finish, lock or reschedule a step")
 def edit_step(kind: KindName, rec_id: int, step_id: int, c: Ctx = Depends(ctx), body: Any = Body(None)):
     with c.pool.tx() as tx:
-        return subs.edit_step(tx, c.principal, c.actor, K.get(kind), rec_id, step_id, body or {})
+        return _shown(c, tx, K.get(kind), rec_id, subs.edit_step(tx, c.principal, c.actor, K.get(kind), rec_id, step_id, body or {}))
 
 
 @router.delete("/{kind:kind}/{rec_id}/steps/{step_id}", status_code=204, summary="Delete a step")
@@ -243,7 +263,7 @@ def get_comment(kind: KindName, rec_id: int, comment_id: int, c: Ctx = Depends(c
 @router.patch("/{kind:kind}/{rec_id}/comments/{comment_id}", summary="Edit own comment")
 def edit_comment(kind: KindName, rec_id: int, comment_id: int, c: Ctx = Depends(ctx), body: Any = Body(None)):
     with c.pool.tx() as tx:
-        return subs.edit_comment(tx, c.principal, c.actor, K.get(kind), rec_id, comment_id, body or {})
+        return _shown(c, tx, K.get(kind), rec_id, subs.edit_comment(tx, c.principal, c.actor, K.get(kind), rec_id, comment_id, body or {}))
 
 
 @router.delete("/{kind:kind}/{rec_id}/comments/{comment_id}", status_code=204, summary="Delete own comment")
@@ -269,7 +289,7 @@ def get_revision(kind: KindName, rec_id: int, rev_id: int, c: Ctx = Depends(ctx)
 @router.patch("/{kind:kind}/{rec_id}/revisions/{rev_id}", summary="Restore a revision as the current body")
 def restore_revision(kind: KindName, rec_id: int, rev_id: int, c: Ctx = Depends(ctx), body: Any = Body(None)):
     with c.pool.tx() as tx:
-        return subs.restore_revision(tx, c.principal, c.actor, K.get(kind), rec_id, rev_id, body or {}, c.base_url)
+        return _shown(c, tx, K.get(kind), rec_id, subs.restore_revision(tx, c.principal, c.actor, K.get(kind), rec_id, rev_id, body or {}, c.base_url))
 
 
 # -------------------------------------------------------------------------------------- uploads

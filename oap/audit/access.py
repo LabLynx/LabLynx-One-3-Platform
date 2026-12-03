@@ -140,6 +140,7 @@ ROUTES = {
     "POST /api/v2/oap/query": ("search", "set"),
     "POST /api/v2/oap/{kind}/batch-read": ("view", "set"),
     "POST /api/v2/oap/{kind}/where-found": ("search", "set"),
+    "GET /api/v2/oap/{kind}/extra-fields": ("report", "set"),      # the values and counts of an area, each record named (R107 (2))
     "POST /api/v2/oap/access-records": ("report", "self"),        # the route saves its own entries (audit/copies.py)
     # answers that hold no record: names, counts, settings, people, keys, the platform's own business
     **{"GET " + p: (NONE, None) for p in (
@@ -157,7 +158,7 @@ ROUTES = {
         "/api/v2/oap/teams/{team}/identifier-rule", "/api/v2/oap/teams/{team}/member-names",
         "/api/v2/oap/unit-ceilings", "/api/v2/oap/units", "/api/v2/oap/wanted", "/api/v2/oap/write-policy",
         "/api/v2/oap/api-docs", "/api/v2/oap/api-docs/openapi.json", "/api/v2/oap/api-docs/assets/{name}",
-        "/api/v2/oap/{kind}/extra-fields", "/api/v2/reports", "/api/v2/storage_units", "/api/v2/storage_units/{unit_id}",
+        "/api/v2/reports", "/api/v2/storage_units", "/api/v2/storage_units/{unit_id}",
         "/api/v2/teams", "/api/v2/teams/{team}", "/api/v2/teams/{team}/procurement_requests", "/api/v2/teams/{team}/tags",
         "/api/v2/teams/{team}/teamgroups", "/api/v2/teams/{team}/{lookup}", "/api/v2/teams/{team}/{lookup}/{lookup_id}",
         "/api/v2/todolist", "/api/v2/users", "/api/v2/users/me/notifications", "/api/v2/users/me/sig_keys", "/api/v2/oap/users/{user}/sessions",

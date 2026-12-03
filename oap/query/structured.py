@@ -378,8 +378,10 @@ def _agg_spec(a):
 
 
 @sql_fragment
-def compile_query(p, body):
-    """(sql, params, columns) for a query body, or 400."""
+def compile_query(p, body, with_ids=False):
+    """(sql, params, columns) for a query body, or 400. With with_ids, a record kind's statement carries one more column after
+    the ones asked for, which is not one of the columns it answers: the record's id, or for a grouped or totalled query the
+    ids of every record that went into the row (#103 R107 (2)), so the answer can be named without a second read."""
     if not isinstance(body, dict):
         raise _bad("The request body must be a JSON object")
     source = body.get("from") if isinstance(body.get("from"), str) and body.get("from") in SOURCE_FIELDS else None
@@ -502,6 +504,8 @@ def compile_query(p, body):
         order.append(SOURCE_ORDER[source])                               # a stable walk for the cursor
     elif not order:
         order = ["1"] if grouped else ["r.id DESC"]
+    if with_ids and source is None:
+        exprs = exprs + ["array_agg(DISTINCT r.id)" if grouped else "r.id"]
     sql = "SELECT " + ", ".join(exprs) + " FROM " + (SOURCE_FROM[source] if source else "oap.records r " + JOINS)
     sql += " WHERE " + (" AND ".join(conds) if conds else "TRUE")
     if group_by:
@@ -550,8 +554,47 @@ def _timed_out(ex):
     return "57014" in str(ex) or "statement timeout" in str(ex)
 
 
-def run(pool, cfg, p, body):
-    sql, params, cols, limit, offset = compile_query(p, body)
+def _link_kinds(body):
+    """The kinds of linked record a query's fields show: any links.<kind>.* it selects, groups by or orders by."""
+    if not isinstance(body, dict):
+        return []
+    names = []
+    for key in ("select", "group_by"):
+        v = body.get(key)
+        names += v if isinstance(v, list) else []
+    for o in body.get("order_by") or []:
+        names.append(o.get("field") if isinstance(o, dict) else o)
+    out = []
+    for n in names:
+        m = _LINK.match(n) if isinstance(n, str) else None
+        if m and m.group(1) not in out:
+            out.append(m.group(1))
+    return out
+
+
+def _linked_shown(tx, p, kind, record_ids, link_kinds):
+    """(#103 R107 (2)) The linked records of these records that the answer's links.<kind>.* fields show: those of the named kinds
+    the reader may read, the same test the field itself applies. As (kind, id) pairs."""
+    if not record_ids or not link_kinds:
+        return []
+    cond, perm = engine.list_filter(p, engine.READ, "o")
+    out = []
+    for name in link_kinds:
+        lk = K.own(name)
+        for r in tx.all("SELECT DISTINCT o.id FROM oap.record_links lk JOIN oap.records f ON f.rid = lk.from_rid "
+                        "JOIN oap.records o ON o.rid = lk.to_rid WHERE f.kind_id = :r107_fk AND f.id = ANY(CAST(:r107_ids AS int[])) "
+                        "AND o.kind_id = :r107_lk AND o.state <> 3 AND " + cond + " ORDER BY o.id",
+                        r107_fk=kind.id, r107_ids=sorted(record_ids), r107_lk=lk.id, **perm):
+            out.append((lk, r["id"]))
+    return out
+
+
+
+def run(pool, cfg, p, body, ids_out=None, linked_out=None):
+    """The answer. With ids_out (a list), the record ids each row holds or came from, one list a row, are put in it, taken off
+    the answer so it is exactly what was asked (#103 R107 (2))."""
+    with_ids = ids_out is not None
+    sql, params, cols, limit, offset = compile_query(p, body, True) if with_ids else compile_query(p, body)
     offset, keyset = offset if isinstance(offset, tuple) else (offset, None)
     cost_limit, timeout_ms = limits(cfg)
     with pool.tx(readonly=True) as tx:
@@ -575,6 +618,14 @@ def run(pool, cfg, p, body):
                                       "It was stopped after %d ms. Narrow it with where, team or a smaller "
                                       "limit." % timeout_ms)
             raise
+        link_kinds = _link_kinds(body) if linked_out is not None and source_kind(body) is not None else []
+        if link_kinds and rows and len(rows[0]) > len(cols):
+            shown = {i for r in rows[:limit] for i in (r[-1] if isinstance(r[-1], (list, tuple)) else [r[-1]])}
+            linked_out.extend(_linked_shown(tx, p, source_kind(body), shown, link_kinds))
+    ids = []
+    if with_ids and rows and len(rows[0]) > len(cols):
+        ids = [r[-1] if isinstance(r[-1], (list, tuple)) else [r[-1]] for r in rows]
+        rows = [r[:-1] for r in rows]
     rows = [[_out(v) for v in r] for r in (rows or [])]
     if len(rows) <= limit:
         nxt = None
@@ -582,22 +633,25 @@ def run(pool, cfg, p, body):
         nxt = "k%d" % int(rows[limit - 1][keyset["col"]])       # after the page's last id
     else:
         nxt = str(offset + limit)
+    if with_ids:
+        ids_out.extend(ids[:limit])
     return {"columns": cols, "rows": rows[:limit], "next": nxt}
+
+
+def source_kind(body):
+    return K.BY_OWN_NAME.get(body.get("from")) if isinstance(body, dict) and isinstance(body.get("from"), str) else None
 
 
 def run_recorded(pool, cfg, p, body):
     """run(), and the records its answer discloses, as (kind, id) pairs for the access entry (#103 R107 (2)). A row of a
-    record kind is one record: its id is read from the answer, or, when the query did not select it, asked for beside the
-    selected fields and taken off again, so the answer is what was asked. The other sources answer no record. A grouped or
-    aggregated answer names none either: it holds counts and figures, not records (the entry still records the search)."""
-    kind = K.BY_OWN_NAME.get(body.get("from")) if isinstance(body, dict) and isinstance(body.get("from"), str) else None
-    if kind is None or body.get("group_by") or body.get("aggregates"):
+    record kind is each record that went into it: one record for a plain row, however many fields it selects (up to 50, with
+    or without id), and every record of a group or a total for a grouped or totalled row, so a figure names what it was made
+    from. The other sources answer no record."""
+    kind = source_kind(body)
+    if kind is None:
         return run(pool, cfg, p, body), []
-    select = body.get("select") or ["id", "title"]
-    if not isinstance(select, list) or "id" in select or len(select) >= MAX_SELECT:
-        answer = run(pool, cfg, p, body)
-        at = answer["columns"].index("id") if "id" in answer["columns"] else None
-        return answer, ([(kind, r[at]) for r in answer["rows"]] if at is not None else [])
-    answer = run(pool, cfg, p, dict(body, select=list(select) + ["id"]))
-    pairs = [(kind, r[-1]) for r in answer["rows"]]
-    return {"columns": answer["columns"][:-1], "rows": [r[:-1] for r in answer["rows"]], "next": answer["next"]}, pairs
+    ids, linked = [], []
+    answer = run(pool, cfg, p, body, ids, linked)
+    pairs = [(kind, i) for row in ids for i in row]
+    # a links.<kind>.* field shows linked records' ids, titles or numbers: the entry names those records too, in the same entry
+    return answer, pairs + [x for x in dict.fromkeys(linked) if x not in pairs]
