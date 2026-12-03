@@ -148,6 +148,37 @@ Without this part, no access grant can be requested. Before handover, test each 
 --approver <address>` sends a test code; the approver reads it to the operator, who enters it with `oap
 grant-test-code --approver <address> --enter`. It makes no grant, and the result is in the audit log.
 
+### Adding a provider's multi-factor values after setup
+
+To add a sign-in provider's multi-factor values after setup, or change them, use one server command under an approved
+access grant (#103 R95 (6), R114). It adds a checked entry beside the setup record; it never changes the file. Ask for
+the grant as for any other, with no routes and these details, which the approver compares with the customer's own
+confirmation from its named contact before approving:
+
+```
+{"scope": {"site": true}, "routes": [],
+ "details": {"command": "oap provider-mfa-values", "provider": "<the provider's exact identifier>",
+             "values": [{"value": "<AuthnContextClassRef>", "meaning": "<what it means>"}],
+             "confirmation": "<the provider's own written confirmation>",
+             "customer_confirmation": "<the customer's confirmation from its named contact>",
+             "provider_entry": <the provider's number; needed while the write lock is on>}}
+```
+
+Once the grant is approved, an operator who isn't the approver runs:
+
+```
+oap provider-mfa-values --grant <number> --operator <name> --provider <identifier>
+    --value <value> --meaning <text> [--value <value> --meaning <text> ...] --confirmation <text>
+```
+
+The command refuses, and adds nothing, if any detail differs from the grant, if the operator approved the grant, if
+the grant isn't in force, if a value never means multi-factor, or if the provider was last added or changed with a
+grant's key: this command is never part of the recovery process. While the write lock is on, the audit log must also
+show that a signed-in site administrator made the provider's latest change. Entries are only added; a later entry for
+the same provider replaces the earlier one. Every use, and every refused try, is in the audit log under the grant. The
+command turns on no provider: a site administrator does that afterward, with the provider check above. Because it
+isn't a route, it works while the installation is read-only.
+
 ## Where applications answer
 
 Each application answers at a host of its own, never at the platform's. That comes from one file, root-owned, at
