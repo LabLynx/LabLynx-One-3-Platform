@@ -105,10 +105,13 @@ carried over from a 2.x installation, whose providers arrive enabled) has no pro
 two or more enabled providers, its first sign-in goes through the provider you name with
 `first-provider --idp N`, whether binding is on or off. Every other provider is refused for it, and so is every
 provider while none is named; each refusal goes in the audit log. Without this, whichever provider asserted the
-address first would take the account. `first-provider` with no `--idp` clears the choice. `status` shows it. The
+address first would take the account. While two or more providers are enabled, one is always named. `first-provider` changes it to another enabled provider; it cannot be cleared while any provider is enabled, and with one enabled provider that one is named for you. `status` shows it. The
 **Sign-in providers** screen shows and sets the same choice (see *The screens*), and so does the API: `first_sign_in`
 on a provider (`GET /api/v2/idps`), set to 1 or 0 with `PATCH /api/v2/idps/{id}`. All three are one act with one audit
-entry. Removing the named provider clears the choice. A site with one enabled provider is unaffected, and so is a new
+entry that records the old and new value and who made it. Turning off or removing the named provider is refused unless the
+same request names another enabled provider (`first_sign_in_to` on the `PATCH`, or on the `DELETE`) or only one would
+be left; two changes at the same time follow the same rule. After a restore or an update, a site with two or more enabled
+providers and no valid choice does not start until you name one with `first-provider --idp N`. A site with one enabled provider is unaffected, and so is a new
 account made at sign-in.
 
 **Clearing and rejecting.** `clear --user EMAIL` removes an account's binding and ends its sessions, so the

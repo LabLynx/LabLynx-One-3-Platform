@@ -112,5 +112,6 @@ def test_naming_the_provider_is_a_site_administrators_act_and_is_audited(two, id
         assert B.status(tx)["first_provider"] == idp.id
         assert tx.val("SELECT count(*) FROM oap.audit_events WHERE category = 'auth.binding' "
                       "AND target = 'first-provider'") >= 1
-        B.set_first_provider(tx, None, two.users["sys"])
-        assert B.status(tx)["first_provider"] is None
+        with pytest.raises(B.BindingError):      # #103 R94: never cleared while a provider is enabled
+            B.set_first_provider(tx, None, two.users["sys"])
+        assert B.status(tx)["first_provider"] == idp.id

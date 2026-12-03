@@ -361,16 +361,64 @@ def turn_on(tx, by):
     audit.write(tx, audit.Actor(kind="user", user_id=by), "auth.binding", target="switch", old="0", new="1")
 
 
+LOCK = 0x6F617066          # 'oapf': every change to which providers are enabled or which one is named takes this first
+REFUSED_CHOICE = ("This site has two or more enabled identity providers, so one of them must be named for first sign-ins. "
+                  "Name another enabled provider in the same request (first_sign_in 1 on it, or first_sign_in_to), "
+                  "or name one first.")
+
+
+def lock(tx):
+    """One change at a time to the enabled providers and the named one, so two requests cannot each pass the rule and
+    together break it. Held to the end of the transaction."""
+    tx.val("SELECT pg_advisory_xact_lock(:k)", k=LOCK)
+
+
+def enabled_ids(tx):
+    return [r["id"] for r in tx.all("SELECT id FROM oap.idps WHERE enabled ORDER BY id")]
+
+
+def _name(tx, idp_id, actor):
+    """Store the named provider (None clears) and audit old and new with who did it, when it changes."""
+    old = first_provider(tx)
+    if old == idp_id:
+        return
+    _put(tx, FIRST, "" if idp_id is None else str(int(idp_id)), actor.user_id)
+    audit.write(tx, actor, "auth.binding", target="first-provider", old=old, new=idp_id)
+
+
+def settle(tx, actor, names=None):
+    """The rule of #103 R94, checked after a change to the providers, in the same transaction. names: an enabled provider
+    the same request names for first sign-ins. With one enabled provider, that one is named. With two or more, the
+    named one must be enabled (a change that leaves it not is refused, unless names gives another enabled one). With
+    none enabled, nothing is named. Raises BindingError (the transaction rolls back and nothing changes)."""
+    ids = enabled_ids(tx)
+    if names is not None:
+        if names not in ids:
+            raise BindingError("Identity provider %s is not enabled, so it cannot be named for first sign-ins." % names)
+        _name(tx, names, actor)
+    named = first_provider(tx)
+    if not ids:
+        _name(tx, None, actor)
+    elif len(ids) == 1:
+        _name(tx, ids[0], actor)
+    elif named not in ids:
+        raise BindingError(REFUSED_CHOICE)
+
+
 def set_first_provider(tx, idp_id, by):
     """Name the provider through which an account never seen at any enabled provider signs in for the first time on a
-    site with more than one enabled provider (None clears it, and such a first sign-in is then refused)."""
+    site with more than one enabled provider. It is always one enabled provider while any is enabled (#103 R94): it is
+    changed to another, never cleared while a provider is enabled (None is allowed only when none is)."""
     _sysadmin(tx, by)
+    lock(tx)
     if idp_id is not None and not tx.val("SELECT id FROM oap.idps WHERE id = :i", i=idp_id):
         raise BindingError("There is no identity provider %s." % idp_id)
-    old = first_provider(tx)
-    _put(tx, FIRST, "" if idp_id is None else str(int(idp_id)), by)
-    audit.write(tx, audit.Actor(kind="user", user_id=by), "auth.binding", target="first-provider",
-                old=old, new=idp_id)
+    actor = audit.Actor(kind="user", user_id=by)
+    if idp_id is None and enabled_ids(tx):
+        raise BindingError("A provider is named for first sign-ins while any provider is enabled: name another one instead.")
+    if idp_id is not None and idp_id not in enabled_ids(tx):
+        raise BindingError("Identity provider %s is not enabled, so it cannot be named for first sign-ins." % idp_id)
+    _name(tx, idp_id, actor)
 
 
 def turn_off(tx, by):

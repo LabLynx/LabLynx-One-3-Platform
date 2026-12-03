@@ -21,7 +21,7 @@ provider that cannot be fetched never stops the platform starting. Every change 
 import logging
 
 from .audit import writer as audit
-from .auth import apikeys
+from .auth import apikeys, binding
 
 log = logging.getLogger("oap.start")
 SYSTEM = audit.Actor(kind="system")
@@ -139,12 +139,33 @@ def sign_in_provider(pool, url, fetcher=None):
             audit.write(tx, SYSTEM, "config.update", target="idp.enabled", old="0" if not r["enabled"] else "1", new="1",
                         detail={"idp_id": r["id"], "by": "start", **ATTRS})
             enabled.append(r["id"])
+        binding.lock(tx)
+        binding.settle(tx, SYSTEM)          # R94: the one provider enabled at first start is the one named
     return enabled
+
+
+class ChoiceNeeded(Exception):
+    """Two or more identity providers are enabled and none is validly named for first sign-ins (#103 R94)."""
+
+
+def first_provider_check(pool):
+    """A restore or a later start (#103 R94): with one enabled provider, that one is named; with none, nothing is; with
+    two or more and no valid choice, the platform does not start and nothing else is changed until a site
+    administrator chooses (`oap sign-in-binding first-provider --idp N`, or the API). Returns the provider named."""
+    with pool.tx() as tx:
+        _locked(tx, 0)
+        binding.lock(tx)
+        try:
+            binding.settle(tx, SYSTEM)
+        except binding.BindingError as ex:
+            raise ChoiceNeeded(str(ex)) from None
+        return binding.first_provider(tx)
 
 
 def run(cfg, pool, pepper, fetcher=None):
     """Every step, each on its own. Returns what each did, for the log and the tests."""
     done = {}
+    first_provider_check(pool)         # raises ChoiceNeeded before any step changes anything
     from .people import setup_record as SR
     try:
         release = SR.load(cfg) is not None

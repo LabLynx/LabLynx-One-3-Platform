@@ -186,8 +186,12 @@
   },
   {
    "requirement": "#103 R94",
-   "state": "no checks yet",
-   "checks": [],
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_r94_first_provider.py::",
+    "tests/unit/test_idp_first_sign_in_api.py::",
+    "tests/unit/test_review_f001r_first_sign_in.py::"
+   ],
    "partial": [],
    "owed": [],
    "still_owed": ""
