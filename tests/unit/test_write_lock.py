@@ -580,3 +580,55 @@ def test_overview_shows_the_lock_and_warns_in_the_last_48_hours():
     assert "health.write_lock" in ov and "WARN_HOURS = 48" in ov and "hasn't been renewed" in ov
     part = ov[ov.index("function lockTile"):ov.index("export async function overview")]
     assert "license" not in part.lower() and "application" not in part.lower()
+
+
+# ---------------------------------------------------- R114 (1), R115 (3a) (e), C55: replacing a failed provider by grant
+def test_3a_e_a_grants_key_replaces_a_failed_provider_exactly_as_the_grant_names_it(client, pool, cfg, world):
+    import base64
+    from oap.people import setup_record as SR
+    cert = base64.b64encode(b"replacement-provider-cert").decode()
+    with pool.tx() as tx:
+        failed = tx.val("INSERT INTO oap.idps (name, entityid, enabled) VALUES ('Failed', 'https://failed.example/idp', true) "
+                        "RETURNING id")
+    item = {"route": "PROVIDER", "failed": "https://failed.example/idp", "no_administrator_can_sign_in": True,
+            "new": {"entityid": "https://new.example/idp", "address": "https://new.example/sso", "fingerprint": SR._fp(cert)},
+            "confirmation": {"by": "contact@customer.example", "at": "2026-12-03T10:00:00Z"}}
+    h = _grant_key(pool, cfg, world, (("POST", "/api/v2/idps"), ("PATCH", "/api/v2/idps/{idp_id}"),
+                                 ("DELETE", "/api/v2/idps/{idp_id}"), ("POST", "/api/v2/idps_sources")), [item])
+    good = {"name": "New", "entityid": "https://new.example/idp", "enabled": 0, "certs": [cert],
+            "endpoints": [{"location": "https://new.example/sso", "binding": "HTTP-POST"}]}
+    _lock_now(client, cfg)
+    try:
+        assert _refused(client.post("/api/v2/idps", headers=h, json=dict(good, entityid="https://other.example/idp")))
+        assert _refused(client.post("/api/v2/idps", headers=h, json=dict(good, certs=["QUJDREVGRw=="])))
+        assert _refused(client.post("/api/v2/idps", headers=h, json=dict(good, endpoints=[
+            {"location": "https://evil.example/sso", "binding": "HTTP-POST"}])))
+        assert _refused(client.post("/api/v2/idps", headers=h, json=dict(good, email_attr="mail")))
+        r = client.post("/api/v2/idps", headers=h, json=good)
+        assert r.status_code == 201, r.text
+        new = int(r.headers["location"].rsplit("/", 1)[1])
+        assert _refused(client.patch("/api/v2/idps/%d" % new, headers=h, json={"enabled": 1, "name": "Renamed"}))
+        assert _refused(client.patch("/api/v2/idps/%d" % failed, headers=h, json={"name": "x"}))
+        assert _refused(client.patch("/api/v2/idps/%d" % failed, headers=h, json={"enabled": 1}))
+        assert _refused(client.delete("/api/v2/idps/%d" % failed, headers=h))
+        assert _refused(client.post("/api/v2/idps_sources", headers=h, json={"url": "https://new.example/md"}))
+        r = client.patch("/api/v2/idps/%d" % new, headers=h, json={"enabled": 1, "first_sign_in": 1})
+        assert r.status_code == 200, r.text
+        r = client.patch("/api/v2/idps/%d" % failed, headers=h, json={"enabled": 0})
+        assert r.status_code == 200, r.text
+        with pool.tx(readonly=True) as tx:
+            assert tx.val("SELECT enabled FROM oap.idps WHERE id = :i", i=failed) is False
+            assert tx.val("SELECT enabled FROM oap.idps WHERE id = :i", i=new) is True
+    finally:
+        open_write_lock(cfg)
+        with pool.tx() as tx:
+            tx.run("DELETE FROM oap.idps WHERE entityid IN ('https://failed.example/idp', 'https://new.example/idp')")
+
+
+def test_3a_e_a_grant_without_the_provider_details_gets_no_provider_change(client, pool, cfg, world):
+    h = _grant_key(pool, cfg, world, (("POST", "/api/v2/idps"),), [{"route": "PROVIDER", "failed": "https://f.example/idp"}])
+    _lock_now(client, cfg)
+    try:
+        assert _refused(client.post("/api/v2/idps", headers=h, json={"name": "N", "entityid": "https://n.example/idp"}))
+    finally:
+        open_write_lock(cfg)
