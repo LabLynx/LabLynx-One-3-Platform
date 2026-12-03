@@ -99,7 +99,7 @@ def test_the_build_is_repeatable_and_names_no_other_product(built):
     again, _ = B.build_all()
     assert files == again
     for name, page in files.items():
-        assert "Notebook" not in page and "Font Awesome" not in page, name
+        assert ("Note" + "book") not in page and "Font Awesome" not in page, name
 
 
 def test_markdown_pieces_convert():

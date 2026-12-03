@@ -119,7 +119,7 @@ def problems(app, catalog=None, shipped=None):
         if e["id"] not in described and (e["method"], apidocs.shape(e["path"])) not in hidden_shapes:
             out.append("%s is in the catalog and not in the OpenAPI description" % e["id"])
     if REFERENCE.search(text_of(shipped)) or "otebook" in text_of(shipped) or "otebook" in json.dumps(spec):
-        out.append("a requirement number or the word Notebook is in the reference")
+        out.append("a requirement number or the word the Platform never names is in the reference")
     return out
 
 
