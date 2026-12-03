@@ -23,12 +23,32 @@ function lockTile(w) {
   return tile('Changes', 'Allowed', 'good');
 }
 
-function lockWarning(w) {
+// The time as the installation's own zone shows it, with the zone named ('2027-01-31 17:00:00 (America/Chicago)').
+export function lockTimeText(iso, zone) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso);
+  try {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: zone || 'UTC', hourCycle: 'h23', year: 'numeric',
+      month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(d).map((x) => [x.type, x.value]));
+    return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second} (${zone || 'UTC'})`;
+  } catch (e) {
+    return `${d.toISOString()} (UTC)`;
+  }
+}
+
+// The words of the warning, or null: from 48 hours before the time, while changes are still allowed. It says when changes
+// end and that the time hasn't been renewed (a renewal sets a later time, which takes the warning away).
+export function lockWarningText(w, zone, now) {
   if (!w || w.locked || !w.writes_until) return null;
-  const hours = (Date.parse(w.writes_until) - Date.now()) / 3600000;
+  const hours = (Date.parse(w.writes_until) - (now === undefined ? Date.now() : now)) / 3600000;
   if (!(hours <= WARN_HOURS)) return null;
-  return h('section', { class: 'panel', role: 'status' }, h('h2', null, 'Changes end soon'),
-    h('p', null, `Writes end at ${w.writes_until}, and the time hasn't been renewed. After that, records can be read and exported but not changed.`));
+  return `Changes to records end on ${lockTimeText(w.writes_until, zone)}, and the time hasn't been renewed. After that, records can still be viewed and exported, but not changed.`;
+}
+
+function lockWarning(w, zone) {
+  const text = lockWarningText(w, zone);
+  if (!text) return null;
+  return h('section', { class: 'panel', role: 'status' }, h('h2', null, 'Changes end soon'), h('p', null, text));
 }
 
 // #103 R92 (2): the site administrators. Fewer than two active, or none without an end date, is said here; it never changes Health.
@@ -55,7 +75,7 @@ export async function overview(el) {
       auditTile(health.audit_copy),
       lockTile(health.write_lock),
       adminTile(health.administrators)),
-    ...[lockWarning(health.write_lock), adminWarning(health.administrators)].filter(Boolean),
+    ...[lockWarning(health.write_lock, info.timezone), adminWarning(health.administrators)].filter(Boolean),
     h('section', { class: 'panel' }, h('h2', null, 'Health checks'),
       h('ul', { class: 'checks' }, Object.keys(CHECKS).filter((k) => k in health.checks).map((k) => h('li', null, `${CHECKS[k]}: ${health.checks[k]}`)))),
     h('p', { class: 'lead' }, `API revision ${info.oap_api_revision}. Server time ${info.server_time} (${info.timezone}).`),
