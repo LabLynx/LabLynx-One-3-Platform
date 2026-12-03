@@ -159,8 +159,17 @@ def check_access(tx, access, served):
         raise errors.bad("A grant for a key names the routes the key may use (access.routes)")
     details = access.get("details")
     if details is not None:
-        if not isinstance(details, dict) or len(str(details)) > 4000:
+        if not isinstance(details, dict) or len(str(details)) > 16000:
             raise errors.bad("Incorrect value for access.details: an object of what the use must match")
+        if details.get("command") is not None:
+            from . import provider_mfa
+            if details["command"] != provider_mfa.COMMAND:
+                raise errors.bad("Incorrect value for access.details.command: the commands a grant can name are: %s"
+                                 % provider_mfa.COMMAND)
+            try:
+                details = provider_mfa.check_details(details, clean, account)
+            except ValueError as ex:
+                raise errors.bad("Incorrect value for access.%s" % ex)
         out["details"] = details
     if not clean and not details:
         raise errors.bad("A grant names its exact access: routes, or the command and the details it must match")

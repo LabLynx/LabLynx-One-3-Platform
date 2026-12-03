@@ -22,8 +22,8 @@ def test_fresh_build_has_schema_v1(base_params):
             rows = con.run("SELECT version, name, sha256 FROM oap.schema_migrations ORDER BY version")
         finally:
             con.close()
-        assert tables == 81                                   # schema v1 has 55 tables; 0029 access_index (#103 R107); 0028 write_lock and write_lock_credentials (#103 R115); 0027 access_grants and access_grant_codes (#103 R114); 0019 store_requests; 0020 changes five defaults only; 0003 adds sync_stops; 0005 saml_replay; 0006 three team-archive tables; 0008 six for packages and the record; 0015 application_sessions; 0016 outside_addresses; 0017 unit_ceilings, units, unit_sharing; 0018 identifier_rules, sequences, record_identifiers; 0026 request_numbers (#103 R37)
-        assert cols == 731                                    # v1's 526; 0029 adds 4 (access_index, #103 R107); 0028 adds 20 (the installation write lock, #103 R115); 0027 adds 31 (access grants, #103 R114); 0026 adds 8 (request_numbers, #103 R37); 0025 adds 1 (api_keys.expires_at); 0024 adds 1 (idp_sources.signing_cert); 0019 adds 13; 0003 adds 7 in sync_stops and 2 more; 0004 adds 1; 0005 adds 2; 0006 adds 12; 0008 adds 42; 0010 adds 1; 0011 adds 1; 0015 adds 9; 0016 adds 8; 0017 adds 27; 0018 adds 15
+        assert tables == 82                                   # schema v1 has 55 tables; 0029 access_index (#103 R107); 0028 write_lock and write_lock_credentials (#103 R115); 0027 access_grants and access_grant_codes (#103 R114); 0019 store_requests; 0020 changes five defaults only; 0003 adds sync_stops; 0005 saml_replay; 0006 three team-archive tables; 0008 six for packages and the record; 0015 application_sessions; 0016 outside_addresses; 0017 unit_ceilings, units, unit_sharing; 0018 identifier_rules, sequences, record_identifiers; 0026 request_numbers (#103 R37)
+        assert cols == 742                                    # v1's 526; 0029 adds 4 (access_index, #103 R107); 0028 adds 20 (the installation write lock, #103 R115); 0027 adds 31 (access grants, #103 R114); 0026 adds 8 (request_numbers, #103 R37); 0025 adds 1 (api_keys.expires_at); 0024 adds 1 (idp_sources.signing_cert); 0019 adds 13; 0003 adds 7 in sync_stops and 2 more; 0004 adds 1; 0005 adds 2; 0006 adds 12; 0008 adds 42; 0010 adds 1; 0011 adds 1; 0015 adds 9; 0016 adds 8; 0017 adds 27; 0018 adds 15
         # 0002 adds functions and a trigger, no table or column
         assert fks > 60
         files = migrate.files()
@@ -37,7 +37,7 @@ def test_fresh_build_equals_a_migrated_database(base_params):
     with scratch.scratch(base_params, suffix="m2_%d" % os.getpid()) as target:
         same, rep = scratch.compare_fresh(base_params, target, suffix="f1_%d" % os.getpid())
         assert same, rep["diff"][:40]
-        assert rep["tables_fresh"] == rep["tables_target"] == 81
+        assert rep["tables_fresh"] == rep["tables_target"] == 82
         con = db.connect(scratch.params_for(base_params, target))
         try:
             con.run("ALTER TABLE oap.tags ADD COLUMN hand_typed integer")   # scratch only: proves the check bites

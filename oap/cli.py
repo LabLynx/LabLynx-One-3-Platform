@@ -70,6 +70,13 @@
     oap grant-end --grant N --operator NAME
                                    (d): end a grant now; also ends its key
     oap grant-list [--grant N]     (e): the grants, or one with its uses; read-only, never a key
+    oap provider-mfa-values --grant N --operator NAME --provider ENTITYID --value VALUE --meaning TEXT
+                            [--value VALUE --meaning TEXT ...] --confirmation TEXT
+                                   (#103 R95 (6)) add a checked entry of a sign-in provider's multi-factor values beside
+                                   the setup record, under an approved access grant in force that names this command
+                                   and every one of these details; any detail that differs, or an operator who
+                                   approved the grant, is refused and adds nothing. Entries are only added; a later
+                                   one for the same provider replaces the earlier one. Turns on no provider.
     oap grant-test-code --approver EMAIL [--enter]
                                    the setup test: send a test code to a named approver, or (--enter) check the code they
                                    received, read from standard input; it makes no grant
@@ -278,6 +285,29 @@ def setup_write_lock_credential(cfg, args):
                 fh.write(token + "\n")
         print(json.dumps({"credential": num, "written_to": args.to, "locked": True}))
         return 0
+    finally:
+        pool.close()
+
+
+def provider_mfa_values(cfg, args):
+    """`oap provider-mfa-values` (#103 R95 (6)). A refusal prints its reason, adds nothing and exits 1."""
+    from . import errors
+    from .auth import provider_mfa as PM
+    from .people import setup_record as SR
+    values, meanings = args.value or [], args.meaning or []
+    if not values or len(values) != len(meanings):
+        print("Give each value with its meaning: --value VALUE --meaning TEXT, once for each value.")
+        return 1
+    pool = db.Pool(cfg.db_params(), size=1)
+    try:
+        record = SR.load(cfg)
+        out = PM.run(pool, record, args.grant, args.operator, args.provider,
+                     [{"value": v, "meaning": m} for v, m in zip(values, meanings)], args.confirmation)
+        print(json.dumps(out, indent=1, default=str))
+        return 0
+    except (PM.Refused, errors.OAPError) as ex:
+        print(getattr(ex, "message", None) or str(ex))
+        return 1
     finally:
         pool.close()
 
