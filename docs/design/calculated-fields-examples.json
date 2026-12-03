@@ -1225,6 +1225,44 @@
    "answer": {
     "value": "1e+21"
    }
+  },
+  {
+   "id": "WE-51",
+   "requirement": "#9 R31",
+   "formula": "if Width != 5 then \"Other\" else \"Five\"",
+   "fields": {
+    "Width": {
+     "type": "number",
+     "value": "5"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "Five"
+   },
+   "out_type": "text",
+   "why": "!= right after a field name compares; the name stops before it"
+  },
+  {
+   "id": "WE-52",
+   "requirement": "#9 R31, R32",
+   "formula": "if Test date > Sample received then \"Later\" else \"Not later\"",
+   "fields": {
+    "Test date": {
+     "type": "date",
+     "value": "2026-08-25"
+    },
+    "Sample received": {
+     "type": "date",
+     "value": "2026-08-01"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "Later"
+   },
+   "out_type": "text",
+   "why": "two dates compare by date"
   }
  ]
 }

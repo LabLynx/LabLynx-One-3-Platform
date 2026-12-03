@@ -397,7 +397,7 @@ def _lex(expr, known):
         for name in known:
             if expr.startswith(name, i):
                 after = expr[i + len(name):].lstrip(" \t")
-                if after == "" or after[0] in OPERATOR_CHARS:
+                if after == "" or after[0] in OPERATOR_CHARS or after.startswith("!="):
                     hit = name
                     break
         if hit:
@@ -431,7 +431,7 @@ def _lex(expr, known):
                     break
                 k += 1
                 continue
-            if d in '+*/()<>=,"[]':
+            if d in '+*/()<>=,"[]' or expr.startswith("!=", k):
                 break
             k += 1
         word = expr[i:k].strip()
