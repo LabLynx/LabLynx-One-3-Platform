@@ -226,3 +226,63 @@ def test_an_automatic_rollback_keeps_the_write_lock_time_in_force_and_never_make
                        s=b"u" * 16, h=b"j" * 32)[0][0] == 3
     finally:
         con.close()
+
+
+# ---------------------------------------------------------------------- R115 (6): the rollback keeps every recorded time
+WL_COLS = ("writes_until, latest_seen, last_issue_at, count_boot, count_mono, waiting, read_only_wanted, "
+           "ended_noted_for, credential_id")
+
+
+def _wl_row(params):
+    con = db.connect(params)
+    try:
+        return con.run("SELECT %s FROM oap.write_lock WHERE id = 1" % WL_COLS)[0]
+    finally:
+        con.close()
+
+
+def _wl_set(params, sql, **kw):
+    con = db.connect(params)
+    try:
+        con.run(sql, **kw)
+    finally:
+        con.close()
+
+
+def test_an_automatic_rollback_keeps_each_recorded_time_and_resets_none(scratch_params, shared, keep):
+    """#103 R115 (6): the recorded times (the time writes end, the latest time seen, the last accepted issue time, the
+    counter's start and value, the wait note and the end's one audit note) are the ones in force just before the rollback,
+    not the backup's and not reset."""
+    _wl_set(scratch_params, "UPDATE oap.write_lock SET writes_until = '2999-01-01Z', latest_seen = '2026-01-01Z', "
+            "last_issue_at = '2026-01-01Z', count_boot = 'boot-old', count_mono = 5.0, waiting = false")
+    S.run(scratch_params, "backup:wl.times", shared, keep)
+    _wl_set(scratch_params, "UPDATE oap.write_lock SET writes_until = '2026-06-01Z', latest_seen = '2026-05-01Z', "
+            "last_issue_at = '2026-04-01Z', count_boot = 'boot-now', count_mono = 987.5, waiting = true, "
+            "read_only_wanted = true, ended_noted_for = '2026-05-30Z'")
+    before = _wl_row(scratch_params)
+    S.run(scratch_params, "restore:wl.times", shared, keep)
+    after = _wl_row(scratch_params)
+    assert after == before, (before, after)
+
+
+def test_a_cancellation_made_during_the_update_still_applies_after_the_rollback(scratch_params, shared, keep):
+    _wl_set(scratch_params, "UPDATE oap.write_lock SET writes_until = '2999-01-01Z'")
+    S.run(scratch_params, "backup:wl.cancel", shared, keep)
+    _wl_set(scratch_params, "UPDATE oap.write_lock SET writes_until = NULL")          # Core cancelled the window
+    S.run(scratch_params, "restore:wl.cancel", shared, keep)
+    assert value(scratch_params, "SELECT writes_until FROM oap.write_lock") is None
+
+
+def test_a_rollback_that_cannot_keep_the_time_leaves_the_installation_locked_and_says_so(scratch_params, shared, keep,
+                                                                                         monkeypatch):
+    _wl_set(scratch_params, "UPDATE oap.write_lock SET writes_until = '2999-01-01Z'")
+    S.run(scratch_params, "backup:wl.fail", shared, keep)
+    _wl_set(scratch_params, "UPDATE oap.write_lock SET writes_until = NULL")
+
+    def broken(params, before):
+        raise RuntimeError("the keep step failed")
+    monkeypatch.setattr(S, "_write_lock_after", broken)
+    with pytest.raises(RuntimeError):
+        S.run(scratch_params, "restore:wl.fail", shared, keep)
+    # the backup's open window must not come back: the value is cleared
+    assert value(scratch_params, "SELECT writes_until FROM oap.write_lock") is None

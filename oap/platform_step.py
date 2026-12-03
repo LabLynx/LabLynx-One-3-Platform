@@ -202,7 +202,11 @@ def restore(params, keep, name, shared=None):
         reach, env = db.pg_tool(params)
         subprocess.run(["pg_restore", "--clean", "--if-exists", "--single-transaction", "--exit-on-error"] + reach
                        + ["--dbname=" + params["database"]], stdin=fh, env=env, check=True, capture_output=True)
-        _write_lock_after(params, before)
+        try:
+            _write_lock_after(params, before)
+        except BaseException:
+            _write_lock_clear(params)       # the backup's own time must never come back as an open window
+            raise
 
 
 # THE INSTALLATION WRITE LOCK THROUGH AN AUTOMATIC ROLLBACK (#103 R115 (6)). This restore is the automatic rollback of a
@@ -214,7 +218,8 @@ def _write_lock_before(params):
     try:
         if not con.run("SELECT to_regclass('oap.write_lock') IS NOT NULL")[0][0]:
             return None
-        cols = ("writes_until", "latest_seen", "last_issue_at", "credential_id", "ended_noted_for", "note")
+        cols = ("writes_until", "latest_seen", "last_issue_at", "credential_id", "ended_noted_for", "note",
+                "count_boot", "count_mono", "waiting", "read_only_wanted")
         row = con.run("SELECT %s FROM oap.write_lock WHERE id = 1" % ", ".join(cols))
         creds = con.run("SELECT id, salt, token_hash, created_at, ended_at, ended_why FROM oap.write_lock_credentials")
         return {"row": dict(zip(cols, row[0])) if row else None, "creds": creds}
@@ -246,12 +251,27 @@ def _write_lock_after(params, before):
         b = before["row"] or {}
         con.run("UPDATE oap.write_lock SET writes_until = :u, credential_id = :c, note = :n, ended_noted_for = :e, "
                 "latest_seen = GREATEST(latest_seen, CAST(:s AS timestamptz)), "
-                "last_issue_at = GREATEST(last_issue_at, CAST(:i AS timestamptz)), nonce_hash = NULL WHERE id = 1",
+                "last_issue_at = GREATEST(last_issue_at, CAST(:i AS timestamptz)), "
+                "count_boot = :cb, count_mono = :cm, waiting = :w, read_only_wanted = :ro, nonce_hash = NULL WHERE id = 1",
                 u=b.get("writes_until"), c=b.get("credential_id"), n=b.get("note"), e=b.get("ended_noted_for"),
-                s=b.get("latest_seen"), i=b.get("last_issue_at"))
+                s=b.get("latest_seen"), i=b.get("last_issue_at"), cb=b.get("count_boot"), cm=b.get("count_mono"),
+                w=bool(b.get("waiting")), ro=bool(b.get("read_only_wanted")))
         con.run("COMMIT")
     finally:
         con.close()
+
+
+def _write_lock_clear(params):
+    """When the time in force can't be put back, the installation is left locked (the value cleared), never open on the
+    backup's time (#103 R115 (6): never later)."""
+    try:
+        con = db.connect(params)
+        try:
+            con.run("UPDATE oap.write_lock SET writes_until = NULL, nonce_hash = NULL WHERE id = 1")
+        finally:
+            con.close()
+    except Exception:  # noqa: BLE001 - the original failure is the one reported
+        pass
 
 
 def run(params, step, folder, keep=None):
