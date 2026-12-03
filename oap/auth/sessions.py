@@ -47,14 +47,29 @@ def resolve(tx, cookie_value):
     if not cookie_value or len(cookie_value) > 200:
         return None
     idle, life = limits(tx)
-    row = tx.one("SELECT user_id, team_id FROM oap.sessions WHERE id_hash = :h AND revoked_at IS NULL "
-                 "AND expires_at > now() AND created_at > now() - make_interval(mins => :life)",
-                 h=hash_cookie(cookie_value), life=life)
+    # #103 R42: the session is decided from the stored session and the CURRENT limits, so a changed limit applies to an
+    # open (not yet ended) session at its next request, shorter or longer: idle since the last activity signal
+    # (last_seen_at, set when the session opened and moved only by activity()), and open since the sign-in (created_at).
+    # The stored expires_at is then brought into line with the current limits; that never moves the idle clock itself.
+    row = tx.one("SELECT user_id, team_id, expires_at, LEAST(last_seen_at + make_interval(mins => :idle), "
+                 "created_at + make_interval(mins => :life)) AS due FROM oap.sessions WHERE id_hash = :h "
+                 "AND revoked_at IS NULL AND expires_at > now() AND last_seen_at > now() - make_interval(mins => :idle) "
+                 "AND created_at > now() - make_interval(mins => :life)",
+                 h=hash_cookie(cookie_value), idle=idle, life=life)
     if row is None:
+        return None
+    if row["due"] != row["expires_at"]:
+        tx.run("UPDATE oap.sessions SET expires_at = :d WHERE id_hash = :h", d=row["due"], h=hash_cookie(cookie_value))
+    p = _principal.load(tx, row["user_id"], row["team_id"], via="session")
+    if p is None:
+        # #103 R93 (4a): a person no longer approved, past an end date, archived or deleted: the session ends at this
+        # request, and stays ended if the account is put right later (a new sign-in is needed)
+        tx.run("UPDATE oap.sessions SET revoked_at = now() WHERE id_hash = :h AND revoked_at IS NULL",
+               h=hash_cookie(cookie_value))
         return None
     # #103 R42: no read, save, autosave, poll, key, ticket or reopened application session moves the idle expiry. Only
     # the activity signal does (activity() below, POST /api/v2/oap/session/activity).
-    return _principal.load(tx, row["user_id"], row["team_id"], via="session")
+    return p
 
 
 def activity(tx, cookie_value):
@@ -67,6 +82,14 @@ def activity(tx, cookie_value):
                    "AND last_seen_at < now() - interval '1 minute' RETURNING expires_at",
                    h=hash_cookie(cookie_value), idle=idle, life=life)
     if moved is not None:
+        # #103 R42: the sessions one sign-in opened at both addresses (the hand-over, auth/handoff.py) share ONE idle
+        # clock: the other session of the same sign-in (same person, provider session and sign-in time) moves with it
+        tx.run("UPDATE oap.sessions s SET last_seen_at = me.last_seen_at, expires_at = me.expires_at FROM oap.sessions me "
+               "WHERE me.id_hash = :h AND s.id_hash <> me.id_hash AND s.revoked_at IS NULL AND s.expires_at > now() "
+               "AND me.idp_id IS NOT NULL AND me.saml_name_id IS NOT NULL AND s.user_id = me.user_id "
+               "AND s.idp_id = me.idp_id AND s.saml_name_id = me.saml_name_id "
+               "AND s.saml_session_index IS NOT DISTINCT FROM me.saml_session_index AND s.created_at = me.created_at",
+               h=hash_cookie(cookie_value))
         return True, moved
     return False, tx.val("SELECT expires_at FROM oap.sessions WHERE id_hash = :h", h=hash_cookie(cookie_value))
 
@@ -112,10 +135,11 @@ def csrf_token_for(pepper, cookie_value):
 
 
 def create(tx, pepper, user_id, team_id, hours=None, idp_id=None, name_id=None, session_index=None,
-           user_agent=None, signed_in_at=None):
+           user_agent=None, signed_in_at=None, idle_from=None):
     """A new session row; returns the cookie value (shown to the browser once, never stored). signed_in_at is for a
     session one sign-in opens at a second address (auth/handoff.py): it carries the first session's created_at, which is
-    what ties the two together for signing out, so another sign-in of the same person is never ended with them."""
+    what ties the two together for signing out, so another sign-in of the same person is never ended with them.
+    idle_from, with it, is the first session's last activity: a hand-over never restarts the idle clock (#103 R42)."""
     # the first idle period is the site's, as every later one is (security code review of the 0.3.0 test copy, F-015)
     if hours is None:
         idle, life = limits(tx)
@@ -124,13 +148,26 @@ def create(tx, pepper, user_id, team_id, hours=None, idp_id=None, name_id=None, 
         minutes = hours * 60
     cookie = secrets.token_urlsafe(32)
     token = csrf_token_for(pepper, cookie)
+    ends = dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=minutes)
+    if idle_from is not None and hours is None:
+        idle, life = limits(tx)
+        ends = min(idle_from + dt.timedelta(minutes=idle), signed_in_at + dt.timedelta(minutes=life)) \
+            if signed_in_at is not None else idle_from + dt.timedelta(minutes=idle)
     tx.run("INSERT INTO oap.sessions (id_hash, user_id, team_id, csrf_hash, idp_id, saml_name_id, "
-           "saml_session_index, expires_at, user_agent, created_at) VALUES (:h, :u, :t, :c, :i, :n, :s, :e, :a, "
-           "COALESCE(CAST(:w AS timestamptz), now()))",
+           "saml_session_index, expires_at, user_agent, created_at, last_seen_at) VALUES (:h, :u, :t, :c, :i, :n, :s, :e, "
+           ":a, COALESCE(CAST(:w AS timestamptz), now()), COALESCE(CAST(:l AS timestamptz), now()))",
            h=hash_cookie(cookie), u=user_id, t=team_id, c=hashlib.sha256(token.encode()).digest(), i=idp_id,
-           n=name_id, s=session_index, e=dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=minutes),
-           a=(user_agent or "")[:300] or None, w=signed_in_at)
+           n=name_id, s=session_index, e=ends, a=(user_agent or "")[:300] or None, w=signed_in_at, l=idle_from)
     return cookie
+
+
+def expires_in(expires_at, now=None):
+    """Whole seconds until a session ends (#105 R52 (4)): what a page counts down from, so its own clock and time zone
+    never matter. 0 once it has ended."""
+    if expires_at is None:
+        return None
+    now = now or dt.datetime.now(dt.timezone.utc)
+    return max(0, int((expires_at - now).total_seconds()))
 
 
 def row(tx, cookie_value):

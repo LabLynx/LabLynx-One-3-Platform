@@ -208,6 +208,7 @@ class Ctx:
 def _resolve(request):
     app = request.app
     key = apikeys.from_header(request.headers.get("authorization"))
+    cookie = None
     with app.state.pool.tx() as tx:
         if key:
             try:
@@ -228,10 +229,11 @@ def _resolve(request):
                 else:
                     _foreign_read(request)
                 return p
-            # #103 R42, R96 (2): a request whose session has ended gets one distinct answer, so a screen can protect
-            # unsaved work, and is never served.
-            raise errors.OAPError(401, SESSION_ENDED, "Sign in again to go on. Nothing was done with this request.",
-                                  headers={"X-OAP-Session": "ended"})
+    if cookie:
+        # #103 R42, R96 (2): a request whose session has ended gets one distinct answer, so a screen can protect unsaved
+        # work, and is never served. Raised after the transaction, so a session resolve() ended (R93 (4a)) stays ended.
+        raise errors.OAPError(401, SESSION_ENDED, "Sign in again to go on. Nothing was done with this request.",
+                              headers={"X-OAP-Session": "ended"})
     raise errors.OAPError(401, "No authentication method found.",
                           "Send an API key in the Authorization header.")
 

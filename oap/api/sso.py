@@ -27,6 +27,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from .. import errors, logs
 from ..audit import writer as audit
 from ..auth import binding, handoff, saml, sessions, signup
+from ..people import standing
 from . import old_names
 
 router = APIRouter(prefix="/auth/saml", tags=["single sign-on"])
@@ -218,25 +219,35 @@ def acs(request: Request, SAMLResponse: str = Form(""), RelayState: str = Form("
     rid_ = getattr(request.state, "request_id", None)
     from .. import writelock
     locked = writelock.is_locked(pool, request.app.state.settings)       # #103 R115 (3a): R78 makes no account
+    waiting = False
     try:
         with pool.tx() as tx:
             user_id = binding.admit(tx, login_, rid_, locked)
-            team = _team_for(tx, user_id, p.get("team"))
-            if team is None:
-                raise errors.forbidden("Your account is not a member of any team.")
-            ident = binding.identifier(tx, login_)
-            tx.run("UPDATE oap.users SET last_login_at = now() WHERE id = :u", u=user_id)
-            cookie = sessions.create(tx, pepper, user_id, team, idp_id=login_.idp_id, name_id=login_.name_id,
-                                     session_index=login_.session_index, user_agent=request.headers.get("user-agent"))
-            actor = audit.Actor(kind="user", user_id=user_id, team_id=team, request_id=rid_)
-            audit.write(tx, actor, "auth.signin", team_id=team, target="session",
-                        detail={"idp": login_.idp_id, "passive": False, "identifier": bool(ident)})
+            # #103 R93 (4a), R113 (2): an account waiting for approval or past its end date gets no session, and the
+            # person is told only that they can't sign in. An account this sign-in made stays, waiting (R113 (8)).
+            u = tx.one("SELECT validated, valid_until FROM oap.users WHERE id = :u", u=user_id)
+            waiting = not standing.in_standing(u["validated"], u["valid_until"])
+            if not waiting:
+                team = _team_for(tx, user_id, p.get("team"))
+                if team is None:
+                    raise errors.forbidden("Your account is not a member of any team.")
+                ident = binding.identifier(tx, login_)
+                tx.run("UPDATE oap.users SET last_login_at = now() WHERE id = :u", u=user_id)
+                cookie = sessions.create(tx, pepper, user_id, team, idp_id=login_.idp_id, name_id=login_.name_id,
+                                         session_index=login_.session_index,
+                                         user_agent=request.headers.get("user-agent"))
+                actor = audit.Actor(kind="user", user_id=user_id, team_id=team, request_id=rid_)
+                audit.write(tx, actor, "auth.signin", team_id=team, target="session",
+                            detail={"idp": login_.idp_id, "passive": False, "identifier": bool(ident)})
     except signup.Refused as refusal:      # nothing was created: the transaction rolled back
         raise errors.forbidden(refusal.message, refusal.hint or "")
     except binding.Refused as refusal:
         with pool.tx() as tx:      # the refused sign-in rolled back; its refusal is kept
             binding.write_refusal(tx, refusal, rid_)
         raise errors.forbidden(refusal.message)
+    if waiting:      # committed without a session: an account this sign-in made stays, waiting for approval
+        logs.security_event(request, "auth.signin.refused", "account not approved or past its end date")
+        raise errors.forbidden(standing.CANT_SIGN_IN)
     if p.get("handoff"):
         resp = _handoff_page(request, pepper, p, user_id, team, cookie)
     else:
@@ -310,7 +321,8 @@ def handoff_redeem(request: Request, code: str = Form("")):
         if row is not None:
             cookie = sessions.create(tx, pepper, row["user_id"], row["team_id"], idp_id=row["idp_id"],
                                      name_id=row["saml_name_id"], session_index=row["saml_session_index"],
-                                     user_agent=request.headers.get("user-agent"), signed_in_at=row["created_at"])
+                                     user_agent=request.headers.get("user-agent"), signed_in_at=row["created_at"],
+                                     idle_from=row["last_seen_at"])      # one idle clock for both addresses (#103 R42)
             audit.write(tx, audit.Actor(kind="user", user_id=row["user_id"], team_id=row["team_id"], request_id=rid_),
                         "auth.handoff", team_id=row["team_id"], target="session", detail={"idp": row["idp_id"]})
     if row is None:

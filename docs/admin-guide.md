@@ -38,8 +38,37 @@ whichever comes first. Both are whole minutes, set through `PATCH /api/v2/config
 The starting settings are 15 minutes idle and 720 minutes (12 hours) in total. Choose shorter or longer
 times under your own policies; there is no maximum. The idle limit must be at least 5 minutes, the total limit
 at least 30, and the idle limit no longer than the total. Anything else is refused and changes nothing. An empty
-value goes back to the starting setting. A change applies to open sessions at their next request, and the audit
-log records who made it with the old and new values.
+value goes back to the starting setting. A change applies to open sessions at their next request, shorter or
+longer, and the audit log records who made it with the old and new values. Only the activity signal (X-46), which
+LabLynx.One's pages send when the person really types, clicks, taps or scrolls, moves the idle time. A person signed in
+at both LabLynx.One and the platform has one idle clock: activity at either address keeps both open, and both end
+together. The pages warn the person two minutes before the session ends, and clear records from view when it does.
+
+## Approving accounts and end dates
+
+Only a site administrator approves an account or sets, changes or clears its end date. A team administrator can't,
+and nobody can do either for their own account.
+
+**admin_validate.** While this setting is on, every new account, whether a sign-in or a site administrator makes it,
+waits until a site administrator approves it. Turning it off approves nobody, and turning it on makes no existing
+account wait.
+
+**End dates.** An end date means the end of that day in the installation's time zone (`OAP_TIMEZONE`): the account
+works through that day and is refused from the first moment of the next.
+
+The platform checks both at every sign-in and on every request, from the database. A person who is waiting for
+approval or past an end date gets no session and no key works for them; a session they have open ends at its next
+request and stays ended. They are told only that they can't sign in, never which reason.
+
+## Keeping email addresses and accounts safe
+
+The identity provider names a person by email address, and accounts are matched by it (see binding, below). Two
+things are your own practice, and the product doesn't check them:
+
+* Never give an email address that belonged to one person to a different person.
+* Turn off a person's account in LabLynx.One 3 (archive it) when that person leaves.
+
+Following them lowers the risk of matching accounts by email address. It doesn't remove it.
 
 ## A person with no account who signs in
 

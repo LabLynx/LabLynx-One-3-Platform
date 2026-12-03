@@ -40,6 +40,10 @@ USER_BOOL = frozenset(("is_sysadmin", "can_manage_users2teams", "can_manage_comp
                        "can_manage_inventory_locations", "write_exempt", "validated"))
 # oap-vocabulary: end
 USER_COLUMNS = USER_SELF | USER_SYSADMIN
+# #103 R113 (1): approving an account and setting, changing or clearing its end date are a site administrator's acts, and
+# nobody does them for their own account
+OWN_ACCOUNT_REFUSED = frozenset(("validated", "valid_until"))
+NOT_FOR_OWN_ACCOUNT = "Nobody can approve their own account or set its end date. Ask another site administrator."
 # Fields #103 R119 and R120 lock: while read_only is on, a change to any of them is refused for everyone, write_exempt
 # accounts included, even beside another change (R115 (9) marks them locked; the write lock itself is step 5.11's).
 LOCKED_USER_FIELDS = frozenset(("can_manage_compounds", "can_manage_inventory_locations"))
@@ -385,6 +389,8 @@ def patch_user(tx, p, actor, user, body):
                     raise errors.bad("A user with that email exists already.")
             else:
                 nv = None if v in (None, "") else str(v)
+            if is_self and k in OWN_ACCOUNT_REFUSED and nv != row[k]:
+                raise errors.forbidden(NOT_FOR_OWN_ACCOUNT)
             cols.append((k, nv))
         elif k in ("default_read", "default_write"):
             if not is_self:
@@ -506,8 +512,12 @@ def _user_action(tx, p, actor, uid, row, action, body):
             if target == "is_archived":
                 _sync_archived(tx, uid)
     elif action == "validate":
-        if not p.is_sysadmin and not _shared_admin_team(tx, p, uid):
-            raise errors.forbidden()
+        # #103 R113 (1): only a site administrator approves an account (a team administrator can't, by any route), and
+        # nobody approves their own
+        if not p.is_sysadmin:
+            raise errors.forbidden("Only a site administrator can approve an account.")
+        if uid == p.user_id:
+            raise errors.forbidden(NOT_FOR_OWN_ACCOUNT)
         if not row["validated"]:
             tx.run("UPDATE oap.users SET validated = true WHERE id = :u", u=uid)
             audit.write(tx, actor, "user.update", target="validated", old=False, new=True, detail={"userid": uid})

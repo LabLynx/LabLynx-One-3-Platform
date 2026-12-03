@@ -2326,7 +2326,7 @@
   "summary": "The caller's session",
   "params": "",
   "body": "",
-  "response": "{userid, team, teams[], expires_at, csrf_token, read_only, can_write}",
+  "response": "{userid, team, teams[], expires_at, expires_in (whole seconds until the session ends; null for a key), csrf_token, read_only, can_write}",
   "codes": "200,401",
   "perm": "session",
   "probes": [
@@ -3867,7 +3867,7 @@
   "summary": "The activity signal: the person really used the page",
   "params": "",
   "body": "",
-  "response": "{accepted (1 when it moved the idle expiry, 0 within a minute of the last), expires_at}",
+  "response": "{accepted (1 when it moved the idle expiry, 0 within a minute of the last), expires_at, expires_in (whole seconds until the session ends)}",
   "codes": "200,401,403",
   "perm": "the person's own signed-in browser session, with its CSRF token",
   "probes": [],

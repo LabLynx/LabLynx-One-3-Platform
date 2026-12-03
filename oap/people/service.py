@@ -267,8 +267,12 @@ def create_user(tx, p, actor, body):
     group = _int(body.get("usergroup") or 4, "usergroup")
     if group not in (2, 4):
         raise errors.bad("Incorrect value for usergroup: 2 (admin) or 4 (user)")
+    # #103 R113 (8): while admin_validate is on, every new account waits for a site administrator's approval, however
+    # it is made; the one who made it approves it as a separate act (admin.py, action validate)
+    from .standing import new_accounts_wait
     uid = tx.val("INSERT INTO oap.users (email, firstname, lastname, validated, valid_until) "
-                 "VALUES (:e, :f, :l, true, :vu) RETURNING id", e=email, f=str(body.get("firstname") or ""),
+                 "VALUES (:e, :f, :l, :v, :vu) RETURNING id", e=email, f=str(body.get("firstname") or ""),
+                 v=not new_accounts_wait(tx),
                  l=str(body.get("lastname") or ""),
                  vu=timefmt.parse_date(body["valid_until"]) if body.get("valid_until") else None)
     tx.run("INSERT INTO oap.memberships (user_id, team_id, is_admin) VALUES (:u, :t, :a)", u=uid, t=team, a=group == 2)

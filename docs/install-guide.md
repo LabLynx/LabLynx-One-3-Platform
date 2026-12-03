@@ -202,6 +202,12 @@ the same provider replaces the earlier one. Every use, and every refused try, is
 command turns on no provider: a site administrator does that afterward, with the provider check above. Because it
 isn't a route, it works while the installation is read-only.
 
+**Email addresses and accounts (#103 R116).** At handover, tell the customer's named contact two things in plain words:
+never give an email address that belonged to one person to a different person, and turn off a person's account in
+LabLynx.One 3 when that person leaves. Write in the setup record the contact's name, the date and that they were told.
+This is the customer's own practice. The product doesn't check it, and it doesn't remove the risk of matching accounts
+by email address.
+
 ## Where applications answer
 
 Each application answers at a host of its own, never at the platform's. That comes from one file, root-owned, at

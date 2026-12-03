@@ -64,7 +64,7 @@ def load(tx, user_id, team_id, **extra):
         return None
     # The person, their memberships and their team groups in ONE statement. Every request reads who is asking,
     # an acting request twice, and the three reads were three round trips each time.
-    u = tx.one("SELECT u.id, u.firstname, u.lastname, u.is_sysadmin, u.write_exempt, u.validated, u.archived_at, u.deleted_at, "
+    u = tx.one("SELECT u.id, u.firstname, u.lastname, u.is_sysadmin, u.write_exempt, u.validated, u.valid_until, u.archived_at, u.deleted_at, "
                "ARRAY(SELECT m.team_id FROM oap.memberships m WHERE m.user_id = u.id AND NOT m.is_archived) AS member_teams, "
                "ARRAY(SELECT m.team_id FROM oap.memberships m WHERE m.user_id = u.id AND NOT m.is_archived "
                "AND m.is_admin) AS admin_teams, "
@@ -73,6 +73,10 @@ def load(tx, user_id, team_id, **extra):
                "WHERE gm.user_id = u.id) AS group_ids "
                "FROM oap.users u WHERE u.id = :id", id=user_id)
     if u is None or u["deleted_at"] is not None or u["archived_at"] is not None:
+        return None
+    # #103 R93 (4a), R113: approved and not past an end date, read now from the database on every request
+    from ..people.standing import in_standing
+    if not in_standing(u["validated"], u["valid_until"]):
         return None
     return Principal(user_id=u["id"], team_id=team_id, is_sysadmin=bool(u["is_sysadmin"]),
                      write_exempt=bool(u["write_exempt"]),
