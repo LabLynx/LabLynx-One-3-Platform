@@ -92,6 +92,12 @@ class World:
         else:
             url = c.url(role, mode=mode, ca=c.other_ca if ca == "other" else ca)
         path = os.path.join(self.tmp, name + ".env")
+        # This world is about the database connection, not the first write-lock credential (#111 R72 (1)): its record
+        # is that of an installation past its first start, so the start-up check for a first credential has nothing to ask.
+        wl = os.path.join(self.tmp, "write-lock-record.json")
+        with open(wl, "w") as fh:
+            fh.write('{"current": null, "ended": [1]}')
+        extra = "OAP_WRITE_LOCK_RECORD_FILE=%s\n%s" % (wl, extra)
         with open(path, "w") as fh:
             fh.write("OAP_DATABASE_URL=%s\nOAP_DATABASE_PASSWORD_FILE=%s\nOAP_SETUP_RECORD_FILE=%s\n"
                      "OAP_BASE_URL=https://oap.customer.example\nOAP_SESSION_COOKIE_HOST_PREFIX=1\n"
