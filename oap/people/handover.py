@@ -440,10 +440,16 @@ def old_line_problems(tx, from_version=None):
     s = _schema(tx)
     if s is None:
         return []
-    used = tx.val("SELECT 1 FROM %s.users WHERE lower(email) <> :h LIMIT 1" % s, h="host@oap-service.invalid")
+    if s == "oap":
+        used = tx.val("SELECT 1 FROM oap.users WHERE lower(email) <> :h LIMIT 1", h="host@oap-service.invalid")
+    else:
+        used = tx.val("SELECT 1 FROM occ.users WHERE lower(email) <> :h LIMIT 1", h="host@oap-service.invalid")
     if not used:
         return []
-    mark = tx.val("SELECT value FROM %s.site_config WHERE name = :n" % s, n=INSTALLED_NEW)
+    if s == "oap":
+        mark = tx.val("SELECT value FROM oap.site_config WHERE name = :n", n=INSTALLED_NEW)
+    else:
+        mark = tx.val("SELECT value FROM occ.site_config WHERE name = :n", n=INSTALLED_NEW)
     if not mark or OLD_LINES.match(_s(mark)):
         return [("update_from", OLD_WORDS)]
     return []
