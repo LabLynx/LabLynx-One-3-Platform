@@ -232,6 +232,61 @@ def test_the_protected_record_decides_and_a_restore_ends_every_credential(client
     open_write_lock(cfg)
 
 
+def _put_back(cfg, saved):
+    with open(cfg.write_lock_record_file, "w") as fh:
+        fh.write(saved)
+    open_write_lock(cfg)
+
+
+def _row_now(pool):
+    with pool.tx(readonly=True) as tx:
+        return tx.one("SELECT writes_until, nonce_hash FROM oap.write_lock WHERE id = 1")
+
+
+def test_the_restore_procedure_locks_the_installation_itself_before_anything_is_restored(client, pool, cfg, world, capsys):
+    """R115 (6): the procedure's first step applies the write lock to the running installation: the time is cleared at
+    once, with its audit entry, and no write is accepted from then on, before any restore or any later request."""
+    open_write_lock(cfg)
+    saved = open(cfg.write_lock_record_file).read()
+    client.get(PATH, headers=_core(cfg))                       # leaves a one-use number in force
+    assert _row_now(pool)["writes_until"] is not None and _row_now(pool)["nonce_hash"] is not None
+    assert cli.write_lock_before_restore(cfg) == 0
+    said = json.loads(capsys.readouterr().out)
+    assert said["locked"] is True and said["locked_in_database"] is True
+    row = _row_now(pool)
+    assert row["writes_until"] is None and row["nonce_hash"] is None          # no request in between made it so
+    with pool.tx(readonly=True) as tx:
+        why = tx.val("SELECT detail->>'why' FROM oap.audit_events WHERE category = 'write_lock.cleared' "
+                     "ORDER BY id DESC LIMIT 1")
+    assert "manual restore" in why
+    r = client.post("/api/v2/experiments", headers=world.h("alice"), json={"title": "x"})
+    assert _refused(r), r.text
+    # the database a restore puts back may hold an open window: no credential is current, so it stays locked
+    with pool.tx() as tx:
+        tx.run("UPDATE oap.write_lock SET writes_until = '2999-01-01Z'")
+    assert writelock.is_locked(pool, cfg)
+    assert _refused(client.post("/api/v2/experiments", headers=world.h("alice"), json={"title": "x"}))
+    _put_back(cfg, saved)
+
+
+def test_the_lock_comes_before_the_credentials_are_ended(pool, cfg, world, capsys, monkeypatch):
+    """If the protected record can't be changed, the installation is locked anyway and the step says it failed; if the
+    database can't be reached, every credential is still ended and the step says the lock wasn't applied there."""
+    open_write_lock(cfg)
+    saved = open(cfg.write_lock_record_file).read()
+    monkeypatch.setattr(writelock, "end_every_credential", lambda path: (_ for _ in ()).throw(OSError("read-only folder")))
+    assert cli.write_lock_before_restore(cfg) == 1
+    assert _row_now(pool)["writes_until"] is None
+    monkeypatch.undo()
+    _put_back(cfg, saved)
+    gone = type(cfg)(**{**cfg.__dict__, "database_url": "postgresql:///oap_no_such_database"})
+    assert cli.write_lock_before_restore(gone) == 1
+    out = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert out["locked_in_database"] is False and out["ended"]
+    assert writelock.read_record(cfg.write_lock_record_file)["current"] is None
+    _put_back(cfg, saved)
+
+
 def test_the_clock_rule(pool, cfg, world):
     num = writelock.parse_token(write_lock_token(cfg))[0]
     clock = FakeClock()

@@ -14,6 +14,9 @@ things would otherwise need a person at the server, and nobody can sign in to do
   * the sign-in provider (OAP_IDP_METADATA_URL): while the platform has no identity provider, that metadata source is
     added and fetched, and what it names is enabled, reading email, firstname and lastname.
 
+While the write lock or read_only is on (#103 R115 (3) (iii)), the Host's key step does only two things: replace the
+Host's own key, or make the first one on a new installation whose database has never had one (see host_key).
+
 Each step runs under its own advisory lock, so the two workers starting together do it once, and each does nothing when
 what it names is already there, so it runs on every start. A step that fails is logged and left for the next start: a
 provider that cannot be fetched never stops the platform starting. Every change is in the audit log, as the system.
@@ -71,18 +74,57 @@ def first_admin(pool, email):
         return uid
 
 
-def host_key(pool, pepper, key):
-    """A key of the Host's role whose HMAC is the one of OAP_HOST_KEY. Returns its id when one was made, else None."""
+def _limited(pool, cfg):
+    """Whether the write lock or read_only is on (#103 R115 (3) (iii)): then R82's step is held to its limits. An
+    installation whose state can't be read counts as locked."""
+    from . import writelock
+    from .people import site
+    try:
+        if writelock.is_locked(pool, cfg):
+            return True
+        with pool.tx(readonly=True) as tx:
+            return site.read_only_on(tx)
+    except Exception:  # noqa: BLE001 - an unknown state never means open
+        return True
+
+
+def _new_installation(tx, cfg):
+    """A new installation (#103 R115 (3) (iii), R72): no credential has ever been ended, in the protected record or in
+    the database (a manual restore marks them all, a replacement ends one), and its database has never had a key of the
+    Host's role, revoked ones included. One started from a backup isn't new."""
+    from . import writelock
+    rec = writelock.read_record(getattr(cfg, "write_lock_record_file", ""))
+    if rec is not None and rec["ended"]:
+        return False
+    if tx.val("SELECT 1 FROM oap.write_lock_credentials WHERE ended_at IS NOT NULL LIMIT 1"):
+        return False
+    return not tx.val("SELECT 1 FROM oap.key_limits WHERE role = 'host' LIMIT 1")
+
+
+def host_key(pool, pepper, key, cfg):
+    """A key of the Host's role whose HMAC is the one of OAP_HOST_KEY. Returns its id when one was made, else None.
+
+    While the write lock or read_only is on (#103 R115 (3) (iii)) the step can do only two things: replace the Host's own
+    key (one new key with the Host's role and nothing more, every earlier one of the name ended), or, on a NEW
+    installation whose database has never had a Host key, make the first one. Its audit entry is saved in the same
+    transaction, or no key is made or ended. An installation started from a backup gets no first key here."""
     key = (key or "").strip()
     if not apikeys.HOST_KEY_RE.match(key):
         if key:
             log.error("OAP_HOST_KEY is not 64 lowercase hex characters, so the Host's key was not registered")
         return None
     h = apikeys.digest(pepper, key)
+    limited = _limited(pool, cfg)
     with pool.tx() as tx:
         _locked(tx, 2)
         if tx.val("SELECT 1 FROM oap.api_keys k JOIN oap.key_limits l ON l.api_key_id = k.id AND l.role = 'host' "
                   "WHERE k.hash = :h AND k.revoked_at IS NULL", h=h):
+            return None
+        if limited and not tx.val("SELECT 1 FROM oap.key_limits WHERE role = 'host' LIMIT 1") \
+                and not _new_installation(tx, cfg):
+            log.error("the Host's first key was not made: the write lock or read_only is on and this installation is not "
+                      "new (it started from a backup, or its credentials were ended), so only a replacement of the "
+                      "Host's own key is allowed")
             return None
         team = _first_team(tx)
         if team is None:
@@ -200,7 +242,7 @@ def run(cfg, pool, pepper, fetcher=None):
         pass
     # #103 R93 (3): on an installation with a setup record, no provider is ever turned on automatically.
     steps = (("first_admin", lambda: first_admin(pool, cfg.first_admin_email)),
-             ("host_key", lambda: host_key(pool, pepper(), cfg.host_key)),
+             ("host_key", lambda: host_key(pool, pepper(), cfg.host_key, cfg)),
              ("first_records", lambda: bool(record) and handover_audit(pool, record)),
              ("sign_in_provider", lambda: [] if release else sign_in_provider(pool, cfg.idp_metadata_url, fetcher=fetcher)))
     for name, step in steps:
