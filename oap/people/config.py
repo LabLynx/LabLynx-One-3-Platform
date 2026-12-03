@@ -453,7 +453,8 @@ def _checked(tx, p, actor, record, body, entityid, certs_in_use, idp_id=None):
     """R93 (3): on an installation with a setup record, the request carries a good check of these exact values; audited."""
     from . import setup_record as SR
     email = tx.val("SELECT email FROM oap.users WHERE id = :u", u=p.user_id) if p.user_id else ""
-    check = SR.require_check(record, p, body, entityid, certs_in_use, changer_email=email)
+    # The values listed now, read in this same transaction: the setup record and its newest checked entries (R95 (6)).
+    check = SR.require_check(SR.with_entries(tx, record), p, body, entityid, certs_in_use, changer_email=email)
     audit.write(tx, actor, "idp.check", target="idp", new=check["way"],
                 detail=dict(check, idp_id=idp_id, entityid=entityid))
     return check

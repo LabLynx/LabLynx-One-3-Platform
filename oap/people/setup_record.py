@@ -12,6 +12,16 @@ installation without one (a demonstration or a test) is answered as 'unknown' an
 R95 (7): a site administrator's read shows, for each provider, whether its multi-factor values are listed, not listed
 or unknown, and never the confirmation itself.
 
+R95 (6): after setup, `oap provider-mfa-values` adds a checked entry beside the record (oap.provider_mfa_entries,
+auth/provider_mfa.py). with_entries() gives the record as the platform uses it: for each provider, the newest entry's
+values and confirmation replace what the file lists, and a provider the file doesn't name is added. The file itself is
+never changed. Every reader that decides on multi-factor values (the sign-in, the R93 (3) check, the R95 (7) read) reads
+the record through with_entries().
+
+R95 (1), (2): on an installation with a setup record, a sign-in counts only with one of the values listed for its own
+provider (listed_values). The process setting saml_mfa_classes never counts there, and a value that is known not to mean
+multi-factor (NOT_MFA) never counts, even if listed.
+
 R93 (3), AFTER SETUP: on an installation with a setup record, a provider is turned on, or a change to its certificate,
 address or identifier is used, only if the same request carries a check for those exact values:
 
@@ -52,6 +62,59 @@ def load(settings):
     return rec
 
 
+# AuthnContextClassRef values that never mean more than one factor: a password, over any transport, an earlier session or
+# nothing said. A provider that sends one of these without MFA (LabLynx OpenSocial sends PasswordProtectedTransport for a
+# sign-in without it, task 1177) is never counted as proving multi-factor, whatever a list says (#103 R95 (1)).
+NOT_MFA = frozenset((
+    "urn:oasis:names:tc:SAML:2.0:ac:classes:Password",
+    "urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport",
+    "urn:oasis:names:tc:SAML:2.0:ac:classes:PreviousSession",
+    "urn:oasis:names:tc:SAML:2.0:ac:classes:unspecified",
+    "urn:oasis:names:tc:SAML:2.0:ac:classes:InternetProtocol",
+    "urn:oasis:names:tc:SAML:2.0:ac:classes:InternetProtocolPassword",
+    "urn:oasis:names:tc:SAML:2.0:ac:classes:SecureRemotePassword",
+    "urn:oasis:names:tc:SAML:2.0:ac:classes:Kerberos",
+    "urn:oasis:names:tc:SAML:2.0:ac:classes:TLSClient",
+    "urn:oasis:names:tc:SAML:2.0:ac:classes:X509",
+    "urn:oasis:names:tc:SAML:2.0:ac:classes:PGP",
+    "urn:oasis:names:tc:SAML:2.0:ac:classes:SPKI",
+    "urn:oasis:names:tc:SAML:2.0:ac:classes:XMLDSig",
+))
+
+
+def with_entries(tx, record):
+    """The setup record as the platform uses it: each provider's newest checked entry (R95 (6)) in place of what the
+    file lists for it, and providers only an entry names added. None stays None. The file is never changed."""
+    if record is None:
+        return None
+    rows = tx.all("SELECT DISTINCT ON (provider) id, provider, mfa_values, confirmation FROM oap.provider_mfa_entries "
+                  "ORDER BY provider, id DESC")
+    if not rows:
+        return record
+    out = dict(record)
+    providers = [dict(pr) for pr in record.get("providers") or [] if isinstance(pr, dict)]
+    for r in rows:
+        pr = next((x for x in providers if x.get("entityid") == r["provider"]), None)
+        if pr is None:
+            pr = {"entityid": r["provider"]}
+            providers.append(pr)
+        pr["mfa_values"] = list(r["mfa_values"])
+        pr["mfa_confirmation"] = r["confirmation"]
+        pr["mfa_entry"] = r["id"]
+    out["providers"] = providers
+    return out
+
+
+def listed_values(record, entityid):
+    """The values that prove multi-factor for this provider (R95 (2), (6)): those listed, less any in NOT_MFA."""
+    pr = _provider(record or {}, entityid)
+    values = (pr or {}).get("mfa_values")
+    if not isinstance(values, list):
+        return ()
+    return tuple(str(v["value"]) for v in values
+                 if isinstance(v, dict) and v.get("value") and str(v["value"]) not in NOT_MFA)
+
+
 def _provider(record, entityid):
     for pr in record.get("providers") or []:
         if isinstance(pr, dict) and pr.get("entityid") == entityid:
@@ -63,10 +126,7 @@ def mfa_state(record, entityid):
     """'listed', 'not_listed' or 'unknown' (R95 (7))."""
     if record is None:
         return "unknown"
-    pr = _provider(record, entityid)
-    values = (pr or {}).get("mfa_values")
-    return "listed" if isinstance(values, list) and any(isinstance(v, dict) and v.get("value") for v in values) \
-        else "not_listed"
+    return "listed" if listed_values(record, entityid) else "not_listed"
 
 
 def _fp(pem):

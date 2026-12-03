@@ -49,7 +49,9 @@ def _with_mfa(shape, record):
 def list_idps(tx, p, record=None):
     _sysadmin(p)
     from ..auth.binding import first_provider
+    from . import setup_record as SR
     first = first_provider(tx)
+    record = SR.with_entries(tx, record)
     return [_with_mfa(_idp_shape(r, first), record) for r in tx.all("SELECT * FROM oap.idps ORDER BY id")]
 
 
@@ -59,7 +61,8 @@ def get_idp(tx, p, idp_id, record=None):
     if r is None:
         raise errors.not_found()
     from ..auth.binding import first_provider
-    return _with_mfa(_idp_shape(r, first_provider(tx)), record)
+    from . import setup_record as SR
+    return _with_mfa(_idp_shape(r, first_provider(tx)), SR.with_entries(tx, record))
 
 
 def list_idp_sources(tx, p):
