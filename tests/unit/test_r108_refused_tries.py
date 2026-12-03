@@ -21,6 +21,7 @@ from oap.api import deps
 
 from test_access_recording import ENTRIES, _fail, sealed  # noqa: F401  (sealed is a fixture)
 from test_charter_v11_gaps import _top
+from test_write_lock import PATH, _core, _lock_now, locked  # noqa: F401  (locked is a fixture)
 
 UTC = dt.timezone.utc
 
@@ -176,3 +177,21 @@ def test_only_the_protected_role_removes_and_only_after_the_chosen_time(pool, cf
     finally:
         cfg.refused_keep_days = 0
         cfg.refused_remover_url = ""
+
+
+def test_a_request_the_write_lock_refuses_is_a_refused_try_for_every_credential(client, pool, world, locked):
+    top = _top_id(pool)
+    r = client.post("/api/v2/experiments", headers=world.h("alice"), json={"title": "locked?"})
+    assert r.status_code == 403
+    rows = _mine(pool, top)
+    assert [x["kind"] for x in rows] == [refused.KIND_WRITE_LOCK] and rows[0]["who_kind"] == "key"
+    assert rows[0]["route"] == "POST /api/v2/{kind:kind}"
+
+
+def test_a_refused_set_of_the_write_lock_is_a_refused_try(client, pool, cfg, world):
+    from conftest import open_write_lock
+    top = _top_id(pool)
+    r = client.put(PATH, headers=_core(cfg), json={"writes_until": "now", "number": "an old number"})
+    assert r.status_code == 403
+    assert [x["kind"] for x in _mine(pool, top)] == [refused.KIND_WRITE_LOCK_SET]
+    open_write_lock(cfg)

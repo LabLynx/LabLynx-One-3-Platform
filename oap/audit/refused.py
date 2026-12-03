@@ -41,10 +41,11 @@ KIND_NOT_RECORDED = "not_recorded"                # refused because R107 (4) cou
 KIND_WRITE_LOCK = "write_lock"                    # refused by the installation write lock (R115)
 KIND_READ_ONLY = "read_only"
 KIND_SIGNIN = "signin"                            # a refused sign-in (R95 (3), R113 (2))
+KIND_WRITE_LOCK_SET = "write_lock_set"            # a refused set of the installation write lock (R115 (5))
 KIND_PERMISSION = "permission"                    # any other refusal of a credential
 KIND_LOCK_AUDIT_UNSAVED = "lock_audit_unsaved"    # a refused set of an earlier lock whose audit entry can't be saved (R115 (5))
 KINDS = (KIND_UNKNOWN_CREDENTIAL, KIND_SESSION_ENDED, KIND_CLOSED_ROUTE, KIND_NOT_OPENABLE, KIND_NOT_RECORDED,
-         KIND_WRITE_LOCK, KIND_READ_ONLY, KIND_SIGNIN, KIND_PERMISSION, KIND_LOCK_AUDIT_UNSAVED)
+         KIND_WRITE_LOCK, KIND_WRITE_LOCK_SET, KIND_READ_ONLY, KIND_SIGNIN, KIND_PERMISSION, KIND_LOCK_AUDIT_UNSAVED)
 
 KEEP_UNSAVED = 1000
 _lock = threading.Lock()
@@ -154,6 +155,8 @@ def classify(status, message, *, reading_record=False):
         return KIND_SESSION_ENDED if message == deps.SESSION_ENDED else KIND_UNKNOWN_CREDENTIAL
     if status == 404:
         return KIND_NOT_OPENABLE if reading_record else None
+    if status == 403 and (message or "").startswith(("The set is refused", "The set needs the newest number")):
+        return KIND_WRITE_LOCK_SET
     if status == 423 or message == writelock.LOCKED_MESSAGE:
         return KIND_WRITE_LOCK
     if status == 503 and message == "This can't be shown: the access could not be recorded.":
