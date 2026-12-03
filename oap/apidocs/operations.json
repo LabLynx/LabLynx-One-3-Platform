@@ -2155,7 +2155,7 @@
   "summary": "One answer for the extra fields of an area",
   "who": "read (permission engine filter applied first): the live records the caller may read; a site-scope key all of them",
   "lock": "open",
-  "access": "none",
+  "access": "report",
   "audited": [],
   "params": "team",
   "body": "",
