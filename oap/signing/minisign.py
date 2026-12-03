@@ -23,6 +23,7 @@ import os
 import struct
 
 from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
@@ -32,6 +33,16 @@ OPSLIMIT = 1 << 21
 MEMLIMIT = 1 << 27
 MIN_PASSPHRASE = 12
 
+# R100 (4): a new key is sealed with Argon2id (RFC 9106, version 0x13), never with less than the minimum the OWASP
+# Password Storage Cheat Sheet gives for it (19 MiB of memory, 2 iterations, 1 lane), and with stronger values here.
+# The key file records the function and its three values, so a reader checks them and a weaker one is refused (A130).
+# LabLynx OAP's own sealed form: "Ed" | "A2" | "B2" | salt (32) | memory in KiB (4, LE) | iterations (4, LE) |
+# lanes (4, LE) | sealed (104), sealed as for scrypt keys. The stock minisign tool reads only the scrypt form, so it
+# can't open an Argon2id key; the signatures and public keys stay in minisign's format and verify with the tool.
+ARGON2_STANDARD = "Argon2id (RFC 9106, v1.3); OWASP Password Storage Cheat Sheet minimum m=19456 KiB, t=2, p=1"
+ARGON2_MIN = {"memory_kib": 19456, "iterations": 2, "lanes": 1}
+ARGON2_NEW = {"memory_kib": 65536, "iterations": 3, "lanes": 1}
+
 
 class BadPassphrase(Exception):
     pass
@@ -39,6 +50,48 @@ class BadPassphrase(Exception):
 
 class FormatError(ValueError):
     pass
+
+
+class WeakKey(ValueError):
+    """A key's protection is below the standard (R100 (4)): refused."""
+
+
+def check_argon2(memory_kib, iterations, lanes):
+    """Refuse values below the minimum, and the nonsense a damaged file may hold."""
+    if (not all(isinstance(v, int) for v in (memory_kib, iterations, lanes))
+            or memory_kib < ARGON2_MIN["memory_kib"] or iterations < ARGON2_MIN["iterations"]
+            or lanes < ARGON2_MIN["lanes"]):
+        raise WeakKey("The key's protection is weaker than the standard: Argon2id with at least %d KiB of memory, "
+                      "%d iterations and %d lane." % (ARGON2_MIN["memory_kib"], ARGON2_MIN["iterations"],
+                                                     ARGON2_MIN["lanes"]))
+    if memory_kib > (1 << 22) or iterations > 64 or lanes > 16:
+        raise FormatError("The key file's Argon2id values are out of range.")
+
+
+def _argon2(passphrase, salt, memory_kib, iterations, lanes, length):
+    check_argon2(memory_kib, iterations, lanes)
+    return Argon2id(salt=salt, length=length, iterations=iterations, lanes=lanes,
+                    memory_cost=memory_kib).derive(passphrase.encode("utf-8"))
+
+
+def key_protection(text):
+    """What a secret key file says about how it is sealed: {"function", "memory_kib", "iterations", "lanes",
+    "meets_standard", "label"}. A scrypt key (made before R100) is labeled for what it is and is never changed."""
+    blob, _ = _b64line(text, 1)
+    if blob[:2] == b"Ed" and blob[2:4] == b"A2":
+        m, t, p = struct.unpack("<III", blob[38:50])
+        try:
+            check_argon2(m, t, p)
+            ok = True
+        except (WeakKey, FormatError):
+            ok = False
+        return {"function": "argon2id", "memory_kib": m, "iterations": t, "lanes": p, "meets_standard": ok,
+                "label": "Argon2id, m=%d KiB, t=%d, p=%d%s" % (m, t, p, "" if ok else " (below the standard)")}
+    if blob[:4] == b"EdSc":
+        ops, mem = struct.unpack("<QQ", blob[38:54])
+        return {"function": "scrypt", "opslimit": ops, "memlimit": mem, "meets_standard": False,
+                "label": "scrypt (made before the Argon2id standard; still works)"}
+    raise FormatError("not a recognized secret key file")
 
 
 def _scrypt_params(opslimit, memlimit):
@@ -94,7 +147,26 @@ class KeyPair:
         return ("untrusted comment: minisign public key %s\n%s\n"
                 % (self.key_id_hex, base64.b64encode(b"Ed" + self.key_id + self.public).decode()))
 
-    def secret_file(self, passphrase, opslimit=OPSLIMIT, memlimit=MEMLIMIT):
+    def secret_file(self, passphrase, memory_kib=None, iterations=None, lanes=None):
+        """A new key file, sealed with Argon2id; values below the standard are refused (WeakKey)."""
+        if len(passphrase or "") < MIN_PASSPHRASE:
+            raise BadPassphrase("The passphrase needs at least %d characters." % MIN_PASSPHRASE)
+        m = ARGON2_NEW["memory_kib"] if memory_kib is None else memory_kib
+        t = ARGON2_NEW["iterations"] if iterations is None else iterations
+        p = ARGON2_NEW["lanes"] if lanes is None else lanes
+        check_argon2(m, t, p)
+        salt = os.urandom(32)
+        sk = self.seed + self.public
+        checksum = hashlib.blake2b(b"Ed" + self.key_id + sk, digest_size=32).digest()
+        plain = self.key_id + sk + checksum
+        sealed = _xor(plain, _argon2(passphrase, salt, m, t, p, len(plain)))
+        blob = b"Ed" + b"A2" + b"B2" + salt + struct.pack("<III", m, t, p) + sealed
+        return ("untrusted comment: LabLynx OAP encrypted secret key (argon2id m=%d t=%d p=%d)\n%s\n"
+                % (m, t, p, base64.b64encode(blob).decode()))
+
+    def secret_file_scrypt(self, passphrase, opslimit=OPSLIMIT, memlimit=MEMLIMIT):
+        """The older minisign form (scrypt), kept so the stock tool can open a key and so tests can make the keys
+        that were made before R100. A new key made for a person is never sealed this way."""
         if len(passphrase or "") < MIN_PASSPHRASE:
             raise BadPassphrase("The passphrase needs at least %d characters." % MIN_PASSPHRASE)
         salt = os.urandom(32)
@@ -127,11 +199,19 @@ def generate():
 def open_secret(text, passphrase):
     """The key pair inside a secret key file; BadPassphrase when the checksum does not match."""
     blob, _ = _b64line(text, 1)
+    if len(blob) == 2 + 2 + 2 + 32 + 12 + 104 and blob[:2] == b"Ed" and blob[2:4] == b"A2" and blob[4:6] == b"B2":
+        salt = blob[6:38]
+        m, t, p = struct.unpack("<III", blob[38:50])
+        plain = _xor(blob[50:], _argon2(passphrase or "", salt, m, t, p, 104))
+        return _unseal(plain)
     if len(blob) != 2 + 2 + 2 + 32 + 16 + 104 or blob[:2] != b"Ed" or blob[2:4] != b"Sc" or blob[4:6] != b"B2":
         raise FormatError("not a minisign Ed25519 secret key sealed with scrypt")
     salt = blob[6:38]
     opslimit, memlimit = struct.unpack("<QQ", blob[38:54])
-    plain = _xor(blob[54:], _kdf(passphrase or "", salt, opslimit, memlimit, 104))
+    return _unseal(_xor(blob[54:], _kdf(passphrase or "", salt, opslimit, memlimit, 104)))
+
+
+def _unseal(plain):
     key_id, sk, checksum = plain[:8], plain[8:72], plain[72:]
     if hashlib.blake2b(b"Ed" + key_id + sk, digest_size=32).digest() != checksum:
         raise BadPassphrase("Wrong passphrase.")

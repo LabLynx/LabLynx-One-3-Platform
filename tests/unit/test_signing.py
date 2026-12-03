@@ -71,7 +71,7 @@ def _tool_verifies(tmp_path, data, sig_text, pub_text):
 def test_minisign_formats_round_trip_and_refuse_a_wrong_passphrase():
     kp = minisign.generate()
     sec = kp.secret_file(PASS)
-    assert sec.startswith("untrusted comment: minisign encrypted secret key\n")
+    assert sec.startswith("untrusted comment: LabLynx OAP encrypted secret key (argon2id")
     again = minisign.open_secret(sec, PASS)
     assert (again.key_id, again.seed, again.public) == (kp.key_id, kp.seed, kp.public)
     with pytest.raises(minisign.BadPassphrase):
@@ -90,7 +90,7 @@ def test_the_stock_minisign_tool_reads_what_the_oap_writes_and_the_reverse(tmp_p
     kp = minisign.generate()
     assert _tool_verifies(tmp_path, b"payload\n", kp.sign(b"payload\n", "tc"), kp.public_file())
     assert not _tool_verifies(tmp_path, b"payload!\n", kp.sign(b"payload\n", "tc"), kp.public_file())
-    (tmp_path / "k.key").write_text(kp.secret_file(PASS))
+    (tmp_path / "k.key").write_text(kp.secret_file_scrypt(PASS))
     (tmp_path / "o.txt").write_bytes(b"signed by the tool\n")
     r = subprocess.run([MINISIGN, "-S", "-s", str(tmp_path / "k.key"), "-m", str(tmp_path / "o.txt"), "-t", "x"],
                        input=PASS + "\n", capture_output=True, text=True, timeout=60)

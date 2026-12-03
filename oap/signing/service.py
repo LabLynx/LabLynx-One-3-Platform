@@ -32,7 +32,7 @@ from ..people import config as C
 from ..perms import engine
 from ..records import kinds as K
 from ..records import service as S
-from . import minisign, tsa
+from . import minisign, trust, tsa
 
 MEANINGS = {10: "Approval", 20: "Authorship", 30: "Responsibility", 40: "Review", 50: "Safety"}
 REQUEST_SIGN = 40
@@ -53,13 +53,16 @@ def create_key(tx, p, actor, body):
     if not isinstance(passphrase, str) or len(passphrase) < minisign.MIN_PASSPHRASE:
         raise errors.bad("The passphrase needs at least %d characters." % minisign.MIN_PASSPHRASE)
     kp = minisign.generate()
+    sec = kp.secret_file(passphrase)                  # Argon2id at the standard's values (R100 (4)); weaker is refused
+    prot = minisign.key_protection(sec)
     old = tx.all("SELECT id FROM oap.sig_keys WHERE user_id = :u AND state = 1 FOR UPDATE", u=p.user_id)
     tx.run("UPDATE oap.sig_keys SET state = 2 WHERE user_id = :u AND state = 1", u=p.user_id)
     kid = tx.val("INSERT INTO oap.sig_keys (user_id, key_id, pubkey, privkey_enc, type, state) "
                  "VALUES (:u, :k, :pub, :sec, 1, 1) RETURNING id", u=p.user_id, k=kp.key_id_hex,
-                 pub=kp.public_file(), sec=kp.secret_file(passphrase))
+                 pub=kp.public_file(), sec=sec)
     audit.write(tx, actor, "user.sigkey_create", target="sig_keys", new=kp.key_id_hex,
-                detail={"sig_key_id": kid, "archived": [r["id"] for r in old]})
+                detail={"sig_key_id": kid, "archived": [r["id"] for r in old], "protection": prot["label"],
+                      "standard": minisign.ARGON2_STANDARD})
     return kid
 
 
@@ -116,6 +119,8 @@ def sign(tx, cfg, p, actor, kind, rec_id, body, base_url):
         kp = minisign.open_secret(key["privkey_enc"], passphrase)
     except minisign.BadPassphrase:
         raise errors.bad("Wrong passphrase for your signature key.")
+    except (minisign.WeakKey, minisign.FormatError) as ex:
+        raise errors.bad(str(ex))
     me = tx.one("SELECT firstname, lastname, email FROM oap.users WHERE id = :u", u=p.user_id)
     now = dt.datetime.now(dt.timezone.utc)
     rec = R.records(tx, p, kind, [rec_id], base_url)[0]
@@ -183,6 +188,8 @@ def timestamp(pool, cfg, p, actor, kind, rec_id, base_url):
         url, login, password, ca, name = authority(tx, cfg)
         if not url:
             raise errors.bad("No timestamping authority is configured on this site (ts_url).")
+        if not ca and trust.required(tx):                 # R100 (2): the site requires trusted timestamps
+            raise errors.bad(trust.REFUSAL)
         limit = int(str(C.value(tx, "ts_limit", "0") or "0") or 0)
         balance = int(str(C.value(tx, "ts_balance", "0") or "0") or 0)
         if limit > 0 and balance <= 0:
@@ -236,7 +243,10 @@ def _timestampable(tx, p, kind, rec_id, for_update=False):
 def authority_or_none(tx, cfg):
     """authority() for the nightly job: (None, why) instead of an error."""
     try:
-        return authority(tx, cfg), None
+        values = authority(tx, cfg)
+        if values[0] and not values[3] and trust.required(tx):      # R100 (2): no certificate, no new timestamp
+            return None, trust.REFUSAL
+        return values, None
     except errors.OAPError as ex:
         return None, ex.message
 
