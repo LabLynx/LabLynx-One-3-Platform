@@ -204,9 +204,24 @@ isn't a route, it works while the installation is read-only.
 
 **Email addresses and accounts (#103 R116).** At handover, tell the customer's named contact two things in plain words:
 never give an email address that belonged to one person to a different person, and turn off a person's account in
-LabLynx.One 3 when that person leaves. Write in the setup record the contact's name, the date and that they were told.
-This is the customer's own practice. The product doesn't check it, and it doesn't remove the risk of matching accounts
-by email address.
+LabLynx.One 3 when that person leaves. Write in the setup record the contact's name, the date and that they were told
+(`told_email_rules`: `told`, `told_by`, `told_at`). The handover check refuses to hand over an installation whose record
+doesn't say so. It checks only that the record says it, not what the customer does afterward: the practice is the
+customer's own, and it doesn't remove the risk of matching accounts by email address.
+
+**The handover check (#103 R93 (2), R95 (4), R97 (5)).** Run `oap handover-check` before you hand an installation over. It
+changes nothing. It reads the setup record and the database and names each check that failed, without showing a value;
+the installation is handed over only when it prints `"ready": true`. The record must hold: the installation's name, its
+LabLynx.One address and its separate LabLynx OAP address, the client name, the application's own address and that LimStudio
+makes its DNS record; who did the setup, who asked for and approved the choice, and who checked the record and when (never
+only the person who did the setup); the customer's named contact confirming the provider and the first administrator, and
+what they were told; the provider and how it was checked, with the multi-factor values it sends; the first administrator
+and the customer's confirmation of that person; whether new accounts start waiting for approval; the requesters and
+approvers; the customer's emergency process (name, owner, date, and that it uses access grants); and the test sign-ins made
+with and without multi-factor proof. The record holds no password and no private key. The database must show the first
+administrator signed in through the record's provider, only that provider turned on, its values listed, each approver's
+test code received (`oap grant-test-code`), and no built-in provider or administrator. A release image doesn't start at all
+without a record that passes the checks it can make before starting, and without the safer session cookie form.
 
 ## Keeping records
 

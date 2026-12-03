@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-"""An installation's setup record, and what the sign-in provider routes take from it (#103 R93 (2), (3); R95 (2), (7)).
+"""An installation's setup record (its contents and the handover check are in handover.py), and what the sign-in provider routes take from it (#103 R93 (2), (3); R95 (2), (7)).
 
 The setup record is a JSON file on the server, named by the process setting OAP_SETUP_RECORD_FILE. No application, Host
 key or API route can change it; the platform only reads it. A release installation always has one (R93 (2)); an

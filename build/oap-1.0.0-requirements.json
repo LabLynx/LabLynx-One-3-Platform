@@ -128,7 +128,11 @@
    ]
   },
   "R92": {
-   "checks": []
+   "checks": [],
+   "partial": [
+    "tests/unit/test_r93_handover.py::"
+   ],
+   "still_owed": "The handover check and setup record it waits on are built (R93, handover.py); the last-administrator rule (2) and the rest of R92 are not built."
   },
   "R93": {
    "checks": [],
@@ -136,9 +140,10 @@
     "tests/unit/test_r93_r95_provider_check.py::test_turning_on_a_provider_without_a_good_check_is_refused_and_changes_nothing",
     "tests/unit/test_r93_r95_provider_check.py::test_a_good_check_turns_it_on_is_audited_names_it_for_first_sign_ins_and_a_new_cert_needs_a_new_check",
     "tests/unit/test_r93_r95_provider_check.py::test_a_refresh_bringing_an_enabled_provider_unchecked_values_is_refused_whole",
-    "tests/unit/test_r93_r95_provider_check.py::test_with_a_setup_record_start_turns_no_provider_on"
+    "tests/unit/test_r93_r95_provider_check.py::test_with_a_setup_record_start_turns_no_provider_on",
+    "tests/unit/test_r93_handover.py::"
    ],
-   "still_owed": "R93 (1), (2), (4) to (11): no built-in choice proved on release images, the setup record's contents and handover check, the first administrator's check, approval and end dates (5.9); (3) is built",
+   "still_owed": "R93 (1): no built-in choice shown on the release images (the release flag is staged into api and worker contexts by tools/release/image_context.py; the image itself is not built here, no docker); (4a) approval and end dates (step 5.9, unmerged); (5) the start-up check is built for the record and the cookie form, and refuses before migrate, the worker and the API start; (6) 'a built-in value is never accepted' after setup is checked only by the handover check, not at every later start; (7) the restore and update checks of the record against every provider and account, the refusal of an update from 0.2.0 or 0.3.x, and the one-time demo copy rules; (11) approver of the first credential use checked against the record's checker; (12) the approval of both first manifest fingerprints. Built: (2) the record's contents (installation, addresses, client name, application address, DNS by LimStudio, who set up, asked, approved and checked, the customer contact's confirmation, what the contact was told, the two email-address rules told (C37), the provider and its check, the first administrator and the customer's confirmation, the approval default, requesters and approvers, the emergency process, test sign-ins), no secret in the record, and the handover check (`oap handover-check`: record, first administrator signed in through the record's provider, only that provider on, values listed, each approver's test code received, test sign-ins with and without proof, no built-in provider or administrator); (3) the provider check; (5) and (5a).",
    "decision": "SR-1 (docs/design/decisions.json): the checks of R93 (3) apply on an installation with a setup record (OAP_SETUP_RECORD_FILE); one without keeps its present rules. Accepted as Claude's decision by the main session, 2026-12-02."
   },
   "R94": {
@@ -155,7 +160,8 @@
     "tests/unit/test_r93_r95_provider_check.py::test_a_provider_whose_multi_factor_values_arent_listed_cant_be_turned_on",
     "tests/unit/test_r93_r95_provider_check.py::test_the_read_says_listed_not_listed_or_unknown_and_never_the_confirmation",
     "tests/unit/test_provider_mfa_values.py::",
-    "tests/unit/test_r108_signin_refusals.py::"
+    "tests/unit/test_r108_signin_refusals.py::",
+    "tests/unit/test_r93_handover.py::"
    ],
    "still_owed": "(3) is built: a refused sign-in is a refused try in R108's store (tests/unit/test_r108_signin_refusals.py), kept with the other (3) checks as partial until (4)'s part is merged; (4) and R93 (2): the setup record's contents and the handover check that refuses a provider with no listed proof and records the test sign-ins with and without it (5.9); (6): the write lock's state (R115, step 5.11) for the rules that apply only while it is on (built against a stand-in, auth/provider_mfa.WRITE_LOCK_ON); whether LabLynx OpenSocial's values are recorded in a customer's setup record is a fact for each installation (task 1168 q7 answered by Umar, task 1177 #444). Built: (1) and (2) the sign-in counts only the values listed for its own provider in the setup record or its newest checked entry, never the process setting, never a value that never means multi-factor; (3) fresh sign-in; (4) a provider with no listed values signs nobody in; (5) nothing turns it off; (6) oap provider-mfa-values under an approved grant that names the command and every detail, add-only, audited, refused whole on any difference, never with an entry last changed by a grant's key; (7) the read."
   },
@@ -163,7 +169,11 @@
    "checks": []
   },
   "R97": {
-   "checks": []
+   "checks": [],
+   "partial": [
+    "tests/unit/test_r93_handover.py::"
+   ],
+   "still_owed": "R97 (5): built: the record holds the emergency process (name, owner, date, uses grants) and the handover check refuses without it (test_r93_handover.py). Left: the rest of R97 (the test that no account, key, role, setting or route kept by LabLynx can read hosted records)."
   },
   "R98": {
    "checks": []
@@ -237,9 +247,10 @@
    "partial": [
     "tests/unit/test_access_grants.py::",
     "tests/unit/test_write_lock.py::test_3a_e_a_grants_key_makes_only_the_changes_its_grant_names",
-    "tests/unit/test_provider_mfa_values.py::"
+    "tests/unit/test_provider_mfa_values.py::",
+    "tests/unit/test_r93_handover.py::"
    ],
-   "still_owed": "R114 (1): matching a use against a grant's details for the provider routes under the write lock (R115 (3a) (e), C55); (8) (b): a way of sending codes other than the installation's own mail; the handover check that each approver's test code was received (R93 (2), A131). Built: the record, matching the use of oap provider-mfa-values against every detail its grant names (R95 (6)), the five routes, the six commands, mint-key --grant, the end at the end time decided on every request, the proof of (9), the setup test code, USR-03 and USR-04 matched against the grant's details under the write lock, the R115 (9) marks (step 5.11), and each use recorded as R107 says (step 5.10)."
+   "still_owed": "R114 (1): matching a use against a grant's details for the provider routes under the write lock (R115 (3a) (e), C55); (8) (b): a way of sending codes other than the installation's own mail; (built in handover.py: the handover check that each approver's test code was received). Built: the record, matching the use of oap provider-mfa-values against every detail its grant names (R95 (6)), the five routes, the six commands, mint-key --grant, the end at the end time decided on every request, the proof of (9), the setup test code, USR-03 and USR-04 matched against the grant's details under the write lock, the R115 (9) marks (step 5.11), and each use recorded as R107 says (step 5.10)."
   },
   "R115": {
    "checks": [],
@@ -252,7 +263,12 @@
    "still_owed": "R115 (3): the package routes work under the lock only for sealed packages of the 3 stack and of LabLynx OAP at a version the two sealed records list (#111 R67 (1)); those records aren't held yet, so the package routes stay closed while locked (PKG-10, the Host's reports, is open); X-28's key replacement of the two application keys (3) names ((i), (ii)) and its answer with no key aren't built, so every use of X-28 is refused while locked; (iii) R82's start-up step under the lock. (3a) (a): the route that refuses an account (R113), which the catalog doesn't name yet; (e): replacing a failed provider with a grant's key (C55), so a grant's key is refused on the provider routes. (4): Core's service account alone reading the credential's protected place (#111 R72, the install's setup); the first use's approver is taken as entered, not checked against the setup record (R93 (2)). (5): an earlier set whose audit entry can't be saved, and the refused tries, go to R108's add-only store with an alarm (R108 isn't built; today each is an audit row, and an earlier set without its entry is refused). (6): an automatic rollback (#111 R11, R68) keeping the time; the manual restore procedure running write-lock-before-restore first; refusing the first start until the first credential is complete (#111 R72 (5)). (7): Overview's 48-hour warning and each site administrator's one notice at sign-in. (11): the demo's step (C52), which conflicts with the Charter and isn't built until that's cleared. Built: the one time and its row (0028), a new installation locked, every write route refused for every credential (sessions, keys, site-scope keys, acting keys, jobs, write_exempt, site administrators), reads and (3)'s routes open, (3a) (a) to (e) checked whole for USR-03, USR-04, CFG-02, the provider routes and KEY-03, no account at sign-in (R78), sign-in-binding refused, background jobs wait, GET and PUT for Core's credential with the one-use number and the 25-second rule, the issue time, the protected credential record and its clear, the clock rule (counter, restart, a minute with no save), each set, refusal, clear and end audited, X-25's lock state, read_only kept for when the lock ends, the setup command (first use and a later use under a grant, and the issue-time reset), every catalog entry marked and the code agreeing (9), the access-recording route X-52 (R107 (10)) open."
   },
   "R116": {
-   "checks": []
+   "checks": [],
+   "partial": [
+    "tests/unit/test_r93_handover.py::",
+    "tests/unit/test_r116_guides.py::"
+   ],
+   "still_owed": "R116 (2): built: the record's told_email_rules field and the handover refusal (test_r93_handover.py, test_r116_guides.py). R116 (1) and (3) are the guides' own checks."
   },
   "R117": {
    "checks": [],

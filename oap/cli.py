@@ -40,6 +40,7 @@
     oap sweep-files [--dry-run] [--grace-hours N]
                                    remove stored blobs no file_blobs row names, older than the grace
                                    period (the weekly worker job does the same)
+    oap handover-check             reads the setup record and the database and names each check that failed; changes nothing
     oap worker [--once] [--seconds N]
                                    the background worker: schedules and jobs, one at a time;
                                    stops cleanly on SIGTERM; --once runs what is due and stops
@@ -317,6 +318,19 @@ def provider_mfa_values(cfg, args):
         pool.close()
 
 
+def handover_check_command(cfg):
+    """`oap handover-check` (#103 R93 (2)): reads the record and the database, changes nothing, and names each check that
+    failed without showing a value. Exit 0 only when the installation can be handed over."""
+    from .people import handover
+    pool = db.Pool(cfg.db_params(), size=1)
+    try:
+        problems = handover.handover_check(pool, cfg)
+    finally:
+        pool.close()
+    print(json.dumps({"ready": not problems, "failed": [{"check": c, "why": w} for c, w in problems]}, indent=1))
+    return 0 if not problems else 1
+
+
 def write_lock_before_restore(cfg):
     """The first step of a manual restore (#103 R115 (6), #111 R72): before it changes anything, every write-lock
     credential made until now is marked ended in the protected credential record, which no restore changes."""
@@ -587,6 +601,7 @@ def main(argv=None):
     wl.add_argument("--grant", type=int)
     wl.add_argument("--reset-issue-time", action="store_true")
     sub.add_parser("write-lock-before-restore")
+    sub.add_parser("handover-check")
     gt = sub.add_parser("grant-test-code")
     gt.add_argument("--approver", required=True)
     gt.add_argument("--enter", action="store_true")
@@ -595,6 +610,12 @@ def main(argv=None):
     params = cfg.db_params()
 
     if args.cmd in ("migrate", "worker"):
+        from .people import handover      # #103 R93 (5): checked before the database is touched
+        try:
+            handover.start_check(cfg)
+        except handover.HandoverRefused as ex:
+            print(str(ex))
+            return 1
         # The container starts (the api's entry runs migrate; the worker's command is worker): the database may be
         # restarting in the same stack update, so wait for it instead of exiting. The wait's one line per try goes to
         # the JSON log on standard error (without this the CLI had no handler and the lines were dropped).
@@ -697,6 +718,8 @@ def main(argv=None):
         return provider_mfa_values(cfg, args)       # not a route: works with the write lock on, as R95 (6) says
     elif args.cmd == SETUP_COMMAND:
         return setup_write_lock_credential(cfg, args)
+    elif args.cmd == "handover-check":
+        return handover_check_command(cfg)
     elif args.cmd == "write-lock-before-restore":
         return write_lock_before_restore(cfg)
     elif args.cmd.startswith("grant-"):

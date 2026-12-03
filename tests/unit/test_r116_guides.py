@@ -42,3 +42,9 @@ def test_the_admin_guide_says_who_approves_and_what_an_end_date_means():
     assert "nobody can do either for their own account" in text
     assert "the end of that day in the installation's time zone" in text
     assert "told only that they can't sign in, never which reason" in text
+
+
+def test_the_install_guide_says_what_the_handover_check_does_and_does_not_check():
+    text = _read("install-guide.md")
+    assert "refuses to hand over an installation whose record doesn't say so" in text
+    assert "oap handover-check" in text and "`told_email_rules`" in text

@@ -221,7 +221,8 @@
     "oap/worker/runner.py",
     "oap/worker/schedules.py",
     "oap/writelock.py",
-    "oap/xmlsafe.py"
+    "oap/xmlsafe.py",
+    "oap/release_flag.txt"
    ],
    "copies": [
     {
@@ -428,7 +429,8 @@
     "oap/worker/runner.py",
     "oap/worker/schedules.py",
     "oap/writelock.py",
-    "oap/xmlsafe.py"
+    "oap/xmlsafe.py",
+    "oap/release_flag.txt"
    ],
    "copies": [
     {

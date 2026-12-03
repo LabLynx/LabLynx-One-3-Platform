@@ -19,6 +19,17 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from oap import cli  # noqa: E402
 from oap.auth import apikeys, grants, sessions  # noqa: E402
 
+
+@pytest.fixture(scope="module", autouse=True)
+def _setup_record_checked_elsewhere():
+    """This file tests another requirement with a short setup record; the record's completeness and the start-up
+    refusal are tested in test_r93_handover.py (#103 R93 (2), (5))."""
+    from oap.people import handover
+    mp = pytest.MonkeyPatch()
+    mp.setattr(handover, "start_check", lambda cfg: None)
+    yield
+    mp.undo()
+
 UTC = dt.timezone.utc
 
 

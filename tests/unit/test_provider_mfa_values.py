@@ -27,6 +27,17 @@ from conftest import open_write_lock  # noqa: E402
 from saml_idp_local import LocalIdP, make_keypair, write_keypair  # noqa: E402
 from urllib.parse import parse_qs, urlparse  # noqa: E402
 
+
+@pytest.fixture(scope="module", autouse=True)
+def _setup_record_checked_elsewhere():
+    """This file tests another requirement with a short setup record; the record's completeness and the start-up
+    refusal are tested in test_r93_handover.py (#103 R93 (2), (5))."""
+    from oap.people import handover
+    mp = pytest.MonkeyPatch()
+    mp.setattr(handover, "start_check", lambda cfg: None)
+    yield
+    mp.undo()
+
 BASE = "https://testserver"
 SP_ENTITY = BASE + "/auth/saml/metadata"
 ACS = BASE + "/auth/saml/acs"
