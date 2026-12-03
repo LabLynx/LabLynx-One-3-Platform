@@ -1,0 +1,27 @@
+{
+ "_source": "Lucide 0.460.0 (lucide-static), ISC License, the same glyphs as admin/vendor/icons.svg (text in admin/vendor/third-party-notices.txt). Only the glyphs the Manual layout draws; the built file carries them inline so it opens offline. SPDX-License-Identifier: AGPL-3.0-only for this file's own selection; the glyphs keep their ISC license.",
+ "magnifying-glass": {
+  "vb": "0 0 24 24",
+  "svg": "<circle cx=\"11\" cy=\"11\" r=\"8\"/><path d=\"m21 21-4.3-4.3\"/>"
+ },
+ "xmark": {
+  "vb": "0 0 24 24",
+  "svg": "<path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/>"
+ },
+ "chevron-up": {
+  "vb": "0 0 24 24",
+  "svg": "<path d=\"m18 15-6-6-6 6\"/>"
+ },
+ "chevron-down": {
+  "vb": "0 0 24 24",
+  "svg": "<path d=\"m6 9 6 6 6-6\"/>"
+ },
+ "file-pdf": {
+  "vb": "0 0 24 24",
+  "svg": "<path d=\"M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z\"/><path d=\"M14 2v4a2 2 0 0 0 2 2h4\"/>"
+ },
+ "bars": {
+  "vb": "0 0 24 24",
+  "svg": "<line x1=\"4\" x2=\"20\" y1=\"12\" y2=\"12\"/><line x1=\"4\" x2=\"20\" y1=\"6\" y2=\"6\"/><line x1=\"4\" x2=\"20\" y1=\"18\" y2=\"18\"/>"
+ }
+}

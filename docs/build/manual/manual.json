@@ -1,0 +1,7 @@
+{
+ "_what": "The Manual layout the Platform's guides are built with. The build refuses a template whose SHA-256 differs from the one recorded here; moving to another version is a change to this file, made on purpose. SPDX-License-Identifier: AGPL-3.0-only; Copyright (c) 2026 LabLynx, Inc.",
+ "template": "manual",
+ "version": 7,
+ "file": "manual-v7.html",
+ "sha256": "d7e20cf7f5577139255eba1d02885378503160d84785732a67c2225ea79c0936"
+}
