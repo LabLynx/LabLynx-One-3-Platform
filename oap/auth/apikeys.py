@@ -189,12 +189,23 @@ def resolve(tx, pepper, key, also=None):
                      "k.last_used_at, (k.expires_at IS NOT NULL AND k.expires_at <= now()) AS expired FROM oap.api_keys k JOIN oap.key_limits l ON l.api_key_id = k.id AND l.role = 'host' "
                      "WHERE k.hash = :h AND k.hash_scheme = 'hmac-sha256' AND k.revoked_at IS NULL", h=digest(pepper, key))
     else:
-        row = tx.one("SELECT id, user_id, team_id, hash, hash_scheme, can_write, site_scope, revoked_at, last_used_at, "
-                     "(expires_at IS NOT NULL AND expires_at <= now()) AS expired "
-                     "FROM oap.api_keys WHERE id = :id", id=int((m or legacy).group(1)))
+        # The key's access grant, if it was made under one, in the same read (#103 R114 (2)): every request decides
+        # from the stored grant, so a grant ends at its end time with nothing swept.
+        row = tx.one("SELECT k.id, k.user_id, k.team_id, k.hash, k.hash_scheme, k.can_write, k.site_scope, k.revoked_at, "
+                     "k.last_used_at, (k.expires_at IS NOT NULL AND k.expires_at <= now()) AS expired, g.id AS grant_id, "
+                     "g.approved_at AS grant_approved_at, g.ended_at AS grant_ended_at, g.starts_at AS grant_starts_at, "
+                     "g.ends_at AS grant_ends_at, g.access AS grant_access, clock_timestamp() AS now "
+                     "FROM oap.api_keys k LEFT JOIN oap.access_grants g ON g.api_key_id = k.id "
+                     "WHERE k.id = :id", id=int((m or legacy).group(1)))
     # A key past its end is refused exactly as a revoked one (security code review of 3.0.2, F-018's remainder).
     if row is None or row["revoked_at"] is not None or row["expired"]:
         return None
+    grant = None
+    if row.get("grant_id") is not None:
+        from . import grants
+        in_force, grant = grants.key_grant(row, row["now"])
+        if not in_force:
+            return None
     if row["hash_scheme"] == "legacy-bcrypt":
         if not legacy or not _legacy_ok(legacy.group(2), row["hash"]):
             return None
@@ -216,6 +227,8 @@ def resolve(tx, pepper, key, also=None):
         # A limited key is never more than what limits it, whatever its account has become.
         p = _principal.Principal(**{**p.__dict__, "limit": limit, "is_sysadmin": False, "write_exempt": False, "site_scope": False,
                                     "admin_teams": frozenset()})
+    if grant is not None:
+        p = _principal.Principal(**{**p.__dict__, "grant": grant})
     tx.run("UPDATE oap.api_keys SET last_used_at = now() WHERE id = :id "
            "AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')", id=row["id"])
     return p

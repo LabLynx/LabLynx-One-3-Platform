@@ -29,6 +29,7 @@ class Principal:
     job: bool = False                  # an application's key doing a job's work: no person, and only what the job rule opens
     held: frozenset = field(default_factory=frozenset)   # acting, a job or a key alone: the permissions in force for the application
     stands_in: frozenset = field(default_factory=frozenset)   # a key alone: the permission standing in for a site administrator on this route
+    grant: object = None               # a key made under an access grant: {id, routes} (auth/grants.py, #103 R114)
 
     def stands_in_for(self, permission):
         """Whether an application's key alone holds this permission where a site administrator is otherwise needed. It is

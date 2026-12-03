@@ -262,8 +262,27 @@ def _acting(request, p):
     return dataclasses.replace(acting, held=have, app_session=session)
 
 
+def _grant_use(request, p):
+    """A key made under an access grant works only on the grant's approved routes (#103 R114 (2), (3)); every use, and
+    every refused try, is in the audit log under the grant, saved before the route does anything."""
+    from ..auth import grants
+    route = getattr(request.scope.get("route"), "path", None)
+    ok = route is not None and grants.route_allowed(p.grant, request.method, route) and \
+        not ratelimit.names_someone(request)
+    with request.app.state.pool.tx() as tx:
+        audit.write(tx, audit.actor_for(p, getattr(request.state, "request_id", None)),
+                    "access_grant.use" if ok else "access_grant.refused", target="access_grant", new=p.grant["id"],
+                    detail={"grant": p.grant["id"], "route": "%s %s" % (request.method, route or request.url.path),
+                            "refused": not ok})
+    if not ok:
+        logs.security_event(request, "auth.grant.refused", "a route outside the key's access grant")
+        raise errors.forbidden("This key was made under an access grant that doesn't include this route.")
+
+
 def ctx(request: Request) -> Ctx:
     p = _resolve(request)
+    if p.grant is not None:
+        _grant_use(request, p)
     if p.site_scope and request.headers.get("authorization"):       # a site-scope key has its own limit class from now on
         lim = request.app.state.limiter
         who = ratelimit.caller_id(request, sessions.cookie_name(request.app.state.settings))

@@ -127,6 +127,16 @@ def sessions_cleanup(ctx, job):
     return {"deleted": n, "application_sessions_removed": ended}
 
 
+# ------------------------------------------------------------------------- access-grant-ends
+@jobs.register("access-grant-ends")
+def access_grant_ends(ctx, job):
+    """Puts the end of each access grant past its end time in the audit log and revokes its key's row (#103 R114 (2), (4)).
+    The grant ended at its end time whether or not this runs: every request decides from the stored grant."""
+    from ..auth import grants
+    with ctx.pool.tx() as tx:
+        return {"ended": grants.record_ends(tx)}
+
+
 # --------------------------------------------------------------------------- revisions-prune
 @jobs.register("revisions-prune")
 def revisions_prune(ctx, job):

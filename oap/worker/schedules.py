@@ -22,6 +22,7 @@ SCHEDULES = (
     ("step-deadlines", "*/5 * * * *", "step-deadlines"),
     ("outbox", "* * * * *", "outbox"),
     ("sessions-cleanup", "0 * * * *", "sessions-cleanup"),
+    ("access-grant-ends", "*/5 * * * *", "access-grant-ends"),   # records each grant's end (#103 R114 (4))
     ("revisions-prune", "10 2 * * *", "revisions-prune"),
     ("audit-verify", "30 2 * * *", "audit-verify"),
     ("audit-copy", "*/15 * * * *", "audit-copy"),        # checkpoints with no outside copy (#103 R88 (1))
