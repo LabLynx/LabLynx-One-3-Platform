@@ -251,6 +251,8 @@ def create_app(cfg=None):
                 "# TYPE oap_errors_5xx_total counter\noap_errors_5xx_total %d\n"
                 "# TYPE oap_rate_limited_total counter\noap_rate_limited_total %d\n"
                 % (m["requests"], m["errors_5xx"], app.state.limiter.refused))
+        from .db import lockwait
+        text += lockwait.WAITS.text()                  # #103 R107 (7): how long transactions wait for the chain's lock
         site = app.state.limiter.site_key_refusals()   # #103 R121: a site-scope key's refusals by its number
         if site:
             text += "# TYPE oap_rate_limited_site_key_total counter\n" + "".join(

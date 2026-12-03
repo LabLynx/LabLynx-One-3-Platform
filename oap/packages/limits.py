@@ -106,7 +106,9 @@ def acting_permission_for(method, path, reading=False):
     if parts[0] == "oap" and parts[1:] == ["request_actions"]:
         return REQUESTS                  # signing requests: the read permission of the kind it asks about
     if parts[0] == "oap":
-        return BY_WHAT_IT_ASKS if parts[1:] == ["query"] else own_kind_read(parts[1] if len(parts) > 1 else "")
+        # the query, and the recording of a server's copy (#103 R107 (10)), need the read permission of each kind they name
+        return BY_WHAT_IT_ASKS if parts[1:] in (["query"], ["access-records"]) else \
+            own_kind_read(parts[1] if len(parts) > 1 else "")
     return "api:%s.read" % READ_SEGMENTS[parts[0]] if parts[0] in READ_SEGMENTS else None
 
 

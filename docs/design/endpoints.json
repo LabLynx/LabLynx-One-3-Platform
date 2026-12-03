@@ -26,7 +26,8 @@
   "caps": [],
   "family": "REC",
   "act_for": true,
-  "lock": "open"
+  "lock": "open",
+  "access": "list"
  },
  {
   "id": "REC-02",
@@ -76,7 +77,8 @@
   "caps": [],
   "family": "REC",
   "act_for": true,
-  "lock": "open"
+  "lock": "open",
+  "access": "view"
  },
  {
   "id": "REC-04",
@@ -182,7 +184,8 @@
   "notes": "",
   "caps": [],
   "family": "TAG",
-  "lock": "open"
+  "lock": "open",
+  "access": "view"
  },
  {
   "id": "TAG-02",
@@ -238,7 +241,8 @@
   "notes": "",
   "caps": [],
   "family": "STP",
-  "lock": "open"
+  "lock": "open",
+  "access": "view"
  },
  {
   "id": "STP-02",
@@ -313,7 +317,8 @@
   "caps": [],
   "family": "CMT",
   "act_for": true,
-  "lock": "open"
+  "lock": "open",
+  "access": "view"
  },
  {
   "id": "CMT-02",
@@ -352,7 +357,8 @@
   "notes": "",
   "caps": [],
   "family": "CMT",
-  "lock": "open"
+  "lock": "open",
+  "access": "view"
  },
  {
   "id": "CMT-04",
@@ -407,7 +413,8 @@
   "caps": [],
   "family": "UPL",
   "act_for": true,
-  "lock": "open"
+  "lock": "open",
+  "access": "view"
  },
  {
   "id": "UPL-02",
@@ -446,7 +453,8 @@
   "caps": [],
   "family": "UPL",
   "act_for": true,
-  "lock": "open"
+  "lock": "open",
+  "access": "view"
  },
  {
   "id": "UPL-04",
@@ -518,7 +526,8 @@
   "notes": "Not under /api/v2; keeps migrated bodies byte-identical (section 5.4).",
   "caps": [],
   "family": "UPL",
-  "lock": "open"
+  "lock": "open",
+  "access": "download"
  },
  {
   "id": "REV-01",
@@ -536,7 +545,8 @@
   "notes": "",
   "caps": [],
   "family": "REV",
-  "lock": "open"
+  "lock": "open",
+  "access": "view"
  },
  {
   "id": "REV-02",
@@ -554,7 +564,8 @@
   "notes": "",
   "caps": [],
   "family": "REV",
-  "lock": "open"
+  "lock": "open",
+  "access": "view"
  },
  {
   "id": "REV-03",
@@ -590,7 +601,8 @@
   "notes": "",
   "caps": [],
   "family": "LNK",
-  "lock": "open"
+  "lock": "open",
+  "access": "view"
  },
  {
   "id": "LNK-07",
@@ -662,7 +674,8 @@
   "notes": "",
   "caps": [],
   "family": "LNK",
-  "lock": "open"
+  "lock": "open",
+  "access": "view"
  },
  {
   "id": "LNK-05",
@@ -717,7 +730,8 @@
   "notes": "",
   "caps": [],
   "family": "RQA",
-  "lock": "open"
+  "lock": "open",
+  "access": "view"
  },
  {
   "id": "RQA-02",
@@ -790,7 +804,8 @@
   "notes": "",
   "caps": [],
   "family": "MISC",
-  "lock": "open"
+  "lock": "open",
+  "access": "list"
  },
  {
   "id": "MISC-02",
@@ -808,7 +823,8 @@
   "notes": "A limit that is not a number or is outside 0 to 10000 answers 400 (D31). At most 1000 names when no limit is given; limit=0 asks for no limit, as on a record list.",
   "caps": [],
   "family": "MISC",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "EVT-01",
@@ -827,7 +843,8 @@
   "caps": [],
   "family": "EVT",
   "act_for": true,
-  "lock": "open"
+  "lock": "open",
+  "access": "list"
  },
  {
   "id": "EVT-02",
@@ -863,7 +880,8 @@
   "notes": "",
   "caps": [],
   "family": "EVT",
-  "lock": "open"
+  "lock": "open",
+  "access": "view"
  },
  {
   "id": "EVT-04",
@@ -919,7 +937,8 @@
   "notes": "An application's key naming nobody reads this with api:teams.read, every team (R71).",
   "caps": [],
   "family": "TEAM",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "TEAM-02",
@@ -938,7 +957,8 @@
   "caps": [],
   "family": "TEAM",
   "act_for": true,
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "TEAM-03",
@@ -1011,7 +1031,8 @@
   "caps": [],
   "family": "LKP",
   "act_for": true,
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "LKP-02",
@@ -1052,7 +1073,8 @@
   "notes": "An application's key naming nobody reads this with api:teams.read, for any team; a key whose scope is team reads only its own (R71).",
   "caps": [],
   "family": "LKP",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "LKP-04",
@@ -1118,7 +1140,8 @@
   "caps": [],
   "family": "GRP",
   "act_for": true,
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "GRP-02",
@@ -1192,7 +1215,8 @@
   "caps": [],
   "family": "TTG",
   "act_for": true,
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "TTG-02",
@@ -1246,7 +1270,8 @@
   "notes": "",
   "caps": [],
   "family": "PRC",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "PRC-02",
@@ -1301,7 +1326,8 @@
   "notes": "A limit that is not a number or is outside 0 to 10000, or a negative offset, answers 400 (D31).",
   "caps": [],
   "family": "USR",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "USR-02",
@@ -1320,7 +1346,8 @@
   "caps": [],
   "family": "USR",
   "act_for": true,
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "USR-03",
@@ -1399,7 +1426,8 @@
   "notes": "",
   "caps": [],
   "family": "NTF",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "NTF-02",
@@ -1453,7 +1481,8 @@
   "notes": "",
   "caps": [],
   "family": "SGK",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "SGK-02",
@@ -1489,7 +1518,8 @@
   "notes": "",
   "caps": [],
   "family": "KEY",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "KEY-02",
@@ -1543,7 +1573,8 @@
   "notes": "",
   "caps": [],
   "family": "TODO",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "TODO-02",
@@ -1615,7 +1646,8 @@
   "notes": "",
   "caps": [],
   "family": "FAV",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "FAV-02",
@@ -1669,7 +1701,8 @@
   "notes": "",
   "caps": [],
   "family": "STU",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "STU-02",
@@ -1741,7 +1774,8 @@
   "notes": "2.x 5.6.12 answers it; 404 'Nothing to show with this id' when there is none",
   "caps": [],
   "family": "STU",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "CMP-01",
@@ -1759,7 +1793,8 @@
   "notes": "A limit that is not a number or is outside 0 to 10000, or a negative offset, answers 400 (D31).",
   "caps": [],
   "family": "CMP",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "CMP-02",
@@ -1777,7 +1812,8 @@
   "notes": "",
   "caps": [],
   "family": "CMP",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "CMP-03",
@@ -1849,7 +1885,8 @@
   "notes": "",
   "caps": [],
   "family": "CFG",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "CFG-02",
@@ -1890,7 +1927,8 @@
   "notes": "",
   "caps": [],
   "family": "IDP",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "IDP-02",
@@ -1926,7 +1964,8 @@
   "notes": "",
   "caps": [],
   "family": "IDP",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "IDP-04",
@@ -1980,7 +2019,8 @@
   "notes": "",
   "caps": [],
   "family": "IDP",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "IDP-07",
@@ -2053,7 +2093,8 @@
   "caps": [],
   "family": "INF",
   "act_for": true,
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "EXP-01",
@@ -2071,7 +2112,8 @@
   "notes": "",
   "caps": [],
   "family": "EXP",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "EXP-02",
@@ -2089,7 +2131,8 @@
   "notes": "Write lock (R115 (3)): open; creates and updates only the export job and its file.",
   "caps": [],
   "family": "EXP",
-  "lock": "open"
+  "lock": "open",
+  "access": "export"
  },
  {
   "id": "EXP-03",
@@ -2107,7 +2150,8 @@
   "notes": "",
   "caps": [],
   "family": "EXP",
-  "lock": "open"
+  "lock": "open",
+  "access": "download"
  },
  {
   "id": "EXP-04",
@@ -2143,7 +2187,8 @@
   "notes": "",
   "caps": [],
   "family": "RPT",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "BAT-01",
@@ -2179,7 +2224,8 @@
   "notes": "",
   "caps": [],
   "family": "IMP",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "IMP-02",
@@ -2240,7 +2286,7 @@
   "method": "GET",
   "path": "/api/v2/oap/audit",
   "summary": "Read the audit log",
-  "params": "since, until, category, actor, team, kind, record_id, target (an exact field name, such as status), api_key_id, limit (max 1000), cursor",
+  "params": "since, until, category, actor, team, kind, record_id, target (an exact field name, such as status), api_key_id, accessed (<kind>:<record id>: the access entries that disclosed that record, #103 R107 (2)), limit (max 1000), cursor",
   "body": "",
   "response": "{events:[{id, at, actor_kind, actor_user_id, api_key_id, application, fullname, team_id, category, kind, record_id, target, old_value, new_value, detail, origin, orig_at}], next}",
   "codes": "200,400,401,403",
@@ -2251,7 +2297,8 @@
   "notes": "R12. application names the application a limited key belongs to, set from the credential and empty for every other caller. api_key_id combines with the other filters and answers 400 when it is not a number. A category with no dot returns the row of that name and the family under it, so category=purge returns purge, purge.record and purge.event. An event's team is its own team, or, for a row copied from 2.x, which carries none, its record's team: team= finds those rows and a team admin reads them. With team and target=status a reader reads a team's status moves a page at a time (R80).",
   "caps": [],
   "family": "X",
-  "lock": "open"
+  "lock": "open",
+  "access": "view"
  },
  {
   "id": "X-03",
@@ -2269,7 +2316,8 @@
   "notes": "",
   "caps": [],
   "family": "X",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "X-04",
@@ -2287,7 +2335,8 @@
   "notes": "",
   "caps": [],
   "family": "X",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "X-05",
@@ -2342,7 +2391,8 @@
   "caps": [],
   "family": "X",
   "act_for": true,
-  "lock": "open"
+  "lock": "open",
+  "access": "list"
  },
  {
   "id": "X-08",
@@ -2360,7 +2410,8 @@
   "notes": "",
   "caps": [],
   "family": "X",
-  "lock": "open"
+  "lock": "open",
+  "access": "list"
  },
  {
   "id": "X-09",
@@ -2380,7 +2431,8 @@
   "family": "X",
   "act_for": true,
   "job": true,
-  "lock": "open"
+  "lock": "open",
+  "access": "search"
  },
  {
   "id": "X-10",
@@ -2398,7 +2450,8 @@
   "notes": "",
   "caps": [],
   "family": "X",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "X-11",
@@ -2417,7 +2470,8 @@
   "caps": [],
   "family": "X",
   "act_for": true,
-  "lock": "open"
+  "lock": "open",
+  "access": "view"
  },
  {
   "id": "X-12",
@@ -2454,7 +2508,8 @@
   "caps": [],
   "family": "X",
   "act_for": true,
-  "lock": "open"
+  "lock": "open",
+  "access": "view"
  },
  {
   "id": "X-14",
@@ -2490,7 +2545,8 @@
   "notes": "",
   "caps": [],
   "family": "X",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "X-16",
@@ -2601,7 +2657,8 @@
   "notes": "R44.",
   "caps": [],
   "family": "X",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "X-22",
@@ -2655,7 +2712,8 @@
   "notes": "#110 R6. The text of a key is never answered. Revoking is KEY-03, which already lets a sysadmin revoke any key.",
   "caps": [],
   "family": "X",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "X-25",
@@ -2673,7 +2731,8 @@
   "notes": "#110 R4. The same four checks as /readyz, answered from anywhere. 200 even when ok is false, because the question was answered.",
   "caps": [],
   "family": "X",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "X-26",
@@ -2691,7 +2750,8 @@
   "notes": "#110 R7. archived: an archive (X-23) is open on the team. members counts active memberships. TEAM-01 answers unchanged, so this state has its own route.",
   "caps": [],
   "family": "X",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "X-27",
@@ -2710,7 +2770,8 @@
   "caps": [],
   "family": "X",
   "act_for": true,
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "X-28",
@@ -2746,7 +2807,8 @@
   "notes": "Plan 1 (#103): the site administration scope names background jobs; before this the worker's queue and schedules were read only through /metrics on the server itself. A job's payload is never answered. A read, so it answers while the site is read-only.",
   "caps": [],
   "family": "X",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "X-30",
@@ -2783,7 +2845,8 @@
   "caps": [],
   "family": "X",
   "act_for": true,
-  "lock": "open"
+  "lock": "open",
+  "access": "search"
  },
  {
   "id": "WEB-01",
@@ -2900,7 +2963,7 @@
   "summary": "Prometheus metrics",
   "params": "",
   "body": "",
-  "response": "text",
+  "response": "text (Prometheus). Includes oap_audit_lock_wait_seconds (a histogram: _bucket, _sum, _count) and oap_audit_lock_wait_seconds_max: how long transactions waited for the audit chain's lock, the published measurement of #103 R107 (7)",
   "codes": "200",
   "perm": "localhost",
   "probes": [
@@ -2927,7 +2990,8 @@
   "notes": "",
   "caps": [],
   "family": "WEB",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "WEB-09",
@@ -2981,7 +3045,8 @@
   "notes": "",
   "caps": [],
   "family": "PKG",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "PKG-03",
@@ -2999,7 +3064,8 @@
   "notes": "",
   "caps": [],
   "family": "PKG",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "PKG-04",
@@ -3017,7 +3083,8 @@
   "notes": "",
   "caps": [],
   "family": "PKG",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "PKG-05",
@@ -3053,7 +3120,8 @@
   "notes": "app_key and app_key_ref appear on the Host's read only, until a successful report naming that app_key_ref clears them: the first key, or a key remade with X-28 (R71).",
   "caps": [],
   "family": "PKG",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "PKG-07",
@@ -3143,7 +3211,8 @@
   "notes": "A key taken is not a report about a version, so it never takes the place of one. A key that could not be taken shows until a later report says it was (R71).",
   "caps": [],
   "family": "PKG",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "caps": [],
@@ -3161,7 +3230,8 @@
   "probes": [
    "oap.application-tickets.start"
   ],
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "caps": [],
@@ -3197,7 +3267,8 @@
   "probes": [
    "oap.addresses"
   ],
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "PKG-15",
@@ -3215,7 +3286,8 @@
   "notes": "#111 v18 R23, R24, R58 to R60. Read-only.",
   "caps": [],
   "family": "PKG",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "PKG-16",
@@ -3269,7 +3341,8 @@
   "notes": "Any other key answers 403, a unit's own key included (#111 v19 R51 to R57, R61).",
   "caps": [],
   "family": "PKG",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "PKG-19",
@@ -3323,7 +3396,8 @@
   "notes": "Read-only (#111 v19 R55, R56).",
   "caps": [],
   "family": "PKG",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "PKG-22",
@@ -3395,7 +3469,8 @@
   "notes": "The platform never reaches the store: these are the Host's answers (#111 v26 R65). seal is verified, refused or unchecked, as the Host found it against this server's publisher file.",
   "caps": [],
   "family": "PKG",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "PKG-26",
@@ -3431,7 +3506,8 @@
   "notes": "What the Host reads on each pass; a waiting request changes the wanted record's stamp, so a held read answers at once (#111 v26 R4, R65).",
   "caps": [],
   "family": "PKG",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "PKG-28",
@@ -3521,7 +3597,8 @@
   "notes": "Not cached. The Host compares the id with the last one it answered (#111 R66).",
   "caps": [],
   "family": "PKG",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "X-32",
@@ -3539,7 +3616,8 @@
   "notes": "Record identifiers (records/identifiers.py, migration 0018; asked for by LabLynx.One's #123, held from the Platform release LabLynx.One 3.0.0 requires by the scope switch, off by default). Off until a site administrator chooses team or site.",
   "caps": [],
   "family": "X",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "X-33",
@@ -3575,7 +3653,8 @@
   "notes": "Record identifiers (records/identifiers.py, migration 0018; asked for by LabLynx.One's #123, held from the Platform release LabLynx.One 3.0.0 requires by the scope switch, off by default). ",
   "caps": [],
   "family": "X",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "X-35",
@@ -3611,7 +3690,8 @@
   "notes": "Record identifiers (records/identifiers.py, migration 0018; asked for by LabLynx.One's #123, held from the Platform release LabLynx.One 3.0.0 requires by the scope switch, off by default). The same rendering and skipping of taken values a create uses.",
   "caps": [],
   "family": "X",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "X-37",
@@ -3647,7 +3727,8 @@
   "notes": "Record identifiers (records/identifiers.py, migration 0018; asked for by LabLynx.One's #123, held from the Platform release LabLynx.One 3.0.0 requires by the scope switch, off by default). A value held by a deleted record answers retired: it is never given again.",
   "caps": [],
   "family": "X",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "X-39",
@@ -3665,7 +3746,8 @@
   "notes": "Record identifiers (records/identifiers.py, migration 0018; asked for by LabLynx.One's #123, held from the Platform release LabLynx.One 3.0.0 requires by the scope switch, off by default). Read from the audit log (record.identifier).",
   "caps": [],
   "family": "X",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "X-40",
@@ -3702,7 +3784,8 @@
   "caps": [],
   "family": "X",
   "act_for": true,
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "X-42",
@@ -3720,7 +3803,8 @@
   "notes": "3.0.2 review F-020 (D.3162). Every live session of the signed-in person. handle is 32 hex characters derived one way from the stored hash; no cookie, stored hash or CSRF token is ever answered. current is true for the session the request came with and, on a stack server, for the other session the same sign-in opened. The client address is not stored, so none is answered. An API key answers 400, as X-05 and X-06 do.",
   "caps": [],
   "family": "X",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "X-43",
@@ -3859,7 +3943,8 @@
   "caps": [],
   "family": "X",
   "act_for": false,
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "id": "X-51",
@@ -3876,6 +3961,25 @@
   "caps": [],
   "family": "X",
   "act_for": false,
+  "lock": "open",
+  "access": "none"
+ },
+ {
+  "id": "X-52",
+  "method": "POST",
+  "path": "/api/v2/oap/access-records",
+  "summary": "Record an access a server makes: a report, document, printable copy or cached copy",
+  "params": "",
+  "body": "{copy (the copy's number: 1 to 100 letters, digits or . _ : -), access (report | document | print | cached), records [{kind (entries | items | entries_templates | items_types), id}] (1 to 500, every one in the X-OAP-Act-Team team)}",
+  "response": "201 {recorded (records this call named), rechecked (records earlier calls for the same copy named, checked again), entries [audit entry ids]}",
+  "codes": "201,400,401,403,503",
+  "perm": "an application's key acting for a person (X-OAP-Act-For, X-OAP-Act-Team) in an open application session, holding the read permission of each kind named; the person can open every record named and every record earlier calls for the copy named",
+  "probes": [],
+  "notes": "#103 R107 (10), #105 R53. LabLynx.One's server calls it before it returns a report, a record document or a printable copy it made, and before each view or download from a saved copy or cache; if the call fails, it returns nothing. In one transaction with saving its entry (category read.copy), the call checks the person's account, sign-in, team and application session and that they can open every record named and every record earlier calls for the same copy named (found by the application and the copy's number); if any check fails nothing is saved and the answer is one 403. Works in read-only mode (it changes no customer data). Write lock (R115 (3)): open; it records reads and changes no customer data. Listed as an addition in the 1.x promise (R91 (3)).",
+  "caps": [],
+  "family": "X",
+  "act_for": true,
+  "access": "report",
   "lock": "open"
  },
  {
@@ -3892,7 +3996,8 @@
   "id": "X-53",
   "method": "GET",
   "path": "/api/v2/oap/installation-write-lock",
-  "lock": "open"
+  "lock": "open",
+  "access": "none"
  },
  {
   "summary": "Set the time writes are allowed until (Core's write-lock credential only)",

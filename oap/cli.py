@@ -26,6 +26,9 @@
                                    after an approved restore of an older database: the record that sets aside
                                    the copies of the checkpoints it lost, added with the restore key given
                                    for this one use, and put in the audit log
+    oap access-index [--rebuild]   the index of record access (#103 R107 (2)) checked against the access entries of
+                                   the audit chain, which are the proof: exit 0 when they agree, 1 naming what differs;
+                                   --rebuild makes the index again from the entries alone
     oap audit-copy-check           the outside audit copy's setup test: both keys do what they should, the
                                    storage refuses everything they are barred from, and the test object is
                                    locked for ten years; recorded in the audit log; exit 0 only on a pass
@@ -470,6 +473,8 @@ def main(argv=None):
     v.add_argument("--checkpoint", action="store_true")
     v.add_argument("--backup", action="store_true")
     sub.add_parser("audit-copy-check")
+    ai = sub.add_parser("access-index")
+    ai.add_argument("--rebuild", action="store_true")
     rr = sub.add_parser("audit-restore-record")
     for a in ("--reason", "--approved-by", "--done-by"):
         rr.add_argument(a, required=True)
@@ -574,6 +579,16 @@ def main(argv=None):
         return audit_verify_backup(cfg) if args.backup else audit_verify(cfg, args.checkpoint)
     elif args.cmd == "audit-restore-record":
         return audit_restore_record(cfg, args)
+    elif args.cmd == "access-index":
+        from .audit import access
+        pool = db.Pool(params, size=1)
+        try:
+            with pool.tx(readonly=not args.rebuild) as tx:
+                out = {"rebuilt": access.rebuild_index(tx)} if args.rebuild else access.check_index(tx)
+        finally:
+            pool.close()
+        print(json.dumps(out, default=str))
+        return 0 if args.rebuild or out["ok"] else 1
     elif args.cmd == "audit-copy-check":
         return audit_copy_check(cfg)
     elif args.cmd == "worker":

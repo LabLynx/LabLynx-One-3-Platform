@@ -3423,6 +3423,20 @@
   "caps": []
  },
  {
+  "id": "X-52",
+  "family": "X",
+  "method": "POST",
+  "path": "/api/v2/oap/access-records",
+  "summary": "Record an access a server makes: a report, document, printable copy or cached copy",
+  "params": "",
+  "body": "{copy (the copy's number: 1 to 100 letters, digits or . _ : -), access (report | document | print | cached), records [{kind (entries | items | entries_templates | items_types), id}] (1 to 500, every one in the X-OAP-Act-Team team)}",
+  "response": "201 {recorded (records this call named), rechecked (records earlier calls for the same copy named, checked again), entries [audit entry ids]}",
+  "codes": "201,400,401,403,503",
+  "perm": "an application's key acting for a person (X-OAP-Act-For, X-OAP-Act-Team) in an open application session, holding the read permission of each kind named; the person can open every record named and every record earlier calls for the copy named",
+  "probes": [],
+  "caps": []
+ },
+ {
   "id": "X-53",
   "family": "X",
   "method": "GET",

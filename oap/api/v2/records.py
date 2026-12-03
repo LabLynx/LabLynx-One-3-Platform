@@ -6,6 +6,7 @@ upload list.
 Routers are thin: parse, call one service function in one transaction, shape the
 answer. {kind:kind} is experiments | items | experiments_templates | items_types.
 """
+import re
 from typing import Any, Literal
 
 from fastapi import APIRouter, Body, Depends, Request, Response
@@ -45,6 +46,7 @@ def list_records(kind: KindName, request: Request, c: Ctx = Depends(ctx)):
         if not fmt:      # each row arrives as its JSON text, written by the database, and is sent on as it is
             rows = S.list_records(tx, c.principal, K.get(kind), q, as_text=True)
             c.request.state.read_count = len(rows)
+            c.disclosed((K.get(kind), _row_id(r)) for r in rows)        # #103 R107 (2): every record in the list
             if rows and isinstance(rows[0], str):
                 return Response(("[" + ",".join(rows) + "]").encode("utf-8"), media_type="application/json")
             return JSONResponse(rows)
@@ -57,7 +59,18 @@ def list_records(kind: KindName, request: Request, c: Ctx = Depends(ctx)):
             raise errors.OAPError(413, "Too many records to export at once.",
                                   "Up to %d; queue a larger export with POST /api/v2/exports." % render.SYNC_LIMIT)
         c.request.state.read_count = len(ids)
+        c.disclosed((K.get(kind), i) for i in ids)
         return files.export_response(c, tx, K.get(kind), ids, fmt)
+
+
+_ROW_ID = re.compile(r'\{\s*"id"\s*:\s*(-?[0-9]+)')
+
+
+def _row_id(row):
+    """A list row's record number: from the start of its JSON text, written by the database with id first, or the dict."""
+    if isinstance(row, dict):
+        return row["id"]
+    return int(_ROW_ID.match(row).group(1))
 
 
 @router.post("/{kind:kind}", status_code=201, summary="Create a record")

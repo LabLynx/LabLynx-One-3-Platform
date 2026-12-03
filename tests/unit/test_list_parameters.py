@@ -32,7 +32,9 @@ def own(cfg, world):
 
 def _counts(pool):
     with pool.tx(readonly=True) as tx:
-        return tx.one("SELECT (SELECT count(*) FROM oap.records) AS records, (SELECT count(*) FROM oap.audit_events) AS events, "
+        # a read changes nothing; it is recorded (#103 R107), so the reads' own entries are not counted as a change
+        return tx.one("SELECT (SELECT count(*) FROM oap.records) AS records, "
+                      "(SELECT count(*) FROM oap.audit_events WHERE category NOT LIKE 'read.%') AS events, "
                       "(SELECT max(modified_at) FROM oap.records) AS changed")
 
 

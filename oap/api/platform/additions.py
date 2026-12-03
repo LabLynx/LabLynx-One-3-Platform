@@ -43,8 +43,20 @@ router = APIRouter(prefix="/api/v2/oap", tags=["additions"])
 @for_jobs
 def structured_query(c: Ctx = Depends(ctx), body: Any = Body(None)):
     from ...query import structured
-    answer = structured.run(c.pool, c.settings, c.principal, old_names.query_body(c.request.app, body))
+    answer, pairs = structured.run_recorded(c.pool, c.settings, c.principal, old_names.query_body(c.request.app, body))
+    c.disclosed(pairs)
     return c.counted(answer, len(answer["rows"]))
+
+
+@router.post("/access-records", status_code=201, summary="Record an access a server makes: a report, document, printable copy or cached copy")
+@reads_only
+@acts_for
+def access_records(c: Ctx = Depends(ctx), body: Any = Body(None)):
+    """#103 R107 (10): the checks and the entry in one transaction (audit/copies.py). The entry is the route's own, so the
+    middleware writes no second one."""
+    from ...audit import copies
+    with c.pool.tx() as tx:
+        return copies.record(tx, c.principal, c.request.state.request_id, body)
 
 
 @router.put("/teams/{team}/{lookup:ownlookup}/order", summary="Reorder statuses or categories in one call")
@@ -117,6 +129,7 @@ def batch_read(kind: str, c: Ctx = Depends(ctx), body: Any = Body(None)):
         for row in readable:
             rec = S.full_shape(tx, c.principal, k, row, c.base_url, with_changelog=False, only=only, parts=parts)
             out["records"].append({f: rec.get(f) for f in fields} if isinstance(fields, list) else rec)
+        c.disclosed((k, row["id"]) for row in readable)
     return c.counted(out, len(out["records"]))
 
 
@@ -147,6 +160,7 @@ def where_found(kind: str, c: Ctx = Depends(ctx), body: Any = Body(None)):
         raise errors.bad("limit is 1 to %d; a team id is a positive number" % F.MOST)
     with c.pool.tx(readonly=True) as tx:
         got = F.where_found(tx, c.principal, K.own(kind), word, teams, only, cap)
+    c.disclosed((K.own(kind), i) for i in sorted(got))
     return c.counted({"found": {str(i): w for i, w in sorted(got.items())}}, len(got))
 
 

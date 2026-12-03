@@ -583,3 +583,21 @@ def run(pool, cfg, p, body):
     else:
         nxt = str(offset + limit)
     return {"columns": cols, "rows": rows[:limit], "next": nxt}
+
+
+def run_recorded(pool, cfg, p, body):
+    """run(), and the records its answer discloses, as (kind, id) pairs for the access entry (#103 R107 (2)). A row of a
+    record kind is one record: its id is read from the answer, or, when the query did not select it, asked for beside the
+    selected fields and taken off again, so the answer is what was asked. The other sources answer no record. A grouped or
+    aggregated answer names none either: it holds counts and figures, not records (the entry still records the search)."""
+    kind = K.BY_OWN_NAME.get(body.get("from")) if isinstance(body, dict) and isinstance(body.get("from"), str) else None
+    if kind is None or body.get("group_by") or body.get("aggregates"):
+        return run(pool, cfg, p, body), []
+    select = body.get("select") or ["id", "title"]
+    if not isinstance(select, list) or "id" in select or len(select) >= MAX_SELECT:
+        answer = run(pool, cfg, p, body)
+        at = answer["columns"].index("id") if "id" in answer["columns"] else None
+        return answer, ([(kind, r[at]) for r in answer["rows"]] if at is not None else [])
+    answer = run(pool, cfg, p, dict(body, select=list(select) + ["id"]))
+    pairs = [(kind, r[-1]) for r in answer["rows"]]
+    return {"columns": answer["columns"][:-1], "rows": [r[:-1] for r in answer["rows"]], "next": answer["next"]}, pairs

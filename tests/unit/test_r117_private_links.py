@@ -227,3 +227,40 @@ def test_a_saved_archive_of_the_record_is_not_given_to_a_reader_it_would_show_hi
     ok = client.get("/api/v2/experiments/%d/uploads/%d" % (shown, ups[shown]), params={"format": "binary"},
                     headers=world.h("alice"))
     assert ok.status_code == 200 and b"250 MPa" in ok.content
+
+
+def _entries_since(pool, top):
+    with pool.tx(readonly=True) as tx:
+        return tx.all("SELECT category, detail FROM oap.audit_events WHERE id > :t AND category LIKE 'read.%' ORDER BY id", t=top)
+
+
+def test_a_view_names_the_linked_record_whose_copied_values_it_shows(client, world, pool):
+    """#103 R107 (2) with R117: the copied values are disclosed with the record, so its access entry names the linked
+    record too; a reader who can't open that record sees none of them, and the entry doesn't name it."""
+    mine = _id(client.post("/api/v2/items", json={"title": "R117 named material"}, headers=world.h("alice")))
+    rid = _experiment(client, world, pool, mine)
+    with pool.tx(readonly=True) as tx:
+        top = tx.val("SELECT max(id) FROM oap.audit_events")
+    assert client.get("/api/v2/experiments/%d" % rid, headers=world.h("alice")).status_code == 200
+    rows = _entries_since(pool, top)
+    assert len(rows) == 1 and rows[0]["detail"]["records"] == [[1, rid], [2, mine]] and rows[0]["detail"]["linked"] == [[2, mine]]
+    secret = _id(client.post("/api/v2/items", json={"title": "R117 unnamed material", "canread": json.dumps({"base": 10})},
+                             headers=world.h("bea")))
+    other = _experiment(client, world, pool, secret)
+    with pool.tx(readonly=True) as tx:
+        top = tx.val("SELECT max(id) FROM oap.audit_events")
+    assert client.get("/api/v2/experiments/%d" % other, headers=world.h("alice")).status_code == 200
+    rows = _entries_since(pool, top)
+    assert rows[0]["detail"]["records"] == [[1, other]] and "linked" not in rows[0]["detail"]
+
+
+def test_with_the_recording_of_the_view_made_to_fail_the_reader_gets_nothing(client, world, pool, monkeypatch):
+    from oap.audit import access
+    mine = _id(client.post("/api/v2/items", json={"title": "R117 failing material"}, headers=world.h("alice")))
+    rid = _experiment(client, world, pool, mine)
+
+    def broken(*a, **k):
+        raise RuntimeError("not writable")
+    monkeypatch.setattr(access, "write", broken)
+    r = client.get("/api/v2/experiments/%d" % rid, headers=world.h("alice"))
+    assert r.status_code == 503 and b"250" not in r.content

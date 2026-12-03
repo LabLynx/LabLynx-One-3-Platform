@@ -39,18 +39,19 @@ def test_patch_is_atomic(client, world, pool):
     eid = _new(client, world, title="Atomic")
     before = client.get("/api/v2/experiments/%d" % eid, headers=world.h("alice")).json()
     with pool.tx() as tx:
-        n0 = tx.val("SELECT count(*) FROM oap.audit_events")
+        n0 = tx.val("SELECT count(*) FROM oap.audit_events WHERE category NOT LIKE 'read.%'")   # reads are recorded (R107)
         top = tx.val("SELECT coalesce(max(id), 0) FROM oap.audit_events")
     r = client.patch("/api/v2/experiments/%d" % eid, json={"title": "Changed", "rating": 9}, headers=world.h("alice"))
     assert r.status_code == 400 and "rating" in r.json()["message"]
     after = client.get("/api/v2/experiments/%d" % eid, headers=world.h("alice")).json()
     assert after["title"] == before["title"] == "Atomic"
     with pool.tx() as tx:
-        assert tx.val("SELECT count(*) FROM oap.audit_events") == n0
+        assert tx.val("SELECT count(*) FROM oap.audit_events WHERE category NOT LIKE 'read.%'") == n0
     r = client.patch("/api/v2/experiments/%d" % eid, json={"title": "Two", "rating": 4}, headers=world.h("alice"))
     assert r.status_code == 200 and r.json()["title"] == "Two" and r.json()["rating"] == 4
     with pool.tx() as tx:
-        rows = tx.all("SELECT target, old_value, new_value FROM oap.audit_events WHERE id > :top ORDER BY id", top=top)
+        rows = tx.all("SELECT target, old_value, new_value FROM oap.audit_events WHERE id > :top "
+                      "AND category NOT LIKE 'read.%' ORDER BY id", top=top)
     assert {(r["target"], r["old_value"], r["new_value"]) for r in rows} == {("title", "Atomic", "Two"),
                                                                              ("rating", "0", "4")}
 

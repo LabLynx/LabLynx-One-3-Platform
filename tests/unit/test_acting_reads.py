@@ -592,12 +592,15 @@ def test_the_rows_verify_and_the_person_reads_them(sealed, pool, world):
     assert [e["id"] for e in seen if e["id"] > top]
 
 
-def test_a_persons_own_read_leaves_no_row(sealed, pool, world):
+def test_a_persons_own_read_leaves_no_acting_row(sealed, pool, world):
+    """A session's read and a person's own key's read are not an application's: no read.act_for row. Since #103 R107 they
+    leave their access entry (read.access), one each, naming the record (test_access_recording.py proves the rest)."""
     top = _top(pool)
     url = "%s/%d" % (ENTRIES, sealed.entry)
     assert sealed.cast.by_session("alice", "GET", url).status_code == 200
     assert sealed.client.get(url, headers=world.h("alice")).status_code == 200
-    assert _top(pool) == top
+    rows = _rows(pool, "id > :t", t=top)
+    assert [(r["category"], r["record_id"]) for r in rows] == [("read.access", sealed.entry)] * 2
 
 
 def test_a_refused_read_leaves_no_row(sealed, pool):

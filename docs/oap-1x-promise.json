@@ -35,7 +35,7 @@
    "what": "the activity route"
   },
   {
-   "built": false,
+   "built": true,
    "requirement": "#103 R107 (10)",
    "what": "the access-recording route, its check, entries and answer"
   },
@@ -70,7 +70,7 @@
    "what": "X-28's answer with no key for R115 (3)'s replacement"
   },
   {
-   "built": false,
+   "built": true,
    "requirement": "#103 R107 (7)",
    "what": "how long reads wait for the audit chain's lock"
   },
@@ -1410,7 +1410,7 @@
    "covered": true,
    "id": "X-02",
    "method": "GET",
-   "params": "since, until, category, actor, team, kind, record_id, target (an exact field name, such as status), api_key_id, limit (max 1000), cursor",
+   "params": "since, until, category, actor, team, kind, record_id, target (an exact field name, such as status), api_key_id, accessed (<kind>:<record id>: the access entries that disclosed that record, #103 R107 (2)), limit (max 1000), cursor",
    "path": "/api/v2/oap/audit",
    "reason": null,
    "response": "{events:[{id, at, actor_kind, actor_user_id, api_key_id, application, fullname, team_id, category, kind, record_id, target, old_value, new_value, detail, origin, orig_at}], next}"
@@ -1809,7 +1809,7 @@
    "params": "",
    "path": "/metrics",
    "reason": null,
-   "response": "text"
+   "response": "text (Prometheus). Includes oap_audit_lock_wait_seconds (a histogram: _bucket, _sum, _count) and oap_audit_lock_wait_seconds_max: how long transactions waited for the audit chain's lock, the published measurement of #103 R107 (7)"
   },
   {
    "body": "",
@@ -2404,6 +2404,17 @@
    "path": "/api/v2/oap/access-grants/{id}",
    "reason": null,
    "response": "{id, state (requested | approved | in force | ended), requested_by, requested_name, requested_via (api | command), request_operator, identity_check, reason, access {routes [{method, path}], scope {site: true} | {team}, account?, details?}, starts_at, ends_at, created_at, approved_by, approval (the proof of R114 (9)), approved_at, api_key_id, ended_at, ended_by, uses [{at, category (access_grant.use | access_grant.refused), route, status, api_key_id, audit_id}]}"
+  },
+  {
+   "body": "{copy (the copy's number: 1 to 100 letters, digits or . _ : -), access (report | document | print | cached), records [{kind (entries | items | entries_templates | items_types), id}] (1 to 500, every one in the X-OAP-Act-Team team)}",
+   "codes": "201,400,401,403,503",
+   "covered": true,
+   "id": "X-52",
+   "method": "POST",
+   "params": "",
+   "path": "/api/v2/oap/access-records",
+   "reason": null,
+   "response": "201 {recorded (records this call named), rechecked (records earlier calls for the same copy named, checked again), entries [audit entry ids]}"
   },
   {
    "body": "",

@@ -41,7 +41,8 @@ def feed(tx, p, q):
     cond, params = engine.list_filter(p, engine.READ, "r")
     rows = tx.all("SELECT a.id AS aid, a.at, a.category, r.kind_id, r.id, r.team_id "
                   "FROM oap.audit_events a JOIN oap.records r ON r.rid = a.rid "
-                  "WHERE a.id > :cur AND a.id <= :top AND r.kind_id = ANY(CAST(:kinds AS int[])) "
+                  "WHERE a.id > :cur AND a.id <= :top AND a.category NOT LIKE 'read.%' "     # a read changes nothing (R107)
+                  "AND r.kind_id = ANY(CAST(:kinds AS int[])) "
                   "AND (CAST(:team AS int) IS NULL OR r.team_id = CAST(:team AS int)) AND " + cond +
                   " ORDER BY a.id LIMIT :lim",
                   cur=cursor, top=top, kinds=kind_ids, team=team, lim=limit + 1, **params)

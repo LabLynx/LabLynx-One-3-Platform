@@ -160,6 +160,28 @@ def redact_answer(tx, p, out, cache=None):
     return out
 
 
+def shown_links(tx, p, pairs, cache=None):
+    """The linked records whose copied values this reader sees in these records' answers, as (kind_id, id) pairs: each link
+    field's record that the reader can open and that a calculated field or a frozen copy of these records reads. Their
+    values are disclosed with the record, so the access entry names them too (#103 R117, R107 (2))."""
+    from . import kinds as K
+    if not pairs:
+        return []
+    cache = {} if cache is None else cache
+    out = []
+    for k in sorted({k for k, _i in pairs}):
+        ids = sorted({i for kk, i in pairs if kk == k})
+        for r in tx.all("SELECT metadata FROM oap.records WHERE kind_id = :k AND id = ANY(CAST(:i AS int[])) "
+                        "AND jsonb_typeof(metadata->'extra_fields') = 'object'", k=k, i=ids):
+            fields = _fields(r["metadata"])
+            text = " ".join(f["description"] for f in fields.values()
+                            if isinstance(f, dict) and isinstance(f.get("description"), str))
+            for name, (code, rid) in _links(fields).items():
+                if re.search(r"(^|[^\w])%s\s*>" % re.escape(name), text) and _opens(tx, p, code, rid, cache):
+                    out.append((K.get(code).id, rid))
+    return out
+
+
 def hidden_rids(tx, p, kind_id, names=()):
     """(rids of this kind where the reader can't see some value, {name: rids where that field's value is hidden}),
     over the records the reader may read that have a link field. For the structured query and the extended search."""

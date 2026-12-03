@@ -11,11 +11,14 @@ import json
 import math
 import queue
 import threading
+import time
 from collections import OrderedDict
 from contextlib import contextmanager
 
 import pg8000.converters
 import pg8000.native as pgn
+
+from . import lockwait
 
 DatabaseError = pgn.DatabaseError
 InterfaceError = pgn.InterfaceError
@@ -126,6 +129,7 @@ def forget(con, sql):
 
 AUDIT_APPEND = "SELECT oap.audit_append(CAST(:p AS jsonb))"
 AUDIT_APPEND_MANY = "SELECT oap.audit_append_many(CAST(:ps AS jsonb))"
+_CHAIN_APPENDS = frozenset((AUDIT_APPEND, AUDIT_APPEND_MANY))
 
 
 class Tx:
@@ -147,6 +151,16 @@ class Tx:
         self.out_of_step = False
         self._audit = [] if defer_audit else None
         self._columns, self._count = None, -1
+        self._chain_locked = False
+
+    def _take_chain_lock(self):
+        """The chain's lock, taken here before the transaction's first append so the wait for it alone is timed, and
+        published as R107 (7)'s measurement (db/lockwait.py). The append takes the same lock again, which costs nothing
+        once it is held."""
+        self._chain_locked = True
+        t0 = time.monotonic()
+        self._exec(lockwait.TAKE)
+        lockwait.WAITS.add(time.monotonic() - t0)
 
     def queue_audit(self, payload_json):
         """Queue one audit row (already JSON) to be appended before COMMIT. False when this transaction does not
@@ -189,6 +203,8 @@ class Tx:
         """One statement. The database's own refusal leaves the connection ready for the next. Anything else that stops
         one, such as a value that cannot be read, leaves the rest of the answer unread on the connection, and the next
         statement there would read it as its own, so that connection is never used again."""
+        if sql in _CHAIN_APPENDS and not self._chain_locked:
+            self._take_chain_lock()
         try:
             if not params:
                 rows = self.con.run(sql)                 # no values: the simple protocol, one round trip already

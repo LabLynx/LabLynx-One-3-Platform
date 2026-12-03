@@ -117,6 +117,7 @@ def delete_upload(kind: KindName, rec_id: int, upload_id: int, c: Ctx = Depends(
 def compat_download(f: str, c: Ctx = Depends(ctx), name: Optional[str] = None, storage: Optional[str] = None):
     with c.pool.tx(readonly=True) as tx:
         up = U.by_storage_name(tx, c.principal, f)
+    c.disclosed([(up["kind_id"], up["record_id"])])        # #103 R107: the record the file belongs to
     return _stream(c, up)
 
 
@@ -124,9 +125,19 @@ def compat_download(f: str, c: Ctx = Depends(ctx), name: Optional[str] = None, s
 @router.post("/api/v2/exports", status_code=201, summary="Queue an export")
 @lock_open
 def queue_export(c: Ctx = Depends(ctx), body: Any = Body(None)):
+    from ...audit import access
     with c.pool.tx() as tx:
         eid = exq.create(tx, c.principal, c.actor, body or {})
+        # #103 R107 (1): a queued export's creation is recorded, with every record it names, in the same transaction
+        access.write(tx, c.actor, "read.act_for" if c.principal.acting else "read.access", "export",
+                     _export_records(tx.val("SELECT params FROM oap.exports WHERE id = :i", i=eid)),
+                     route="POST /api/v2/exports", extra={"export_id": eid})
     return Response(status_code=201, headers={"Location": c.location("exports/%d" % eid)})
+
+
+def _export_records(params):
+    from ...records import kinds as K
+    return [(K.get(code).id, int(i)) for code, ids in sorted(((params or {}).get("ids") or {}).items()) for i in ids]
 
 
 @router.get("/api/v2/exports/{export_id}", summary="Export status or file")
@@ -137,6 +148,7 @@ def get_export(export_id: int, request: Request, c: Ctx = Depends(ctx)):
         return exq.shape(row)
     if row["state"] != 3 or row["sha256"] is None:
         raise errors.bad("This export is not ready yet.")
+    c.disclosed(_export_records(row["params"]))           # #103 R107: each download names every record the export holds
     fh = fstore.for_settings(c.settings).open(bytes(row["sha256"]))
     return StreamingResponse(fstore.iter_file(fh), media_type=render.MIME[row["format"]],
                              headers={"Content-Disposition": U.disposition(row["real_name"] or "export"),
