@@ -1,0 +1,302 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
+"""The setup record's contents and the handover check (#103 R93 (2), (4), (5), (5a); R95 (4); R97 (5); R116 (2)).
+
+Two kinds of check, so a failure always names WHICH check failed and never shows a value:
+
+  record_problems(record, settings)   offline, no database: is the record complete, does it hold no secret, are the
+                                      people distinct. start_check() runs it before anything starts (R93 (5)) and refuses
+                                      the start (HandoverRefused) when the installation is a release one.
+  database_problems(tx, record)       the same installation's database against the record: the first administrator, the
+                                      one provider, the multi-factor values listed, each approver's test code received,
+                                      the test sign-ins made with and without proof, no built-in value.
+  handover_check(pool, cfg)           both, for `oap handover-check`: a release installation is handed over only when
+                                      the list of problems is empty. The check changes nothing.
+
+A RELEASE INSTALLATION is one whose image holds the release marker file (RELEASE_MARKER, written by the release Dockerfiles
+and never read from an environment setting, so nothing a server sets can turn the rule off), or one that names a setup
+record. A release installation with no record, or a record that fails, does not start.
+
+THE RECORD (a JSON file, OAP_SETUP_RECORD_FILE; it holds no password and no private key):
+
+  installation, client_name, addresses {one, oap}, app_address, dns_by ("LimStudio")
+  setup_by                      who ran the setup; never the only person to check it
+  asked_by, approved_by         who asked for and approved the provider and first-administrator choice
+  checked_by, checked_at        who compared the record with the customer's confirmation (a different person from setup_by)
+  customer_contact {name, email, contact, confirmed_at, confirmed: ["provider", "first_admin"]}
+                                the customer's named contact, with contact details already on file, confirming both choices
+  contact_told [..]             what the contact was told (R93 (2))
+  told_email_rules {told: true, told_by, told_at}   the customer was told the two email-address rules (never reuse a
+                                person's address for someone else; turn off the account when the person leaves; #103 C37)
+  provider {entityid, check {way, confirmed_by, confirmed_at, fingerprint[, certificate_route]}}
+                                the one provider turned on and how it was checked (R93 (3))
+  providers [{entityid, mfa_values, mfa_confirmation}]              (R95 (2))
+  first_admin {email, identity_confirmed_by, identity_confirmed_at}  (R93 (4))
+  approval_default {admin_validate: true|false}                     (R93 (4a))
+  access {requesters, approvers}                                    (R114 (8), people() in auth/grants.py)
+  emergency_process {name, owner, date, uses_grants: true}          (R97 (5))
+  test_sign_ins [{entityid, with_proof {account, at, result: "signed_in", value}, without_proof {at, result: "refused"}}]
+                                the sign-ins made at handover with and without multi-factor proof (R95 (4))
+"""
+import datetime as dt
+import os
+import re
+
+from . import setup_record as SR
+
+RELEASE_MARKER = "/usr/share/oap/release"
+BUILTIN_PROVIDER_IDS = ("urn:lablynx:demo", "https://idp.example.com/", "http://localhost")
+BUILTIN_ADMIN_EMAILS = ("admin@example.com", "admin@localhost", "host@oap-service.invalid", "demo@lablynx.com")
+_SECRET_KEYS = re.compile(r"(passw|secret|private|api_?key|token)", re.I)
+_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+class HandoverRefused(Exception):
+    """The installation can't start, or can't be handed over; the words name each failed check and show no value."""
+
+
+def is_release(cfg):
+    """True on a release image (the marker file) or when a setup record is named."""
+    return os.path.exists(RELEASE_MARKER) or bool(((getattr(cfg, "extra", None) or {}).get("OAP_SETUP_RECORD_FILE") or "").strip())
+
+
+def _s(x):
+    return str(x or "").strip()
+
+
+def _e(x):
+    return _s(x).lower()
+
+
+def _blank(rec, *path):
+    cur = rec
+    for p in path:
+        cur = cur.get(p) if isinstance(cur, dict) else None
+    return cur is None or (isinstance(cur, (str, list, dict)) and not cur)
+
+
+def _time(x):
+    try:
+        t = dt.datetime.fromisoformat(_s(x).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)
+
+
+def _walk(node, prefix=""):
+    if isinstance(node, dict):
+        for k, v in node.items():
+            yield prefix + str(k), v
+            yield from _walk(v, prefix + str(k) + ".")
+    elif isinstance(node, list):
+        for i, v in enumerate(node):
+            yield from _walk(v, prefix + "%d." % i)
+
+
+def record_problems(record, now=None):
+    """Offline checks of the record itself. Returns a list of (check, words); [] means complete. No value is shown."""
+    now = now or dt.datetime.now(dt.timezone.utc)
+    out = []
+    if not isinstance(record, dict):
+        return [("record", "The setup record is missing or isn't an object.")]
+
+    def need(check, words, *path):
+        if _blank(record, *path):
+            out.append((check, words))
+            return False
+        return True
+
+    need("installation", "The record doesn't name this installation.", "installation")
+    need("addresses", "The record doesn't give this installation's LabLynx.One address.", "addresses", "one")
+    need("addresses", "The record doesn't give LabLynx OAP's own separate address.", "addresses", "oap")
+    if _s((record.get("addresses") or {}).get("one")) and _s((record.get("addresses") or {}).get("one")) == _s(
+            (record.get("addresses") or {}).get("oap")):
+        out.append(("addresses", "LabLynx.One and LabLynx OAP must have separate addresses."))
+    need("client_name", "The record doesn't give the client name used in the addresses of LabLynx's applications.", "client_name")
+    need("app_address", "The record doesn't give the application's own address.", "app_address")
+    if _e(record.get("dns_by")) != "limstudio":
+        out.append(("dns_by", "The record doesn't say that LimStudio makes that address's DNS record."))
+    for f, label in (("setup_by", "who did the setup"), ("asked_by", "who asked for the choice"),
+                     ("approved_by", "who approved the choice"), ("checked_by", "who checked the record")):
+        need(f, "The record doesn't name %s." % label, f)
+    if not _time(record.get("checked_at")):
+        out.append(("checked_at", "The record doesn't say when it was checked."))
+    elif _time(record.get("checked_at")) > now + dt.timedelta(minutes=5):
+        out.append(("checked_at", "The record's check is dated in the future."))
+    if _e(record.get("setup_by")) and _e(record.get("setup_by")) == _e(record.get("checked_by")):
+        out.append(("checked_by", "Whoever did the setup can't be the only person to check it."))
+    # the customer's named contact confirms both choices (R93 (2))
+    cc = record.get("customer_contact")
+    if not isinstance(cc, dict) or not all(_s(cc.get(k)) for k in ("name", "email", "contact")) or not _time(
+            (cc or {}).get("confirmed_at")):
+        out.append(("customer_contact", "The record doesn't show the customer's named contact, with contact details on "
+                                         "file, confirming the choices."))
+    elif not {"provider", "first_admin"} <= set(cc.get("confirmed") or []):
+        out.append(("customer_contact", "The customer's contact hasn't confirmed both the provider and the first administrator."))
+    need("contact_told", "The record doesn't say what the customer's contact was told.", "contact_told")
+    # the two email-address rules (C37)
+    t = record.get("told_email_rules")
+    if not (isinstance(t, dict) and t.get("told") is True and _s(t.get("told_by")) and _time(t.get("told_at"))):
+        out.append(("told_email_rules", "The record doesn't show that the customer was told the two email-address rules "
+                                         "(never reuse a person's address for someone else; turn off the account when the "
+                                         "person leaves)."))
+    # the provider and how it was checked (R93 (2), (3))
+    pr = record.get("provider")
+    if not isinstance(pr, dict) or not _s(pr.get("entityid")):
+        out.append(("provider", "The record doesn't name the customer's provider and its exact identifier."))
+    else:
+        if any(pr["entityid"].startswith(b) or pr["entityid"] == b for b in BUILTIN_PROVIDER_IDS):
+            out.append(("provider", "The record names a built-in provider."))
+        ck = pr.get("check")
+        if not isinstance(ck, dict) or ck.get("way") not in SR.WAYS or not _s(ck.get("confirmed_by")) or not _time(
+                ck.get("confirmed_at")) or not _s(ck.get("fingerprint")):
+            out.append(("provider_check", "The record doesn't show how the provider was checked (a signed metadata file, or a "
+                                          "fingerprint confirmed by a second person) and by whom."))
+        else:
+            if _e(ck["confirmed_by"]) == _e(record.get("setup_by")):
+                out.append(("provider_check", "The person who confirmed the provider can't be the person who did the setup."))
+            if ck["way"] == "signed_metadata" and not _s(ck.get("certificate_route")):
+                out.append(("provider_check", "The record doesn't say by what route the customer's certificate came."))
+        provs = [p for p in record.get("providers") or [] if isinstance(p, dict) and p.get("entityid") == pr["entityid"]]
+        if not provs or not SR.listed_values(record, pr["entityid"]):
+            out.append(("mfa_values", "The record lists no value that proves multi-factor sign-in for its provider (R95 (2))."))
+        elif not _s(provs[0].get("mfa_confirmation")):
+            out.append(("mfa_values", "The record lacks the provider's own written confirmation of its multi-factor values."))
+    fa = record.get("first_admin")
+    if not isinstance(fa, dict) or not _EMAIL.match(_s(fa.get("email"))):
+        out.append(("first_admin", "The record doesn't name the first administrator."))
+    else:
+        if _e(fa["email"]) in BUILTIN_ADMIN_EMAILS:
+            out.append(("first_admin", "The record names a built-in first administrator."))
+        if not _s(fa.get("identity_confirmed_by")) or not _time(fa.get("identity_confirmed_at")):
+            out.append(("first_admin", "The record doesn't show the customer confirming the first administrator's identity "
+                                       "and right to be the administrator."))
+    ad = record.get("approval_default")
+    if not isinstance(ad, dict) or not isinstance(ad.get("admin_validate"), bool):
+        out.append(("approval_default", "The record doesn't say whether new accounts start waiting for approval."))
+    # who may ask for access and who approves it (R92 (3), R114 (8))
+    try:
+        from ..auth import grants
+        grants.people(record)
+    except Exception as ex:  # noqa: BLE001 - the reason names the rule, never a value
+        out.append(("access", getattr(ex, "message", None) or "The record's requesters and approvers can't be used."))
+    ep = record.get("emergency_process")
+    if not (isinstance(ep, dict) and all(_s(ep.get(k)) for k in ("name", "owner")) and _time(ep.get("date"))
+            and ep.get("uses_grants") is True):
+        out.append(("emergency_process", "The record doesn't hold the customer's emergency process (name, owner, date, and "
+                                         "that it uses access grants) (R97 (5))."))
+    for path, v in _walk(record):
+        leaf = path.rsplit(".", 1)[-1]
+        if (_SECRET_KEYS.search(leaf) and not leaf.startswith("mfa_") and isinstance(v, str) and v
+                and leaf not in ("mfa_confirmation",)) or (isinstance(v, str) and "-----BEGIN" in v):
+            out.append(("no_secret", "The record holds something that looks like a password, key or token. It holds none."))
+            break
+    return out
+
+
+def settings_problems(cfg):
+    """R93 (5a): a release installation uses the safer session cookie form of R42 (the __Host- names, an https address,
+    the path /)."""
+    out = []
+    if not getattr(cfg, "session_cookie_host_prefix", False):
+        out.append(("session_cookie", "The safer session cookie form (OAP_SESSION_COOKIE_HOST_PREFIX) isn't set."))
+    if not str(getattr(cfg, "base_url", "")).startswith("https://"):
+        out.append(("session_cookie", "The safer session cookie form needs an https address."))
+    if (getattr(cfg, "session_cookie_path", "") or getattr(cfg, "root_path", "") or "/") != "/":
+        out.append(("session_cookie", "The safer session cookie form needs the cookie's path to be /."))
+    return out
+
+
+def _say(problems):
+    return "; ".join("%s: %s" % (c, w) for c, w in problems)
+
+
+def start_check(cfg):
+    """R93 (5): before anything starts, with no database change. Raises HandoverRefused on a release installation
+    whose record is missing, unreadable, incomplete or fails a check it can make here."""
+    if not is_release(cfg):
+        return None
+    try:
+        record = SR.load(cfg)
+    except Exception:  # noqa: BLE001
+        raise HandoverRefused("The installation's setup record can't be read, so it doesn't start.") from None
+    if record is None:
+        raise HandoverRefused("This is a release installation and it has no setup record (OAP_SETUP_RECORD_FILE), so it "
+                              "doesn't start (#103 R93 (5)).")
+    problems = record_problems(record) + settings_problems(cfg)
+    if problems:
+        raise HandoverRefused("The setup record failed a check, so the installation doesn't start. " + _say(problems))
+    return record
+
+
+# ------------------------------------------------------------------------------------------------------ the database
+def database_problems(tx, record):
+    """The installation's database against its record (R93 (4), (6); R95 (4)). Reads only."""
+    out = []
+    fa = _e((record.get("first_admin") or {}).get("email"))
+    want = _s((record.get("provider") or {}).get("entityid"))
+    enabled = tx.all("SELECT id, entityid FROM oap.idps WHERE enabled ORDER BY id")
+    if not enabled:
+        out.append(("provider_on", "No sign-in provider is turned on."))
+    for r in enabled:
+        if r["entityid"] != want:
+            out.append(("provider_on", "A provider other than the record's is turned on."))
+            break
+    if any(any(r["entityid"].startswith(b) for b in BUILTIN_PROVIDER_IDS) for r in enabled):
+        out.append(("builtin", "A built-in provider is set up."))
+    rec = SR.with_entries(tx, record)
+    for r in enabled:
+        if SR.mfa_state(rec, r["entityid"]) != "listed":
+            out.append(("mfa_values", "An enabled provider has no listed multi-factor values."))
+            break
+    u = tx.one("SELECT id, is_sysadmin, validated, archived_at, deleted_at FROM oap.users WHERE lower(email) = :e", e=fa) if fa else None
+    if u is None or not u["is_sysadmin"] or u["archived_at"] or u["deleted_at"]:
+        out.append(("first_admin", "The first administrator named in the record isn't an active site administrator."))
+    else:
+        ids = tx.all("SELECT i.idp_id, p.entityid FROM oap.user_identities i JOIN oap.idps p ON p.id = i.idp_id "
+                     "WHERE i.user_id = :u", u=u["id"])
+        if not ids:
+            out.append(("first_admin", "The first administrator hasn't signed in yet (the first sign-in must use the "
+                                       "record's provider)."))
+        elif any(i["entityid"] != want for i in ids):
+            out.append(("first_admin", "The first administrator signed in through a provider other than the record's."))
+    for a in tx.all("SELECT lower(email) AS email FROM oap.users WHERE is_sysadmin AND archived_at IS NULL AND deleted_at IS NULL"):
+        if a["email"] in BUILTIN_ADMIN_EMAILS:
+            out.append(("builtin", "A built-in administrator account exists."))
+            break
+    try:
+        from ..auth import grants
+        _req, approvers = grants.people(record)
+    except Exception:  # noqa: BLE001 - already named by record_problems
+        approvers = []
+    for ap in approvers:
+        got = tx.val("SELECT 1 FROM oap.audit_events WHERE category = 'access_grant.code_test' AND "
+                     "detail->>'approver' = :a AND (detail->>'matched')::boolean LIMIT 1", a=_e(ap.get("email")))
+        if not got:
+            out.append(("approver_test_code", "An approver's test code hasn't been received (`oap grant-test-code`)."))
+            break
+    ts = {s.get("entityid"): s for s in record.get("test_sign_ins") or [] if isinstance(s, dict)}
+    for r in enabled:
+        s = ts.get(r["entityid"])
+        wp = (s or {}).get("with_proof") or {}
+        wo = (s or {}).get("without_proof") or {}
+        if (not s or wp.get("result") != "signed_in" or not _time(wp.get("at")) or wp.get("value") not in SR.listed_values(rec, r["entityid"])
+                or wo.get("result") != "refused" or not _time(wo.get("at"))):
+            out.append(("test_sign_ins", "The record lacks the test sign-ins made with and without multi-factor proof for "
+                                         "an enabled provider (R95 (4))."))
+            break
+    return out
+
+
+def handover_check(pool, cfg):
+    """`oap handover-check`: returns the list of (check, words). An installation is handed over only when it is empty."""
+    try:
+        record = SR.load(cfg)
+    except Exception:  # noqa: BLE001
+        return [("record", "The installation's setup record can't be read.")]
+    if record is None:
+        return [("record", "This installation has no setup record.")]
+    out = record_problems(record) + settings_problems(cfg)
+    with pool.tx(readonly=True) as tx:
+        out += database_problems(tx, record)
+    return out
