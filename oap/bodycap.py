@@ -13,6 +13,7 @@ posts from anyone, before any sign-in, and never a file: their body is capped at
 message at the 256 KB XML limit once base64 and form encoding have grown it), before any of it is read or decoded
 (security code review of the 0.3.0 test copy, round 2, F-006)."""
 import json
+import re
 import time
 
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -22,6 +23,13 @@ FORMS = (b"multipart/form-data", b"application/x-www-form-urlencoded")     # wha
 TTL = 60
 AUTH_PREFIX = "/auth/"
 AUTH_CAP = 1024 * 1024
+# The one place the size of a JSON request body is set (SE9; security findings 8 and 9, N-4). A body past it is refused
+# with 413 before the application parses it, on every route that takes JSON. Large imports are files (a form body,
+# capped by the site's upload limit above), not JSON, so 8 MB is far above any record, change or query a person sends.
+JSON_MAX_BYTES = 8 * 1024 * 1024
+JSON_METHODS = ("POST", "PUT", "PATCH", "DELETE")
+# The one route that reads its own raw stream and keeps its own limit (MAX_PACKAGE in api/platform/store.py).
+OWN_STREAM = re.compile(r"^/api/v2/oap/store/requests/[^/]+/package$")
 
 
 class TooLarge(StarletteHTTPException):
@@ -45,12 +53,20 @@ class BodyCap:
         return n + ENVELOPE
 
     async def __call__(self, scope, receive, send):
-        if scope.get("type") != "http" or scope.get("method") not in ("POST", "PUT", "PATCH"):
+        if scope.get("type") != "http" or scope.get("method") not in JSON_METHODS:
             return await self.app(scope, receive, send)
         headers = dict(scope.get("headers") or [])
-        if not headers.get(b"content-type", b"").lower().startswith(FORMS):
+        kind = headers.get(b"content-type", b"").lower()
+        if OWN_STREAM.match(_route(scope)):
             return await self.app(scope, receive, send)      # a route reading its own stream keeps its own limit
-        cap = AUTH_CAP if _route(scope).startswith(AUTH_PREFIX) else self.cap()
+        if kind.startswith(FORMS):
+            if scope.get("method") == "DELETE":
+                return await self.app(scope, receive, send)
+            cap = AUTH_CAP if _route(scope).startswith(AUTH_PREFIX) else self.cap()
+        elif not kind or b"json" in kind:
+            cap = JSON_MAX_BYTES                              # the body a route parses as JSON
+        else:
+            return await self.app(scope, receive, send)
         declared = headers.get(b"content-length", b"")
         if declared.isdigit() and int(declared) > cap:
             return await _refuse(send, cap)
@@ -73,6 +89,8 @@ def _route(scope):
 
 
 def _why(cap):
+    if cap == JSON_MAX_BYTES:
+        return "The request is too large: a JSON request accepts up to %d bytes." % JSON_MAX_BYTES
     if cap == AUTH_CAP:
         return "The request is too large: a sign-in form accepts up to %d bytes." % AUTH_CAP
     return "The request is too large: the site accepts files up to %d bytes." % (cap - ENVELOPE)

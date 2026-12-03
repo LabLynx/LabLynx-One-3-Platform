@@ -266,11 +266,19 @@ Empty or 0 means 100 MB. Where files are kept is set on the server, so this scre
 to the newest 50 with the total. A failed export shows its error. Scheduled work runs on the server's own
 schedule and is not shown. One person may have three exports waiting at once. A ZIP or .eln export whose
 attachments pass 1024 MB is refused before it is built; the server's `OAP_EXPORT_MAX_MB` sets another limit.
-A PDF export reads attached PDFs up to the same limit in all, and names any past it as not added. One .eln
+A PDF export is built in memory, so it has its own, lower limits. The records' text in one PDF may not pass 16 MB, and
+an export past it is refused with 413 and the message "This export is too large for one PDF"; building a PDF at that
+size holds at most 320 MB. A PDF export reads attached PDFs up to 128 MB in all, or `OAP_EXPORT_MAX_MB` when that is
+lower, and names any past it as not added. One .eln
 import creates at most 10,000 records and refuses a larger file before it creates any; the server's
 `OAP_IMPORT_MAX_RECORDS` sets another limit (0 for none).
 A ZIP or .eln is written to a temporary file in the file store's spool folder and sent on from there, so a
 large export takes disk space while it is made, not the server's memory.
+
+**Request size.** A JSON request body is capped at 8 MB, set in one place (`JSON_MAX_BYTES` in `oap/bodycap.py`). A
+larger one is refused with 413 before it is read, on every route that takes JSON, including one with no declared length
+(it is stopped as the bytes arrive). Files and imports are not JSON: they are form uploads, capped by the upload limit
+under *File storage*. The web server's own cap on a request still applies.
 
 **Other server settings.** Timestamping: the authority's name, address, sign-in, password and certificate, and
 the limit and balance. Above 0, the limit makes each timestamp count against the balance, and timestamping
