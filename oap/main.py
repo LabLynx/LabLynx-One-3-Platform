@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import __version__, bodycap, connections, db, errors, logs, outbound, ratelimit, settings as settings_mod, timefmt
+from . import __version__, apidocs, bodycap, connections, db, errors, logs, outbound, ratelimit, settings as settings_mod, timefmt
 from .api import old_names
 from .audit import reads as audited_reads
 from .audit import refused as refused_tries
@@ -309,6 +309,7 @@ def create_app(cfg=None):
 
     from .api import sso
     from .api.platform import additions, applications, ops, store, write_lock
+    from .api.platform import apidocs as api_reference_page
     from .api.platform import identifiers   # lxnum-123: Entry Numbering's record identifiers (held from a Platform release)
     from .api.v2 import events, files, grants, people, records, site_admin, teams
     app.include_router(sso.router)
@@ -323,6 +324,8 @@ def create_app(cfg=None):
     app.include_router(site_admin.router)
     app.include_router(grants.router)
     app.include_router(write_lock.router)
+    app.include_router(api_reference_page.router)      # X-160 to X-162: the signed-in API reference
+    apidocs.install(app)                               # the OpenAPI description says what each route means
     app.include_router(files.router)
     app.include_router(records.router)
 

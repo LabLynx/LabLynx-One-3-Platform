@@ -212,6 +212,12 @@
    "version": "3.2.2",
    "license": "Apache-2.0",
    "why": "draws a record's TeX as math in its PDF export, run by Node.js (oap/pdf/texmath.py), the release 2.x and New use; unchanged files pinned by sha256 in oap/pdf/mathjax/vendor.json with the npm integrity they were taken under; license text beside them"
+  },
+  {
+   "name": "Swagger UI (oap/apidocs/swagger-ui-4.15.5: swagger-ui-bundle.js, swagger-ui.css, favicon-32x32.png)",
+   "version": "4.15.5",
+   "license": "Apache-2.0",
+   "why": "draws the signed-in API reference page (/api/v2/oap/api-docs) from the Platform's own files, with no outside connection at run time; unchanged files pinned by sha256 in oap/apidocs/vendor.json; license text in oap/apidocs/swagger-ui-4.15.5/LICENSE and served with the page"
   }
  ],
  "tools_run_not_shipped": [

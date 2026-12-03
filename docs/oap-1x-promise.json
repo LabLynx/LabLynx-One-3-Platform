@@ -2596,6 +2596,39 @@
    "path": "/api/v2/oap/corrections/{cid}/refuse",
    "reason": null,
    "response": "{id, kind, record, status, team, requested_by, requested_at, reason, decided_by, decided_at, decision_reason, replacement?}"
+  },
+  {
+   "body": "",
+   "codes": "200,401",
+   "covered": true,
+   "id": "X-160",
+   "method": "GET",
+   "params": "",
+   "path": "/api/v2/oap/api-docs",
+   "reason": null,
+   "response": "an HTML page (Swagger UI, bundled; loads nothing from outside)"
+  },
+  {
+   "body": "",
+   "codes": "200,401",
+   "covered": true,
+   "id": "X-161",
+   "method": "GET",
+   "params": "",
+   "path": "/api/v2/oap/api-docs/openapi.json",
+   "reason": null,
+   "response": "OpenAPI 3.1 (the same description /api/v2/openapi.json gives)"
+  },
+  {
+   "body": "",
+   "codes": "200,401,404",
+   "covered": true,
+   "id": "X-162",
+   "method": "GET",
+   "params": "",
+   "path": "/api/v2/oap/api-docs/assets/{name}",
+   "reason": null,
+   "response": "the file (404 for any name the page does not use)"
   }
  ],
  "rule": "Every covered route keeps its documented inputs and answers in every 1.x release. Later 1.x releases may add optional inputs and answer fields; nothing covered is removed, renamed or given another meaning, except for a serious security problem as the Charter sets out. A name with an end date is never covered. Support for a key made by 2.x is not part of the promise (#103 R42)."
