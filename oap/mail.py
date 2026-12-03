@@ -17,7 +17,7 @@ import email.utils
 import smtplib
 import ssl
 
-from . import settings as settings_mod
+from . import connections, settings as settings_mod
 
 NAMES = ("smtp_address", "smtp_port", "smtp_encryption", "smtp_username", "smtp_verify_cert", "mail_from",
          "email_send_grouped", "mail_subject_prefix")
@@ -29,6 +29,20 @@ MAX_REASON = 500
 
 class MailNotConfigured(Exception):
     pass
+
+
+class MailRefused(MailNotConfigured):
+    """On a release installation the mail connection is not encrypted and checked (#103 R110)."""
+
+
+def _release_rule(cfg, release=None):
+    """R110 (1), (2): TLS (ssl or tls) with the certificate and name checked, or a listed exception."""
+    try:
+        connections.require("email", cfg["encryption"] in ("ssl", "tls") and bool(cfg["verify"]),
+                            "the mail connection must use ssl or tls and check the server's certificate (smtp_encryption, "
+                            "smtp_verify_cert).", release=release)
+    except connections.ConnectionRefused as ex:
+        raise MailRefused(str(ex)) from None
 
 
 class MailPasswordUnreadable(MailNotConfigured):
@@ -49,10 +63,12 @@ def settings(tx, cfg=None):
         # The process settings outrank the stored ones: a stored value can be changed through the API
         # or arrive with a replication, and neither may take mail off this machine.
         host, port = settings_mod.catcher_address(cfg.mail_catcher)
-        return {"host": host, "port": port, "encryption": "", "username": "", "verify": True,
+        out = {"host": host, "port": port, "encryption": "", "username": "", "verify": True,
                 "mail_from": (v["mail_from"] or "").strip() or "notifications@localhost",
                 "grouped": str(v["email_send_grouped"] or "0") in ("1", "true"),
                 "prefix": (v["mail_subject_prefix"] or "").strip(), "password": None}
+        _release_rule(out, connections.is_release(cfg))
+        return out
     if not (v["smtp_address"] or "").strip():
         raise MailNotConfigured("no mail server is configured (smtp_address)")
     pw = rows.get("smtp_password")
@@ -76,13 +92,15 @@ def settings(tx, cfg=None):
         port = int(v["smtp_port"] or 25)
     except ValueError:
         raise MailNotConfigured("smtp_port is not a number")
-    return {"host": v["smtp_address"].strip(), "port": port,
+    out = {"host": v["smtp_address"].strip(), "port": port,
             "encryption": (v["smtp_encryption"] or "").strip().lower(),
             "username": (v["smtp_username"] or "").strip(),
             "verify": str(v["smtp_verify_cert"] if v["smtp_verify_cert"] is not None else "1") not in ("0", "false"),
             "mail_from": (v["mail_from"] or "").strip() or "notifications@localhost",
             "grouped": str(v["email_send_grouped"] or "0") in ("1", "true"),
             "prefix": (v["mail_subject_prefix"] or "").strip(), "password": password or None}
+    _release_rule(out, connections.is_release(cfg) if cfg is not None else None)
+    return out
 
 
 def valid_address(addr):
@@ -123,6 +141,7 @@ def reason(exc):
 
 def send(cfg, msg):
     """Deliver one message; raises on any failure (smtplib's and ssl's own exceptions)."""
+    _release_rule(cfg)
     ctx = ssl.create_default_context()
     if not cfg["verify"]:
         ctx.check_hostname = False

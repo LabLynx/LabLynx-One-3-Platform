@@ -35,8 +35,11 @@ def record_file(tmp_path_factory):
 @pytest.fixture(scope="module")
 def release(cfg, record_file, world):
     c = settings_mod.Settings(**{**cfg.__dict__, "extra": dict(cfg.extra, OAP_SETUP_RECORD_FILE=record_file)})
-    with TestClient(create_app(c)) as client:
-        yield client
+    # The tests' database account is a superuser; the start check of #103 R103 has its own tests (test_r103_audit_account.py).
+    from unittest import mock
+    with mock.patch("oap.db.audit_account.start_check", lambda pool, cfg: []):
+        with TestClient(create_app(c)) as client:
+            yield client
 
 
 def _check(**over):

@@ -285,8 +285,10 @@
   },
   {
    "requirement": "#103 R103",
-   "state": "no checks yet",
-   "checks": [],
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_r103_audit_account.py::"
+   ],
    "partial": [],
    "owed": [],
    "still_owed": ""
@@ -334,8 +336,10 @@
   },
   {
    "requirement": "#103 R110",
-   "state": "no checks yet",
-   "checks": [],
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_r110_connections.py::"
+   ],
    "partial": [],
    "owed": [],
    "still_owed": ""

@@ -1,0 +1,1 @@
+{"_what": "Listed exceptions to #103 R110 (2): each needs connection (an id from oap/connections.py), rule, proof (a test id) and approved_by and approved_on (John's approval). Empty at release: nothing waits on John.", "exceptions": []}

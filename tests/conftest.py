@@ -282,3 +282,13 @@ def _release_database_rule_off_for_the_scratch_database(request):
     mp.setattr(settings_mod, "_release_database_rules", lambda q, host: None)
     yield
     mp.undo()
+
+
+@pytest.fixture(autouse=True)
+def _outside_connections_start_unset():
+    """connections.configure(cfg) (#103 R110) is process-wide, as it is in a running installation; a test that makes a
+    release application must not leave every later test under a release installation's rule."""
+    from oap import connections
+    connections._release = False
+    yield
+    connections._release = False

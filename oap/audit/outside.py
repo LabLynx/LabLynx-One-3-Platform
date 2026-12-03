@@ -249,6 +249,8 @@ class _Link:
 
     def __init__(self, endpoint, bucket, region, base, access_key, secret_key, timeout=TIMEOUT_S, _plain_http_for_tests=False):
         u = urlparse(endpoint)
+        from .. import connections
+        connections.require("outside-audit-copy", u.scheme == "https", "the outside audit copy is reached over https only.")
         if u.scheme != "https" and not _plain_http_for_tests:
             raise ValueError("the outside audit copy is reached over https only")
         self.scheme, self.host, self.port = u.scheme, u.hostname, u.port

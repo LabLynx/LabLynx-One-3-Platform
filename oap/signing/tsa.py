@@ -62,6 +62,12 @@ def request(digest, nonce=None):
 def fetch(url, digest, login=None, password=None, ca_pem=None, timeout=TIMEOUT):
     if not url or not url.lower().startswith(("http://", "https://")):
         raise TSAError("No timestamping authority is configured (ts_url).")
+    from .. import connections
+    try:
+        connections.require("timestamp-authority", url.lower().startswith("https://"),
+                            "the timestamp authority's address (ts_url) must be https://.")
+    except connections.ConnectionRefused as ex:
+        raise TSAError(str(ex)) from None
     if login and url.lower().startswith("http://"):
         # A user name and password are never sent in clear
         raise TSAError("The timestamping authority's address (ts_url) must be https:// when it takes a login.")
