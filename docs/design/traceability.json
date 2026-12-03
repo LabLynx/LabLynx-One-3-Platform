@@ -253,8 +253,10 @@
   },
   {
    "requirement": "#103 R100",
-   "state": "no checks yet",
-   "checks": [],
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_r100_trusted_timestamps_and_keys.py::"
+   ],
    "partial": [],
    "owed": [],
    "still_owed": ""
