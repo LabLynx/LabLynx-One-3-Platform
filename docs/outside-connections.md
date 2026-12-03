@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (c) 2026 LabLynx, Inc. -->
 # Outside connections of LabLynx OAP
 
 Made from `oap/connections.py` by `tools/outside_connections.py`; a test fails when this file differs from the code (#103 R110 (4)).

@@ -268,3 +268,13 @@ def logs():
         for lg, level in zip(loggers, old):
             lg.removeHandler(cap.handler)
             lg.setLevel(level)
+
+
+@pytest.fixture(autouse=True)
+def _outside_connections_start_unset():
+    """connections.configure(cfg) (#103 R110) is process-wide, as it is in a running installation; a test that makes a
+    release application must not leave every later test under a release installation's rule."""
+    from oap import connections
+    connections._release = False
+    yield
+    connections._release = False

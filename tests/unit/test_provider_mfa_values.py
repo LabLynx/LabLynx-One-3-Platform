@@ -187,7 +187,8 @@ def entries(pool):
 
 def idp_read(app, world, idp):
     from fastapi.testclient import TestClient
-    with TestClient(app, base_url=BASE) as c:
+    from unittest import mock       # the database account's start check has its own tests (test_r103_audit_account.py)
+    with mock.patch("oap.db.audit_account.start_check", lambda pool, cfg: []), TestClient(app, base_url=BASE) as c:
         r = c.get("/api/v2/idps/%d" % idp.id, headers=world.h("sys"))
     assert r.status_code == 200, r.text
     return r.json()
