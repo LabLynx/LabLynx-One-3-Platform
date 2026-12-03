@@ -23,7 +23,11 @@ ENV DEBIAN_FRONTEND=noninteractive
 # Three steps, each traced (set -x), so a failed build names the command that failed (the first dry run on 2026-12-02 failed
 # with apt's exit code 100 inside one long step and did not say which). The versions checked in step 2 exist in Debian's
 # indexes: krb5 1.21.3-5+deb13u2 in trixie-security, PostgreSQL 18.7 (pgdg 18.7-1.pgdg13+2 in the base, +5 in the index).
-RUN set -eux; apt-mark hold $(dpkg-query -W -f='${Package}\n' 'postgresql*' 'libpq*' 2>/dev/null); \
+# Only INSTALLED packages are held (second dry run, 2026-12-03, Umar): dpkg-query -W also lists names dpkg merely knows
+# (status "un"), and apt-mark refuses those with exit code 100. The second status letter "i" means installed. The build
+# is refused unless the server package itself ends up held, so the 18.7 pin can never quietly fall away.
+RUN set -eux; apt-mark hold $(dpkg-query -W -f='${db:Status-Abbrev} ${Package}\n' 'postgresql*' 'libpq*' 2>/dev/null | awk '$1 ~ /^.i/ {print $2}'); \
+    apt-mark showhold | grep -qx 'postgresql-18'; \
     apt-get -o Acquire::Retries=5 update; \
     apt-get -y --no-install-recommends -o Dpkg::Options::=--force-confold upgrade; \
     if apt-get -s upgrade | grep '^Inst '; then echo 'updates are still pending'; exit 1; fi; \
