@@ -45,7 +45,7 @@ LISTED_CHANGES = (
      "built": True},
     {"what": "the refusal of what the screen refuses", "requirement": "#103 R102", "route": None, "built": True},
     {"what": "the answer for a missing value, and 'not started', 'no numbers' and 'unavailable'", "requirement": "#9 R25",
-     "route": None},
+     "route": None, "built": True},
     {"what": "the installation write lock route", "requirement": "#103 R115", "route": None},
     {"what": "the lock state and end time in X-25", "requirement": "#103 R115", "route": None},
     {"what": "X-28's answer with no key for R115 (3)'s replacement", "requirement": "#103 R115 (3)", "route": None},
