@@ -44,8 +44,8 @@ WHAT COUNTS AS A VIOLATION, each reported by file and line:
 
 THE READING SEAM'S PLATFORM HALF must use HTTP. A *_oap.py (but a test) reaches the platform through an
 HTTP client (httpx, urllib) or not at all, and carries none of the above. Most hold the client themselves:
-notebookread_oap.py, notebookapi_oap.py and oneui_oap.py. A file with no client of its own is fine when it
-has no way out of the process either: mirror_oap.py reads through notebookread_oap.py and keeps the answers
+entriesread_oap.py, entriesapi_oap.py and oneui_oap.py. A file with no client of its own is fine when it
+has no way out of the process either: mirror_oap.py reads through entriesread_oap.py and keeps the answers
 in a SQLite file of LabLynx.One's own, and uot_oap.py holds SQLite tables and calls the platform not at all
 (Status rows 569, 608: the name *_oap.py says which position a file serves, not that it makes calls). A file
 with no HTTP client and some other way out (a raw socket, a subprocess, ctypes) is the violation
@@ -355,7 +355,7 @@ def program_main(a):
 
 def self_test():
     """The seam rule's four answers, on planted text; nothing is written."""
-    cases = [("SQLite and another seam file, as mirror_oap.py is", ["import sqlite3", "import notebookread_oap as oap"], False),
+    cases = [("SQLite and another seam file, as mirror_oap.py is", ["import sqlite3", "import entriesread_oap as oap"], False),
              ("a raw socket", ["import sqlite3", "import socket"], True),
              ("a subprocess", ["from subprocess import run"], True),
              ("a word in a comment", ["# never import socket here", "# import subprocess"], False)]
@@ -380,7 +380,7 @@ def self_test():
     files = [("the platform's file store", "d = open('/var/lib/oap/files/x')", True),
              ("the platform's settings", "cat /etc/oap/oap.env", True),
              ("the Host's own store", "ls /var/lib/oap-host", True),
-             ("an application's own data folder", "ls -la /var/lib/oap-apps/notebook | grep -i retained", False),
+             ("an application's own data folder", "ls -la /var/lib/oap-apps/sampleapp | grep -i retained", False),
              ("an application's own data folder, bare", "du -s /var/lib/oap-apps", False)]
     for what, line, want in files:
         got = bool(PLATFORM_FILES.search(line))

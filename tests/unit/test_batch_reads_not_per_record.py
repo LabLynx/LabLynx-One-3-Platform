@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies, fields and tables keep the 2.x notebook's names
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies, fields and tables keep the earlier product's names
 """Two batch paths no longer read once per record.
 
 * Creating an export checked each record it names with its own statement (fetch), up to 100,000; it now reads them in

@@ -45,7 +45,7 @@ FORBIDDEN_PATHS = [
     (r"(^|/)migration-2x(/|$)", "a 2.x migration file"),
     (r"(^|/)labdrive_store\.py$", "a 2.x migration store"),
     (r"(^|/)oap/sync(/|$)", "the 2.x sync"),
-    (r"notebookread_elab", "a 2.x reader"),
+    (r"read_elab\b", "a 2.x reader"),
     (r"(^|/)eln-lablynx-one-sync\.py$", "2.x's refresh tool"),
     (r"(^|/)deploy-repo(/|$)", "2.x's deployment copy"),
     (r"(^|/)(pymysql|MySQLdb)(/|$)", "a 2.x database driver"),

@@ -122,15 +122,15 @@ def test_a_host_json_without_the_validated_setting_counts_as_validated(tmp_path)
     refused(server, why="validated")
 
 
-@pytest.mark.parametrize("app", ["lablynx-oap", "oap-host", "notebook", "sampleapp", "sample-", "Sample-app", "sample-app/../x",
+@pytest.mark.parametrize("app", ["lablynx-oap", "oap-host", "legacyapp", "sampleapp", "sample-", "Sample-app", "sample-app/../x",
                                  "sample-app\\x2dx", "", None])
 def test_only_a_sample_test_application(tmp_path, app):
     server = installed_and_removed(tmp_path)
     h = server.host()
-    h.state["highest"]["notebook"] = "3.0.0"
+    h.state["highest"]["legacyapp"] = "3.0.0"
     h.save()
     refused(server, app=app, why="test application")
-    assert server.host().state["highest"] == {APP: "1.0.1", "notebook": "3.0.0"}
+    assert server.host().state["highest"] == {APP: "1.0.1", "legacyapp": "3.0.0"}
 
 
 def test_without_the_hosts_lock_it_refuses(tmp_path):

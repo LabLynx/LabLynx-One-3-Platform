@@ -489,7 +489,7 @@ def compile_query(p, body):
         order.append(ORDINALS[cols.index(name) + 1] + (" DESC" if desc else " ASC"))
         named.append((name, desc))
     # KEYSET. A walk of a record kind by id alone (every whole-team read the
-    # Notebook makes) continues from the last id instead of skipping rows: with OFFSET, page k read and threw away
+    # Entries makes) continues from the last id instead of skipping rows: with OFFSET, page k read and threw away
     # k x limit rows, so 100,000 rows in pages of 10,000 touched about 550,000. Same rows, same order, same pages.
     keyset = None
     if source is None and not grouped and len(named) == 1 and named[0][0] == "id":

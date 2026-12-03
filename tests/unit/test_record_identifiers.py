@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - creates and reads records through the Compatibility API (Charter Article 8), whose paths and fields keep the 2.x notebook's names; the identifier routes themselves are the platform's own
+# oap-vocabulary: compatibility-api - creates and reads records through the Compatibility API (Charter Article 8), whose paths and fields keep the earlier product's names; the identifier routes themselves are the platform's own
 """Record identifiers (records/identifiers.py, migration 0018): a unique, retire-forever identifier given by a team's rule
 in the creating transaction, numbered sequences given out atomically, and a change that needs a reason.
 
@@ -315,7 +315,7 @@ def test_a_named_sequence_is_taken_atomically_and_only_by_who_may(client, world)
 
 
 def test_the_capability_speaks_the_platform_words_only():
-    """[#123 R13] (Charter 7.1) the module and its routes carry no notebook word."""
+    """[#123 R13] (Charter 7.1) the module and its routes carry no product word."""
     import inspect
     import re
     from oap.api.platform import identifiers as routes

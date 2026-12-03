@@ -53,14 +53,14 @@ WHAT IS SCANNED, four views:
               build), the release notes in waiting, the other documents, the screens, the backend's
               messages, the scripts, the deployment files and the public repository's own files,
               each counted by AREA (#107 R12 groundwork). Retired names and identifiers, and R1's
-              name rules; not the notebook words, which are LabLynx.One's own words outside the
+              name rules; not the product words, which are LabLynx.One's own words outside the
               platform (Charter 7.4).
 
 THE KINDS:
-  notebook-word/<where>     experiment(s) or resource(s) on the platform's own surface, outside the
+  product-word/<where>     experiment(s) or resource(s) on the platform's own surface, outside the
                             Compatibility API and not labeled; <where> is data-model (SQL), code,
                             tests, docs or deploy
-  notebook-word/elab-facing the same words in the parts that face eLabFTW (the 2.x importer and sync,
+  product-word/elab-facing the same words in the parts that face eLabFTW (the 2.x importer and sync,
                             the parity suite, the endpoint catalog and its records) that carry no label
   application-word/<where>  LabLynx.One's words (booking(s), bookable, compound(s), storage unit(s);
                             Charter 7.4, #107 R9) on the platform, outside the Compatibility API and
@@ -69,10 +69,10 @@ THE KINDS:
   label/misplaced           a whole-file label below the file's first 20 lines
   label/unclosed-block      a 'begin' with no 'end' (or a second 'begin' inside a block)
   label/end-without-begin   an 'end' with no 'begin'
-  api-path/notebook-word    one of the platform's OWN routes (outside the Compatibility API) whose path
-                            carries a notebook word
-  api-path/notebook-kind-param  one of the platform's own routes addressed by {kind} (or {kind:kind}),
-                            whose values are the notebook kinds (experiments, items, their templates);
+  api-path/product-word    one of the platform's OWN routes (outside the Compatibility API) whose path
+                            carries a product word
+  api-path/product-kind-param  one of the platform's own routes addressed by {kind} (or {kind:kind}),
+                            whose values are the product kinds (experiments, items, their templates);
                             the own convertor {kind:ownkind} takes the platform's names (#107 D.1382)
   api-path/retired          one of the platform's own routes whose path carries 'occ'
   retired-name              'LabLynx.One Open Core CMS', 'Open Core CMS', 'OCC' or 'OCP' (Article 4.3)
@@ -109,11 +109,11 @@ filed test documents, the Charter's own editions, later the R6 and R7 redirects)
 reason. A file in an allowed place is counted as allowed, not scanned for findings. An entry without a
 reason stops the check (exit 2): an allowance nobody can explain is one somebody gave up on.
 
-ALLOWED, counted but not findings: notebook and application words inside the Compatibility API
+ALLOWED, counted but not findings: product and application words inside the Compatibility API
 (oap/api/v2/, the routes under /api/v2 other than /api/v2/oap and /api/v2/occ, and /app/download.php), on any line
 that says 'Compatibility API' (a clearly labeled place), and in labeled files and blocks (below).
 Generic English ('resource limits', 'system resources', resources.json, the web's Cross-Origin-Resource-Policy header, PDF syntax such as
-/Resources) is not the notebook word and is counted as excluded.
+/Resources) is not the product word and is counted as excluded.
 
 LABELS (#107 R8, R9; Charter 7.5): code that faces eLabFTW or serves the Compatibility API says so:
     # oap-vocabulary: <label> - <reason>            in a file's first 20 lines: the whole file
@@ -139,12 +139,12 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 from oap_paths import DEV_PY as VENV_PY  # noqa: E402
 ALLOWED_FILE = os.path.join(REPO, "docs", "charter", "vocabulary-allowed.json")
 
-NOTEBOOK = re.compile(r"experiments?|resources?", re.I)
+PRODUCT_WORDS = re.compile(r"experiments?|resources?", re.I)
 GENERIC = re.compile(r"Cross-Origin-Resource-Policy|resources?[ _-](?:limit|usage|use\b|ceiling|quota)|(?:system|server|machine|cpu|memory)"
                      r"\s+resources?|resources\.json|ResourceWarning|resource-?intensive|"
                      r"\bresource\s+(?:exhaustion|consumption)|"
                      # PDF syntax the PDF writer has to spell (ISO 32000: /Resources, findresource,
-                     # defineresource): the file format's words, not the notebook's
+                     # defineresource): the file format's words, not the product's
                      r"/Resources\b|\b(?:find|define)resource\b|Cross-Origin-Resource-Policy|"
                      # the measuring script of the platform's memory (oap/docs/resources.json)
                      r"oap_resources\.py", re.I)
@@ -450,7 +450,7 @@ def record(tally, lines_out, pub, n, k, line, area=""):
         lines_out.append({"file": pub, "line": n, "kind": k, "text": line.strip()[:160], "area": area})
 
 
-def scan_text(pub, text, tally, lines_out, notebook=True, names=False, where=None, area=""):
+def scan_text(pub, text, tally, lines_out, legacy=True, names=False, where=None, area=""):
     """Count one file's findings. `where` is its workspace path, checked against the allowed places."""
     place = allowed_place(where) if where else None
     if place:
@@ -461,8 +461,8 @@ def scan_text(pub, text, tally, lines_out, notebook=True, names=False, where=Non
     if names:
         for n, k in name_findings(masked_text(text, where), pub.endswith(DOC_EXT), where):
             record(tally, lines_out, pub, n, k, lines[n - 1] if 0 < n <= len(lines) else "", area)
-    cover, problems = labeled_lines(lines) if notebook else ({}, [])
-    whole = data_label(where) if (notebook and where) else None
+    cover, problems = labeled_lines(lines) if legacy else ({}, [])
+    whole = data_label(where) if (legacy and where) else None
     for n, k in problems:
         record(tally, lines_out, pub, n, k, lines[n - 1], area)
     for n, line in enumerate(lines, 1):
@@ -470,11 +470,11 @@ def scan_text(pub, text, tally, lines_out, notebook=True, names=False, where=Non
         label = whole or cover.get(n)
         if label and label != "application-facing" and OWN_ROUTE.search(line):
             label = None
-        for word, pat, kind in (("notebook", NOTEBOOK, "notebook-word/"), ("application", APPLICATION,
+        for word, pat, kind in (("product", PRODUCT_WORDS, "product-word/"), ("application", APPLICATION,
                                                                             "application-word/")):
-            if not (notebook and pat.search(line)):
+            if not (legacy and pat.search(line)):
                 continue
-            if word == "notebook" and not NOTEBOOK.search(GENERIC.sub("", line)):
+            if word == "product" and not PRODUCT_WORDS.search(GENERIC.sub("", line)):
                 tally["excluded_generic"] += 1
             elif z == "compat-api":
                 tally["allowed_compat_api"] += 1
@@ -535,7 +535,7 @@ def surface_view(lines_out):
         t["files_scanned"] += 1
         area = area_of(path)
         before = dict(t["kinds"])
-        scan_text(path, data.decode("utf-8", "replace"), t, lines_out, notebook=False, names=True, where=path,
+        scan_text(path, data.decode("utf-8", "replace"), t, lines_out, legacy=False, names=True, where=path,
                   area=area)
         a = t["areas"].setdefault(area, {})
         for k, v in t["kinds"].items():
@@ -841,12 +841,12 @@ def route_findings(routes):
         if (m, p) in own_conv:
             continue
         bare = re.sub(r"\{[^}]*\}", "", p)
-        if NOTEBOOK.search(bare):
-            out.append({"route": "%s %s" % (m, p), "kind": "api-path/notebook-word"})
+        if PRODUCT_WORDS.search(bare):
+            out.append({"route": "%s %s" % (m, p), "kind": "api-path/product-word"})
         # {kind} or {kind:kind} takes the stored kind codes (experiments, items ...); the platform's own
         # convertor {...:ownkind} takes its own names (entries, items ...; #107 D.1382) and is not a finding.
         if re.search(r"\{kind(?::kind)?\}", p):
-            out.append({"route": "%s %s" % (m, p), "kind": "api-path/notebook-kind-param"})
+            out.append({"route": "%s %s" % (m, p), "kind": "api-path/product-kind-param"})
         if RETIRED_IDENT.search(bare):
             out.append({"route": "%s %s" % (m, p), "kind": "api-path/retired"})
     return own, compat, out
@@ -892,9 +892,9 @@ def self_test():
         if not cond:
             fails.append(what)
 
-    def kinds_of(path, text, names=True, notebook=False):
+    def kinds_of(path, text, names=True, legacy=False):
         t = new_tally()
-        scan_text(path, text, t, None, notebook=notebook, names=names, where=path)
+        scan_text(path, text, t, None, legacy=legacy, names=names, where=path)
         return t
     saved = list(ALLOWED)
     try:
@@ -977,26 +977,26 @@ def self_test():
         expect(not t["kinds"] and t["allowed_places"].get("planted") == 1, "a file in an allowed folder is skipped")
         expect(not kinds_of("specs/v3.json", "OCC")["kinds"], "a '*' pattern allows within one path segment")
         expect(bool(kinds_of("specs/x/v3.json", "OCC")["kinds"]), "a '*' pattern does not cross a '/'")
-        expect("notebook-word/code" in kinds_of("x.py", "def list_experiments():", names=False,
-                                                 notebook=True)["kinds"], "a notebook word on the platform is found")
-        nb = lambda path, text: kinds_of(path, text, names=False, notebook=True)  # noqa: E731
+        expect("product-word/code" in kinds_of("x.py", "def list_experiments():", names=False,
+                                                 legacy=True)["kinds"], "a product word on the platform is found")
+        nb = lambda path, text: kinds_of(path, text, names=False, legacy=True)  # noqa: E731
         lab = "# oap-vocabulary: elab-facing - reads eLabFTW's tables by their own names\n"
         t = nb("x.py", lab + "def list_experiments():\n")
         expect(not t["kinds"] and t["labeled"].get("elab-facing") == 1,
-               "a file label in the file's head covers a notebook word (#107 R8)")
+               "a file label in the file's head covers a product word (#107 R8)")
         t = nb("x.py", "\n" * LABEL_HEAD + lab + "def list_experiments():\n")
-        expect("label/misplaced" in t["kinds"] and "notebook-word/code" in t["kinds"],
+        expect("label/misplaced" in t["kinds"] and "product-word/code" in t["kinds"],
                "a file label below the head covers nothing and is itself a finding")
         t = nb("x.py", "# oap-vocabulary: elab-facing\ndef list_experiments():\n")
-        expect("label/no-reason" in t["kinds"] and "notebook-word/code" in t["kinds"],
+        expect("label/no-reason" in t["kinds"] and "product-word/code" in t["kinds"],
                "a label without a reason covers nothing and is itself a finding")
-        t = nb("x.py", "# oap-vocabulary: notebook-ish - a made-up label name here\nx = 'experiments'\n")
-        expect("label/no-reason" in t["kinds"] and "notebook-word/code" in t["kinds"],
+        t = nb("x.py", "# oap-vocabulary: product-ish - a made-up label name here\nx = 'experiments'\n")
+        expect("label/no-reason" in t["kinds"] and "product-word/code" in t["kinds"],
                "a label with an unknown name covers nothing")
         blk = ("a = 1\n# oap-vocabulary: begin compatibility-api - the Compatibility API's field names\n"
                "x = 'experiments_links'\n# oap-vocabulary: end\ny = 'experiments'\n")
         t = nb("x.py", blk)
-        expect(t["kinds"].get("notebook-word/code") == 1 and t["labeled"].get("compatibility-api") == 1,
+        expect(t["kinds"].get("product-word/code") == 1 and t["labeled"].get("compatibility-api") == 1,
                "a block label covers its lines and nothing after its end")
         t = nb("x.py", "# oap-vocabulary: begin elab-facing - eLabFTW's own table names\nx = 'experiments'\n")
         expect("label/unclosed-block" in t["kinds"], "a block never closed is a finding")
@@ -1004,7 +1004,7 @@ def self_test():
                "an end with no begin is a finding")
         t = nb("tests/unit/t.py", "# oap-vocabulary: compatibility-api - tests the Compatibility API\n"
                "client.get('/api/v2/experiments/1')\nclient.post('/api/v2/occ/experiments/1/notes')\n")
-        expect(t["kinds"].get("notebook-word/tests") == 1,
+        expect(t["kinds"].get("product-word/tests") == 1,
                "a Compatibility API label never covers a line naming one of the platform's own routes")
         t = nb("x.py", "# oap-vocabulary: record-kind - the stored kind codes wait on Charter 7.3\n"
                "if kind.code == 'experiments': pass\nclass Kind: bookable: bool\n")
@@ -1012,7 +1012,7 @@ def self_test():
                "a record-kind label covers the stored kind codes and the columns beside them (D.1380)")
         t = nb("x.py", "# oap-vocabulary: record-kind - the stored kind codes wait on Charter 7.3\n"
                "client.post('/api/v2/oap/experiments/1/notes')\n")
-        expect(t["kinds"].get("notebook-word/code") == 1, "a record-kind label never covers a line naming an own route")
+        expect(t["kinds"].get("product-word/code") == 1, "a record-kind label never covers a line naming an own route")
         expect("application-word/code" in nb("x.py", "def list_compounds():\n")["kinds"],
                "an application word (compound) on the platform is found (#107 R9)")
         expect("application-word/code" in nb("x.py", "class Booking: pass\n")["kinds"] and
@@ -1021,10 +1021,10 @@ def self_test():
         expect(not nb("x.py", "files go to object storage\n")["kinds"], "'storage' alone is generic English")
         t = nb("x.py", "# oap-vocabulary: application-facing - LabLynx.One's inventory, served for it\n"
                "def list_compounds():\ndef list_experiments():\n")
-        expect(t["kinds"] == {"notebook-word/code": 1},
-               "an application-facing label covers application words, not notebook words")
+        expect(t["kinds"] == {"product-word/code": 1},
+               "an application-facing label covers application words, not product words")
         expect(not nb("x.py", "'/Resources << /Font' and 'findresource'\n")["kinds"],
-               "PDF syntax (/Resources, findresource) is not the notebook word")
+               "PDF syntax (/Resources, findresource) is not the product word")
         sent = "Nothing is stored in eLabFTW or in the OCC."
         MASKS[:] = [([_glob_re("d/m.html")], sent)]
         expect(not kinds_of("d/m.html", sent)["kinds"], "an approved sentence masked at its path is passed over")

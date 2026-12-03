@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - makes its records through the Compatibility API (Charter Article 8), whose paths keep the 2.x notebook's names
+# oap-vocabulary: compatibility-api - makes its records through the Compatibility API (Charter Article 8), whose paths keep the earlier product's names
 """The record walk route walks a record kind by id with a keyset cursor.
 
-The Notebook reads whole teams through POST /oap/query in pages of 10,000, ordered by id. The cursor was a row count
+Entries reads whole teams through POST /oap/query in pages of 10,000, ordered by id. The cursor was a row count
 (OFFSET), so page k read and threw away k x 10,000 rows: 100,000 rows touched about 550,000. A walk by id alone now
 continues after the page's last id ("k<id>"): the same rows, in the same order, in the same pages, each page reading
 only its own rows. Every other order keeps the row-count cursor."""

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: elab-facing - these team settings keep the 2.x notebook's column names, which the Compatibility API reads and writes as they are
+# oap-vocabulary: elab-facing - these team settings keep the earlier product's column names, which the Compatibility API reads and writes as they are
 """Migration 0020: a new team lets its members do what a new 2.x team does.
 
 Every users_canwrite_* setting of a team made after 0020 starts on, as on 2.x. A team that existed before 0020 keeps

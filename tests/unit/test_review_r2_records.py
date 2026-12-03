@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - the findings' tests make, share, duplicate and request records through the Compatibility API (Charter Article 8), whose paths and fields keep the 2.x notebook's names
+# oap-vocabulary: compatibility-api - the findings' tests make, share, duplicate and request records through the Compatibility API (Charter Article 8), whose paths and fields keep the earlier product's names
 """Findings of a security code review on records and the audit log, one test or a few per finding, each failing on the test
 copy's code. Scratch databases only."""
 

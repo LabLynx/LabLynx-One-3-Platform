@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - compares the structured query with the Compatibility API's routes (/users, /teams, /events; Charter Article 8), which are named in the 2.x notebook's words
+# oap-vocabulary: compatibility-api - compares the structured query with the Compatibility API's routes (/users, /teams, /events; Charter Article 8), which are named in the earlier product's words
 """The structured query's three sources that are not records: memberships, teams and events.
 
 What is proved here, against the routes that already answer the same records:

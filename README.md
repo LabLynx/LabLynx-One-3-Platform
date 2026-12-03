@@ -30,7 +30,7 @@ The API is the Compatibility API, LabLynx's own, kept stable so that integration
 for LabLynx.One 2.x keep working; LabLynx OAP adds to it under `/api/v2/oap/`. LabLynx.One is compatible
 with ELN data sources, including the ELN Consortium's .eln format. LabLynx OAP is written from its own
 specification and the API contract, and contains no code copied or adapted from any other electronic
-lab notebook.
+laboratory record system.
 
 ## Status
 

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the 2.x notebook's names; a line naming one of the platform's own routes is not covered
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the earlier product's names; a line naming one of the platform's own routes is not covered
 """Teams, groups, team tags, users, the person's own lists, sessions and the write policy:
 administering teams, groups and users, API keys, to-do lists, favorite tags, notifications, signature
 keys, the audit log read, the session (read, switch team, sign out), history notes and read-only mode."""
@@ -105,7 +105,7 @@ def test_team_tag_rename_refused_merge_and_delete(client, world):
     assert [t["tag"] for t in client.get("/api/v2/experiments/%d/tags" % e1, headers=h).json()] == ["ttg-renamed"]
     found = client.get("/api/v2/experiments", params={"tags": ["ttg-renamed"]}, headers=h).json()
     assert any(x["id"] == e1 for x in found)                         # the tag filter follows the rename
-    # the 2.x notebook's q does not match tags (proved on 2.x), so the rename is not found through q
+    # the earlier product's q does not match tags (proved on 2.x), so the rename is not found through q
     assert not any(x["id"] == e1 for x in client.get("/api/v2/experiments", params={"q": "ttg-renamed"}, headers=h).json())
     r = client.patch("/api/v2/teams/%d/tags/%d" % (A, tags["ttg-old"]), json={"tag": "ttg-target"},
                      headers=world.h("admin"))

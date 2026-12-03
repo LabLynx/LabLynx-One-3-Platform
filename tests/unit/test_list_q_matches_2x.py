@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the 2.x notebook's names; a line naming one of the platform's own routes is not covered
-"""The list search `q` matches what the 2.x notebook's matches. Proved on 2.x in team 111 on 2026-11-09, by
+# oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the earlier product's names; a line naming one of the platform's own routes is not covered
+"""The list search `q` matches what the earlier product's matches. Proved on 2.x in team 111 on 2026-11-09, by
 records whose title and body held no such word: a word held only by a tag finds nothing, a word held only by an
 extra-field value finds nothing, the custom id is found, the elabid is found (whole or its start), and a date is
 found as text ("2019-03"). Title and body are found."""

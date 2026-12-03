@@ -2,7 +2,7 @@
 # Copyright (c) 2026 LabLynx, Inc.
 """A write-up's HTML set as flowing text: write_html().
 
-Notebook write-ups are HTML written by an editor: paragraphs, headings, lists, tables, bold
+Entry write-ups are HTML written by an editor: paragraphs, headings, lists, tables, bold
 and italic, links, preformatted blocks, sub- and superscripts, images. This sets them in the
 document's current font and size, starting at the current position. The layout is the one
 LabLynx.One's write-ups have always printed with, measured from those documents and checked

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - drives lists, compounds, people, settings and single sign-on through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the 2.x notebook's names
+# oap-vocabulary: compatibility-api - drives lists, compounds, people, settings and single sign-on through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the earlier product's names
 """Small faults that need no decision, written before the code (Charter 17.5). Whoever builds them builds these, or
 changes this file and says why. Scratch databases only: one for this file from conftest, dropped when it finishes.
 

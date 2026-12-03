@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - reads a record's history through the Compatibility API (Charter Article 8), whose paths and fields keep the 2.x notebook's names
+# oap-vocabulary: compatibility-api - reads a record's history through the Compatibility API (Charter Article 8), whose paths and fields keep the earlier product's names
 """A record's history in 2.x's order (a known divergence: 2.x orders its changelog to the second only).
 
 What was read on 2.x with SELECT only, on 2026-11-09: 2.x's changelog is ordered by created_at, a time to the

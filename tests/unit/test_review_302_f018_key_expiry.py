@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - keys are made and listed through the Compatibility API (Charter Article 8), whose paths and fields keep the 2.x notebook's names
+# oap-vocabulary: compatibility-api - keys are made and listed through the Compatibility API (Charter Article 8), whose paths and fields keep the earlier product's names
 """An API key a person makes has an
 end. It ends on the day they choose, never later than the site's api_key_max_days (365 by default), and a key past its
 end is refused like a revoked one. Keys made before (and keys carried from 2.x, the Host's, application and unit keys)

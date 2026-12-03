@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - changes users through the Compatibility API (Charter Article 8), whose field names keep the 2.x notebook's
+# oap-vocabulary: compatibility-api - changes users through the Compatibility API (Charter Article 8), whose field names keep the earlier product's
 """Account approval and end dates (#103 R93 (4a), R113): every sign-in and every request that uses a session or an API key
 checks, from the database, that the person is approved and not past an end date; an end date is the end of that day in
 the installation's time zone; the person is told only that they can't sign in; while admin_validate is on every new

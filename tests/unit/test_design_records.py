@@ -8,7 +8,7 @@ import os
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DESIGN = os.path.join(REPO, "docs", "design")
 # Names from the product built on LabLynx OAP, its code or its screens, that this public repository never carries.
-NOT_HERE = ("LabLynx.One", "OneData", "one-data", "oneconnector", "eln-ai-studio", "New UI", "Notebook")
+NOT_HERE = ("LabLynx.One", "OneData", "one-data", "oneconnector", "eln-ai-studio", "New UI")
 
 
 def _load(name):

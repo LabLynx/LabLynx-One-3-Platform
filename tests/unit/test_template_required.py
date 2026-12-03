@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# oap-vocabulary: compatibility-api - creates records through the Compatibility API (Charter Article 8), whose paths and fields keep the 2.x notebook's names
-"""A team that requires a template: User Manual, Experiments in the Notebook ("Where your team requires a template,
+# oap-vocabulary: compatibility-api - creates records through the Compatibility API (Charter Article 8), whose paths and fields keep the earlier product's names
+"""A team that requires a template: User Manual, Experiments in Entries ("Where your team requires a template,
 Blank is refused") and Home ("Start an experiment from Home").
 
 The property: while the team's setting is on, a new record with no template is refused with a sentence that says why and
