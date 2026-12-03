@@ -156,6 +156,7 @@ ROUTES = {
         "/api/v2/oap/store/requests", "/api/v2/oap/teams", "/api/v2/oap/teams/{team_id}/stats",
         "/api/v2/oap/teams/{team}/identifier-rule", "/api/v2/oap/teams/{team}/member-names",
         "/api/v2/oap/unit-ceilings", "/api/v2/oap/units", "/api/v2/oap/wanted", "/api/v2/oap/write-policy",
+        "/api/v2/oap/api-docs", "/api/v2/oap/api-docs/openapi.json", "/api/v2/oap/api-docs/assets/{name}",
         "/api/v2/oap/{kind}/extra-fields", "/api/v2/reports", "/api/v2/storage_units", "/api/v2/storage_units/{unit_id}",
         "/api/v2/teams", "/api/v2/teams/{team}", "/api/v2/teams/{team}/procurement_requests", "/api/v2/teams/{team}/tags",
         "/api/v2/teams/{team}/teamgroups", "/api/v2/teams/{team}/{lookup}", "/api/v2/teams/{team}/{lookup}/{lookup_id}",

@@ -1,0 +1,14 @@
+{
+ "_what": "Swagger UI, shipped inside LabLynx OAP for the signed-in API reference page (/api/v2/oap/api-docs). The files in swagger-ui-4.15.5/ are Swagger UI's own, unchanged, as released by SmartBear Software and repackaged unchanged in the swagger-ui-bundle 1.1.0 wheel (PyPI); the page loads them from LabLynx OAP itself, never from a content network. Apache-2.0: the license text is swagger-ui-4.15.5/LICENSE.",
+ "name": "swagger-ui",
+ "version": "4.15.5",
+ "license": "Apache-2.0",
+ "source": "https://pypi.org/project/swagger-ui-bundle/1.1.0/ (the wheel's vendor/swagger-ui-4.15.5 folder)",
+ "why": "The API reference is a Swagger page the Platform serves to signed-in people with no outside connection at run time",
+ "files": {
+  "LICENSE": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd",
+  "favicon-32x32.png": "3ed612f41e050ca5e7000cad6f1cbe7e7da39f65fca99c02e99e6591056e5837",
+  "swagger-ui-bundle.js": "fd76294e33356ab3fd111ddaeeb10d3f79de8ae1a4d34dbf777f5eef224648d9",
+  "swagger-ui.css": "e883f234c6ef0b7dbb6d473fb45a00b85e98d58282f9dd1cc70bcc57ef12ef6a"
+ }
+}
