@@ -10,8 +10,8 @@ database objects, and that command:
 
   * makes the audit tables, their sequences, their functions and the schema belong to an owner account that is not the
     platform's account (oap secure-audit --runtime-role R --owner-role O);
-  * gives the platform's account only what the log needs: SELECT and INSERT on the audit tables, USAGE on their
-    sequences, EXECUTE on their functions, USAGE on the schema, and no other right on them.
+  * gives the platform's account only what the log needs: SELECT and INSERT on the audit tables, USAGE and SELECT on their
+    sequences (the backup's dump reads them), EXECUTE on their functions, USAGE on the schema, and no other right on them.
 
 `check` is what the platform asks of the account it is connected as, by reading the catalog (gaps) and by trying each
 act inside a transaction it rolls back (try_each): disable the triggers, drop one, replace the function, drop the
@@ -163,7 +163,7 @@ def secure(pool, runtime_role, owner_role=None):
             sn = ident(s, SEQUENCES)
             tx.run("ALTER SEQUENCE oap." + sn + " OWNER TO " + ow)
             tx.run("REVOKE ALL ON SEQUENCE oap." + sn + " FROM " + rt)
-            tx.run("GRANT USAGE ON SEQUENCE oap." + sn + " TO " + rt)
+            tx.run("GRANT USAGE, SELECT ON SEQUENCE oap." + sn + " TO " + rt)       # SELECT: the backup's dump reads each sequence
         for f in FUNCTIONS:
             fn = ident(f, FUNCTIONS)
             tx.run("ALTER FUNCTION oap." + fn + " OWNER TO " + ow)

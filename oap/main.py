@@ -346,5 +346,8 @@ app = None
 if os.environ.get("OAP_NO_AUTOAPP") != "1":
     try:
         app = _lazy()
-    except Exception:  # noqa: BLE001 - importing for tests or tooling without a configured server
+    except Exception as _exc:  # noqa: BLE001 - importing for tests or tooling without a configured server
         app = None
+        from .settings import ReleaseRefused
+        if isinstance(_exc, ReleaseRefused):
+            raise      # #103 R98, R99: a release installation whose settings are refused does not start, and never serves errors

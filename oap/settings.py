@@ -200,6 +200,10 @@ def _tls(q):
     return {"ssl_context": ctx, "_sslmode": mode, "_sslrootcert": root}
 
 
+class ReleaseRefused(ValueError):
+    """A setting a release installation refuses (R98, R99). A start never goes on past it, and never hides it."""
+
+
 def is_release(s):
     """A release installation is one that has a setup record (#103 R93 (2)): its file is named in the settings. A
     demonstration server or a test has none and keeps its present rules (R98, R99)."""
@@ -212,11 +216,11 @@ def _release_database_rules(q, host):
     (sslmode=verify-full). There is no exception: not a database on the same server, not one on the customer's own
     network. A local socket cannot be checked, so it is refused too."""
     if not host or host.startswith("/"):
-        raise ValueError("OAP_DATABASE_URL on a release installation must name a database host and use sslmode=verify-full: "
+        raise ReleaseRefused("OAP_DATABASE_URL on a release installation must name a database host and use sslmode=verify-full: "
                          "a local socket cannot be encrypted or checked (R99)")
     mode = ((q.get("sslmode") or [""])[0] or "").strip().lower()
     if mode != "verify-full":
-        raise ValueError("OAP_DATABASE_URL on a release installation must carry sslmode=verify-full (R99); it has %r" % (mode or "none"))
+        raise ReleaseRefused("OAP_DATABASE_URL on a release installation must carry sslmode=verify-full (R99); it has %r" % (mode or "none"))
 
 
 def _os_user():
@@ -361,9 +365,9 @@ def _release_rules(s):
     if not is_release(s):
         return
     if s.act_writes_on_live_session:
-        raise ValueError("OAP_ACT_WRITES_ON_LIVE_SESSION is not available on a release installation (R98)")
+        raise ReleaseRefused("OAP_ACT_WRITES_ON_LIVE_SESSION is not available on a release installation (R98)")
     if s.rate_burst <= 0 or s.rate_sustained <= 0:
-        raise ValueError("OAP_RATE_BURST and OAP_RATE_SUSTAINED cannot be 0 on a release installation: that turns the "
+        raise ReleaseRefused("OAP_RATE_BURST and OAP_RATE_SUSTAINED cannot be 0 on a release installation: that turns the "
                          "request limits off (R98)")
 
 
