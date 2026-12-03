@@ -607,6 +607,8 @@ def main(argv=None):
     gt.add_argument("--enter", action="store_true")
     args = ap.parse_args(argv)
     cfg = _cfg(args)
+    from . import connections
+    connections.configure(cfg)          # #103 R110: the worker and every command follow the same rule as the API
     params = cfg.db_params()
 
     if args.cmd in ("migrate", "worker"):

@@ -59,6 +59,11 @@ class RefreshError(Exception):
 
 
 def fetch(url, allow_http=False, timeout=TIMEOUT):
+    from .. import connections
+    try:
+        connections.require("sign-in-metadata", url.startswith("https://"), "a metadata source must be an https address.")
+    except connections.ConnectionRefused as ex:
+        raise RefreshError(str(ex)) from None
     if not (url.startswith("https://") or (allow_http and url.startswith("http://"))):
         raise RefreshError("A metadata source is an https address.")
     req = urllib.request.Request(url, headers={"Accept": "application/samlmetadata+xml, application/xml",

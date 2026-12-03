@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import __version__, bodycap, db, errors, logs, outbound, ratelimit, settings as settings_mod, timefmt
+from . import __version__, bodycap, connections, db, errors, logs, outbound, ratelimit, settings as settings_mod, timefmt
 from .api import old_names
 from .audit import reads as audited_reads
 from .audit import refused as refused_tries
@@ -36,6 +36,7 @@ def create_app(cfg=None):
     cfg = cfg or settings_mod.load()
     timefmt.set_zone(cfg.timezone)
     outbound.configure(cfg.outbound_allow)
+    connections.configure(cfg)          # #103 R110: what an outside connection must be on a release installation
     log = logs.setup(cfg.log_level)
     @contextlib.asynccontextmanager
     async def lifespan(started):

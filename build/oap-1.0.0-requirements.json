@@ -228,7 +228,10 @@
    "note": "No job, schedule or setting deletes temporary exports or sent email text; a planted one is found; the guides say retention is the client's policy."
   },
   "R110": {
-   "checks": []
+   "checks": [
+    "tests/unit/test_r110_connections.py::"
+   ],
+   "note": "On a release installation mail, file storage, the timestamp authority, the sign-in metadata source and the outside audit copy are refused unless encrypted and checked, or a complete listed exception (empty as shipped); the database takes none; docs/outside-connections.md is made from the code and a test finds a connection module that is not listed."
   },
   "R111": {
    "checks": []

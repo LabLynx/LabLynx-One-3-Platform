@@ -330,8 +330,10 @@
   },
   {
    "requirement": "#103 R110",
-   "state": "no checks yet",
-   "checks": [],
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_r110_connections.py::"
+   ],
    "partial": [],
    "owed": [],
    "still_owed": ""

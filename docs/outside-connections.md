@@ -1,0 +1,15 @@
+# Outside connections of LabLynx OAP
+
+Made from `oap/connections.py` by `tools/outside_connections.py`; a test fails when this file differs from the code (#103 R110 (4)).
+
+| Connection | Code | On a release installation | Exceptions |
+|---|---|---|---|
+| Database | `oap/db/__init__.py` | R99 (1): encrypted, certificate and name checked, no exception. | none allowed |
+| Email (SMTP) | `oap/mail.py` | Implicit TLS or STARTTLS, with the server's certificate and name checked. | none listed |
+| File storage (S3 compatible) | `oap/files/s3.py` | https only, with the server's certificate and name checked. | none listed |
+| Timestamp authority | `oap/signing/tsa.py` | https only; the address is also checked against the server's own network (oap/outbound.py). | none listed |
+| Sign-in provider metadata source | `oap/people/idp_refresh.py` | https only; the address is also checked against the server's own network (oap/outbound.py). | none listed |
+| Outside audit copy (S3 compatible) | `oap/audit/outside.py` | https only, certificate and name always checked. | none listed |
+| Checked outbound requests (shared code) | `oap/outbound.py` | Carries the requests of the two lines above it; refuses the server's own network. | none allowed |
+
+A connection that cannot meet its rule is allowed only as a listed exception with its own written rule, its own proof by test and John's approval (`oap/connection_exceptions.json`). None is listed at release unless the table says so. The database takes no exception.

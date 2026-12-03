@@ -103,6 +103,10 @@ class S3Store:
         u = urlparse(endpoint)
         if u.scheme not in ("http", "https") or not u.hostname:
             raise ValueError("OAP_S3_ENDPOINT must be an http(s) address")
+        from .. import connections
+        connections.require("file-storage", u.scheme == "https" and bool(verify_tls),
+                            "file storage must be reached over https with the server's certificate checked "
+                            "(OAP_S3_ENDPOINT, OAP_S3_VERIFY_TLS).")
         self.scheme, self.host, self.port = u.scheme, u.hostname, u.port
         self.base_path = (u.path or "").rstrip("/")
         self.bucket, self.region, self.prefix = bucket, region, prefix or ""
