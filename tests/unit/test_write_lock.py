@@ -580,3 +580,65 @@ def test_overview_shows_the_lock_and_warns_in_the_last_48_hours():
     assert "health.write_lock" in ov and "WARN_HOURS = 48" in ov and "hasn't been renewed" in ov
     part = ov[ov.index("function lockTile"):ov.index("export async function overview")]
     assert "license" not in part.lower() and "application" not in part.lower()
+
+
+# ---------------------------------------------------------------- R115 (5): an entry that can't be saved
+def _fail_audit_appends(monkeypatch):
+    import oap.db as dbmod
+    monkeypatch.setattr(dbmod, "AUDIT_APPEND", "SELECT 1/0")
+    monkeypatch.setattr(dbmod, "AUDIT_APPEND_MANY", "SELECT 1/0")
+    from oap.audit import refused
+    monkeypatch.setattr(refused, "enter_held", lambda pool: 0)        # the chain can't take anything meanwhile
+
+
+def _until(pool):
+    with pool.tx(readonly=True) as tx:
+        return tx.val("SELECT writes_until FROM oap.write_lock WHERE id = 1")
+
+
+def test_an_earlier_set_whose_entry_cannot_be_saved_takes_effect_and_its_entry_is_held(client, pool, cfg, monkeypatch):
+    from oap.audit import refused
+    open_write_lock(cfg)
+    before = _until(pool)
+    with pool.tx(readonly=True) as tx:
+        held_before = len(refused.held(tx))
+    n = client.get(PATH, headers=_core(cfg)).json()["number"]
+    with monkeypatch.context() as m:
+        _fail_audit_appends(m)
+        r = client.put(PATH, headers=_core(cfg), json={"writes_until": "now", "number": n})
+        assert r.status_code == 200 and r.json()["locked"] is True, r.text
+    assert _until(pool) != before
+    with pool.tx(readonly=True) as tx:
+        held = refused.held(tx)
+        assert len(held) == held_before + 1
+        assert held[-1]["payload"]["category"] == "write_lock.set"
+        assert tx.val("SELECT kind FROM oap.refused_tries WHERE id = :i", i=held[-1]["id"]) == refused.KIND_LOCK_AUDIT_UNSAVED
+    assert "oap_audit_entries_held 1" in client.get("/metrics").text
+    # Once the chain can take it, the entry is entered, once, and the alarm ends.
+    assert refused.enter_held(pool) >= 1               # the chain can take it now (the patch above has ended)
+    with pool.tx(readonly=True) as tx:
+        assert refused.held(tx) == []
+        assert tx.val("SELECT count(*) FROM oap.audit_events WHERE category = 'write_lock.set' AND "
+                      "detail ->> 'held_refused_id' = :i", i=str(held[-1]["id"])) == 1
+    assert refused.enter_held(pool) == 0
+    assert "oap_audit_entries_held 0" in client.get("/metrics").text
+    open_write_lock(cfg)
+
+
+def test_a_later_set_whose_entry_cannot_be_saved_is_refused_and_changes_nothing(client, pool, cfg, monkeypatch):
+    from oap.audit import refused
+    _lock_now(client, cfg)
+    before = _until(pool)
+    n = client.get(PATH, headers=_core(cfg)).json()["number"]
+    when = (dt.datetime.now(UTC) + dt.timedelta(days=30)).isoformat()
+    with monkeypatch.context() as m:
+        _fail_audit_appends(m)
+        r = client.put(PATH, headers=_core(cfg), json={"writes_until": when, "number": n})
+        assert r.status_code == 503 and "audit entry can't be saved" in r.text, r.text
+    assert _until(pool) == before
+    with pool.tx(readonly=True) as tx:
+        assert not [h for h in refused.held(tx) if h["payload"]["new_value"] and h["payload"]["new_value"][:4] == when[:4]
+                    and h["payload"]["new_value"][:10] == when[:10]]
+    n = client.get(PATH, headers=_core(cfg)).json()["number"]       # and the same set works once the entry can be saved
+    assert client.put(PATH, headers=_core(cfg), json={"writes_until": when, "number": n}).status_code == 200
+    open_write_lock(cfg)
