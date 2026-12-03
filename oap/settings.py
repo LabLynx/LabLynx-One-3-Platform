@@ -145,6 +145,8 @@ class Settings:
             raise ValueError("OAP_DATABASE_URL must not carry a password (peer authentication only)")
         q = parse_qs(u.query)
         host = (q.get("host") or [None])[0] or u.hostname
+        if is_release(self):
+            _release_database_rules(q, host)
         params = {"database": (u.path or "/").lstrip("/") or "lablynx_one",
                   "user": u.username or _os_user()}
         if host and not host.startswith("/"):
@@ -196,6 +198,25 @@ def _tls(q):
         ctx = ssl.create_default_context(cafile=root or None)
         ctx.check_hostname = mode == "verify-full"
     return {"ssl_context": ctx, "_sslmode": mode, "_sslrootcert": root}
+
+
+def is_release(s):
+    """A release installation is one that has a setup record (#103 R93 (2)): its file is named in the settings. A
+    demonstration server or a test has none and keeps its present rules (R98, R99)."""
+    return bool(((getattr(s, "extra", None) or {}).get("OAP_SETUP_RECORD_FILE") or "").strip())
+
+
+def _release_database_rules(q, host):
+    """#103 R99 (1): on a release installation every connection to the database, from the API, the worker, the backup
+    service and every command, is over the network, encrypted, and checks the server's certificate and its name
+    (sslmode=verify-full). There is no exception: not a database on the same server, not one on the customer's own
+    network. A local socket cannot be checked, so it is refused too."""
+    if not host or host.startswith("/"):
+        raise ValueError("OAP_DATABASE_URL on a release installation must name a database host and use sslmode=verify-full: "
+                         "a local socket cannot be encrypted or checked (R99)")
+    mode = ((q.get("sslmode") or [""])[0] or "").strip().lower()
+    if mode != "verify-full":
+        raise ValueError("OAP_DATABASE_URL on a release installation must carry sslmode=verify-full (R99); it has %r" % (mode or "none"))
 
 
 def _os_user():
@@ -332,6 +353,20 @@ def _cookie_rules(s):
             raise ValueError("%s says %s, and the web settings say %s" % (name, getattr(s, attr), web.get(key, "")))
 
 
+def _release_rules(s):
+    """#103 R98: on a release installation no process setting turns off a required protection. The older act-for setting
+    OAP_ACT_WRITES_ON_LIVE_SESSION is never available there (R65 (11)), and the request limits (R42) cannot be set to 0,
+    which is for tests only. The platform refuses to start rather than run without them. (The database link is checked
+    by db_params, R99.)"""
+    if not is_release(s):
+        return
+    if s.act_writes_on_live_session:
+        raise ValueError("OAP_ACT_WRITES_ON_LIVE_SESSION is not available on a release installation (R98)")
+    if s.rate_burst <= 0 or s.rate_sustained <= 0:
+        raise ValueError("OAP_RATE_BURST and OAP_RATE_SUSTAINED cannot be 0 on a release installation: that turns the "
+                         "request limits off (R98)")
+
+
 def load(env_file=None, overrides=None):
     env_file = env_file or os.environ.get("OAP_ENV_FILE") or DEFAULT_ENV_FILE
     values = read_env_file(env_file)
@@ -356,4 +391,5 @@ def load(env_file=None, overrides=None):
         catcher_address(s.mail_catcher)
     _cookie_rules(s)
     _site_rules(s)
+    _release_rules(s)
     return s

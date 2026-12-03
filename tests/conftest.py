@@ -268,3 +268,17 @@ def logs():
         for lg, level in zip(loggers, old):
             lg.removeHandler(cap.handler)
             lg.setLevel(level)
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _release_database_rule_off_for_the_scratch_database(request):
+    """Tests of the setup record's behavior name a setup record while using the scratch database, which is a local socket;
+    R99 refuses that on a release installation, as it must. So the rule is switched off for them here, in the tests only.
+    A test file that proves the rule itself sets REAL_DB_RULES = True and gets the product's rule."""
+    if getattr(request.module, "REAL_DB_RULES", False):
+        yield
+        return
+    mp = pytest.MonkeyPatch()
+    mp.setattr(settings_mod, "_release_database_rules", lambda q, host: None)
+    yield
+    mp.undo()

@@ -128,12 +128,19 @@ def promise_refusals():
     return ["R10: " + p for p in problems] + ["R91 (3): " + r for r in P.release_refusals(doc)]
 
 
+def setting_refusals(folders):
+    """R98, R65 (11): no shipped file turns on the act-for setting or turns the request limits off."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import required_settings_check as RS
+    return ["R98: %s:%d %s" % f for f in RS.scan(folders)]
+
+
 def _load(path):
     with open(path, encoding="utf-8") as fh:
         return json.load(fh)
 
 
-def check(version, run_files, cases_path, result_path, evidence_path, map_path=MAP, promise=True):
+def check(version, run_files, cases_path, result_path, evidence_path, map_path=MAP, promise=True, scan=None):
     refusals = []
     rmap = _load(map_path)
     sys.path.insert(0, REPO)
@@ -156,6 +163,7 @@ def check(version, run_files, cases_path, result_path, evidence_path, map_path=M
         refusals += charter_refusals(_load(evidence_path), version)
     if promise:
         refusals += promise_refusals()
+    refusals += setting_refusals([os.path.join(REPO, "deploy"), os.path.join(REPO, "build")] + list(scan or []))
     return refusals
 
 
@@ -167,10 +175,12 @@ def main(argv=None):
     ap.add_argument("--qualification-result")
     ap.add_argument("--charter-evidence")
     ap.add_argument("--map", default=MAP)
+    ap.add_argument("--scan", action="append", default=[], metavar="FOLDER",
+                    help="a staged package, image context, stack file folder or template folder to scan (R98)")
     args = ap.parse_args(argv)
     runs = dict(r.split("=", 1) for r in args.run if "=" in r)
     refusals = check(args.version, runs, args.qualification_cases, args.qualification_result, args.charter_evidence,
-                     args.map)
+                     args.map, scan=args.scan)
     for r in refusals:
         print("refused: " + r)
     print("OAP %s release check: %s (%d refusal(s))" % (args.version, "PASS" if not refusals else "REFUSED", len(refusals)))
