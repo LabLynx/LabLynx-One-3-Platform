@@ -610,3 +610,71 @@ def test_overview_warning_acts_only_in_the_last_48_hours_and_names_the_time_in_t
     assert _warning_text(tmp_path, dict(w, locked=True, time="ended"), "UTC", ms(-1)) is None
     assert _warning_text(tmp_path, {"locked": True, "writes_until": None, "time": "not set"}, "UTC", ms(1)) is None
     assert "2027-01-31 23:00:00 (UTC)" in _warning_text(tmp_path, w, None, ms(1))
+
+
+# ------------------------------------------------------- (11): LabLynx's demo, as far as LabLynx OAP is concerned
+def test_r115_11_oap_has_no_demo_or_license_code_in_the_lock():
+    """(11): 'LabLynx OAP itself has no demo setting or check.' The lock's code and its route name no demo, license,
+    contract or rehearsal anywhere in an identifier, a setting name or a route; what the demo does is Core's own part."""
+    import ast
+    names = set()
+    for rel in ("oap/writelock.py", "oap/api/platform/write_lock.py"):
+        path = os.path.join(HERE, rel)
+        if not os.path.exists(path):
+            continue
+        with open(path, encoding="utf-8") as fh:
+            tree = ast.parse(fh.read())
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                names.add(node.name)
+            elif isinstance(node, ast.Name):
+                names.add(node.id)
+            elif isinstance(node, ast.Attribute):
+                names.add(node.attr)
+            elif isinstance(node, ast.keyword) and node.arg:
+                names.add(node.arg)
+            elif isinstance(node, ast.arg):
+                names.add(node.arg)
+    bad = sorted(n for n in names if any(w in n.lower() for w in ("demo", "licen", "contract", "rehears")))
+    assert bad == [], bad
+
+
+def test_r115_11_the_demo_sequence_uses_only_the_general_rules(client, pool, cfg, world):
+    """(11): the demo starts locked; Core sets the time once, far ahead, with no answer and no issue time (no cap), then
+    read_only is turned off. After a save failure read_only is on first, then Core sets the time to now with no answer
+    and no 25-second limit; only another set (the new go) opens it again. A body that names a demo is refused."""
+    num = writelock.parse_token(write_lock_token(cfg))[0]
+    s = _session(client, pool, cfg, world, "sys", "C")
+    clock = FakeClock()
+    try:
+        n = writelock.read_for_core(pool, cfg, num, clock)["number"]
+        writelock.set_by_core(pool, cfg, num, {"writes_until": "now", "number": n}, clock)       # the start: locked
+        assert writelock.is_locked(pool, cfg)
+        n = client.get(PATH, headers=_core(cfg)).json()["number"]
+        assert client.put(PATH, headers=_core(cfg), json={"writes_until": "2999-01-01T00:00:00Z", "number": n,
+                                                          "demo": True}).status_code == 400
+        assert writelock.is_locked(pool, cfg)                                   # nothing opened it
+        with pool.tx(readonly=True) as tx:
+            before = tx.one("SELECT last_issue_at, latest_seen FROM oap.write_lock")
+        n = client.get(PATH, headers=_core(cfg)).json()["number"]
+        r = client.put(PATH, headers=_core(cfg), json={"writes_until": "2999-01-01T00:00:00Z", "number": n,
+                                                       "note": "go"})
+        assert r.status_code == 200 and r.json()["locked"] is False, r.text
+        with pool.tx(readonly=True) as tx:
+            after = tx.one("SELECT last_issue_at, latest_seen FROM oap.write_lock")
+        assert after["last_issue_at"] == before["last_issue_at"]                  # no issue time: the last one is untouched
+        assert after["latest_seen"] is None or after["latest_seen"].year < 2100     # and the far time is never 'seen'
+        r = _as(client, s, "PATCH", "/api/v2/oap/write-policy", {"read_only": 0})
+        assert r.status_code == 200, r.text
+        # A save failure: read_only first, then the time to now, with no answer, however long after the number.
+        r = _as(client, s, "PATCH", "/api/v2/oap/write-policy", {"read_only": 1})
+        assert r.status_code == 200, r.text
+        n = writelock.read_for_core(pool, cfg, num, clock)["number"]
+        clock.step(120)
+        assert writelock.set_by_core(pool, cfg, num, {"writes_until": "now", "number": n}, clock)["locked"] is True
+        assert writelock.is_locked(pool, cfg)
+        assert _refused(_as(client, s, "PATCH", "/api/v2/oap/write-policy", {"read_only": 0}))   # only a new go opens it
+    finally:
+        with pool.tx() as tx:
+            tx.run("UPDATE oap.site_config SET value = '0' WHERE name = 'read_only'")
+        open_write_lock(cfg)
