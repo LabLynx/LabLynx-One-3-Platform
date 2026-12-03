@@ -570,3 +570,12 @@ def test_r119_r120_rights_and_switches_are_refused_while_locked_for_everyone(cli
         with pool.tx() as tx:
             tx.run("UPDATE oap.users SET write_exempt = false WHERE id = :u", u=world.users["sys"])
         open_write_lock(cfg)
+
+
+def test_overview_shows_the_lock_and_warns_in_the_last_48_hours():
+    """R115 (7): Overview reads X-25's write_lock, shows whether changes are allowed, and from 48 hours before the time
+    says when writes end and that the time hasn't been renewed. It names no application and no license."""
+    with open(os.path.join(HERE, "admin", "js", "overview.js"), encoding="utf-8") as fh:
+        ov = fh.read()
+    assert "health.write_lock" in ov and "WARN_HOURS = 48" in ov and "hasn't been renewed" in ov
+    assert "license" not in ov.lower()
