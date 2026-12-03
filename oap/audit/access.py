@@ -165,7 +165,7 @@ ROUTES = {
 }
 # Routes outside the API that answer no record and use no credential: the probes and sign-in pages.
 OUTSIDE = {"GET /healthz", "GET /readyz", "GET /metrics", "GET /auth/saml/login", "GET /auth/saml/metadata",
-           "GET /auth/saml/sls"}
+           "GET /auth/saml/sls", "GET /auth/saml/submit.js"}
 
 
 def route_key(request):

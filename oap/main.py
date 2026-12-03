@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import __version__, bodycap, connections, db, errors, logs, outbound, ratelimit, settings as settings_mod, timefmt
+from . import __version__, bodycap, connections, db, errors, logs, outbound, pagepolicy, ratelimit, settings as settings_mod, timefmt
 from .api import old_names
 from .audit import reads as audited_reads
 from .audit import refused as refused_tries
@@ -140,6 +140,8 @@ def create_app(cfg=None):
                               user_id=request.state.user_id, team=request.state.team)
         response.headers["X-Request-Id"] = rid
         response.headers["Cross-Origin-Resource-Policy"] = "same-origin"      # a page elsewhere cannot load any answer
+        if "content-security-policy" not in response.headers:
+            response.headers["Content-Security-Policy"] = pagepolicy.DEFAULT_POLICY     # #103 R101: no answer is framed or loads anything
         if "cache-control" not in response.headers and "/api/" in request.url.path:
             # laboratory data is not kept by a shared workstation's browser or a proxy after sign-out
             response.headers["Cache-Control"] = "no-store"

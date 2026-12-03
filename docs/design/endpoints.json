@@ -4258,5 +4258,25 @@
   "perm": "the lab's approvers, as X-113; never the person who asked",
   "notes": "#103 R104. The record is unchanged. A reason is required. Audited as correction.refuse. Write lock (R115 (9)): locked. Listed as an addition in the 1.x promise (R91 (3)).",
   "lock": "locked"
+ },
+ {
+  "params": "",
+  "probes": [
+   "oap.sso"
+  ],
+  "caps": [],
+  "family": "X",
+  "act_for": false,
+  "id": "X-120",
+  "method": "GET",
+  "path": "/auth/saml/submit.js",
+  "summary": "The one script the page that posts a sign-in message runs",
+  "body": "",
+  "response": "200 JavaScript: submits the page's one form",
+  "codes": "200",
+  "perm": "anyone",
+  "notes": "#103 R101. Sign-in pages carry no inline script; they load this file from the site, and their content policy allows scripts from the site alone. Listed as an addition in the 1.x promise (R91 (3)).",
+  "lock": "open",
+  "access": "none"
  }
 ]

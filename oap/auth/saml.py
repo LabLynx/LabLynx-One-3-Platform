@@ -418,7 +418,7 @@ def redirect_url(sp, location, param, xml_text, relay_state=None):
     return location + ("&" if "?" in location else "?") + query
 
 
-def post_page(sp, location, param, xml_text, relay_state, nonce, sign_id=None):
+def post_page(sp, location, param, xml_text, relay_state, sign_id=None):
     """HTTP-POST binding: a page that posts the message to the provider at once (a button if
     scripts are off). The message is signed inside the XML."""
     if sign_id:
@@ -428,14 +428,20 @@ def post_page(sp, location, param, xml_text, relay_state, nonce, sign_id=None):
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Signing in</title></head>'
             '<body><form id="f" method="post" action="%s"><input type="hidden" name="%s" value="%s">%s'
             '<noscript><button type="submit">Continue</button></noscript></form>'
-            '<script nonce="%s">document.getElementById("f").submit();</script></body></html>'
-            % (_esc(location), param, value, rs, nonce))
+            '<script src="%s"></script></body></html>'
+            % (_esc(location), param, value, rs, SUBMIT_SCRIPT))
 
 
-def post_csp(location, nonce):
-    p = urlparse(location)
-    return ("default-src 'none'; script-src 'nonce-%s'; form-action %s://%s; base-uri 'none'; frame-ancestors 'none'"
-            % (nonce, p.scheme, p.netloc))
+# #103 R101: no page carries an inline script. The one script a posting page runs is this file, served by the platform
+# itself (X-120), and the page's policy allows scripts from the site alone.
+SUBMIT_PATH = "/submit.js"
+SUBMIT_SCRIPT = "/auth/saml/submit.js"
+SUBMIT_JS = 'document.getElementById("f").submit();\n'
+
+
+def post_csp(location):
+    from .. import pagepolicy
+    return pagepolicy.page_policy(location)
 
 
 def metadata_xml(sp):

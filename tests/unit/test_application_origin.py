@@ -926,7 +926,7 @@ def test_every_answer_stays_with_its_own_origin(client, cfg, pool, world):
 
 def test_no_page_of_the_platform_can_be_framed(client, cfg, pool, world):
     cookie, _token = session_of(pool, cfg, world)
-    assert "frame-ancestors 'none'" in saml.post_csp("https://sign-in.example.test/sso", "a-nonce")
+    assert "frame-ancestors 'none'" in saml.post_csp("https://sign-in.example.test/sso")
     for route in api_routes(client):
         if "GET" in route.methods:
             r = client.get(_concrete(route.path), headers=carrying(cfg, cookie), follow_redirects=False)

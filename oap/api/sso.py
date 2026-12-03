@@ -24,7 +24,7 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Form, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from .. import errors, logs
+from .. import errors, logs, pagepolicy
 from ..audit import refused as refused_tries
 from ..audit import writer as audit
 from ..auth import binding, handoff, saml, sessions, signup
@@ -74,9 +74,8 @@ def _send(sp, request, binding, location, param, xml_text, relay_state, sign_id,
     if binding == saml.BINDING_REDIRECT:
         resp = RedirectResponse(saml.redirect_url(sp, location, param, xml_text, relay_state), status_code=302)
     else:
-        nonce = secrets.token_urlsafe(16)
-        resp = HTMLResponse(saml.post_page(sp, location, param, xml_text, relay_state, nonce, sign_id=sign_id),
-                            headers={"Content-Security-Policy": saml.post_csp(location, nonce)})
+        resp = HTMLResponse(saml.post_page(sp, location, param, xml_text, relay_state, sign_id=sign_id),
+                            headers={"Content-Security-Policy": saml.post_csp(location)})
     resp.headers["Cache-Control"] = "no-store"
     resp.headers["Referrer-Policy"] = "no-referrer"
     return resp
@@ -279,15 +278,13 @@ def _handoff_page(request, pepper, p, user_id, team, cookie):
         raise errors.bad("This sign-in was for a site this server no longer names: sign in again.")
     code = handoff.make(pepper, user_id, team, cookie, p["handoff"], page)
     action = handoff.site_url(cfg, handoff.site_prefix(cfg) + handoff.HANDOFF_PATH)
-    nonce = secrets.token_urlsafe(16)
-    resp = HTMLResponse(handoff.page_form(action, code, nonce), headers={"Content-Security-Policy": saml.post_csp(action, nonce)})
+    resp = HTMLResponse(handoff.page_form(action, code), headers={"Content-Security-Policy": saml.post_csp(action)})
     resp.headers["Referrer-Policy"] = "no-referrer"
     return resp
 
 
 HANDOFF_REFUSED = ('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Sign in again</title></head>'
-                   '<body style="font:15px/1.6 system-ui,sans-serif;max-width:34rem;margin:14vh auto;padding:0 1.5rem">'
-                   '<h1 style="font-size:1.25rem">Sign in again</h1><p>Your sign-in could not be finished on this site: %s. '
+                   '<body><h1>Sign in again</h1><p>Your sign-in could not be finished on this site: %s. '
                    'Nothing was signed in.</p><p><a href="/">Sign in again</a></p></body></html>')
 
 
@@ -300,7 +297,8 @@ def _handoff_refused(request, why, claims=None):
         with request.app.state.pool.tx() as tx:
             audit.write(tx, audit.Actor(kind="system", request_id=rid_), "auth.handoff_refused", target="session",
                         detail={"user": claims.get("user"), "team": claims.get("team"), "why": why})
-    resp = HTMLResponse(HANDOFF_REFUSED % escape(why), status_code=403)
+    resp = HTMLResponse(HANDOFF_REFUSED % escape(why), status_code=403,
+                        headers={"Content-Security-Policy": pagepolicy.page_policy()})
     resp.headers["Cache-Control"] = "no-store"
     resp.headers["Referrer-Policy"] = "no-referrer"
     return resp
@@ -346,6 +344,14 @@ def handoff_redeem(request: Request, code: str = Form("")):
     resp.headers["Cache-Control"] = "no-store"
     resp.headers["Referrer-Policy"] = "no-referrer"
     return resp
+
+
+@router.get(saml.SUBMIT_PATH, summary="The one script the page that posts a sign-in message runs", response_class=Response,
+            responses={200: {"content": {"text/javascript": {}}}})
+def submit_script():
+    """#103 R101 (X-120): no page carries an inline script, so the posting pages load this one file from the site."""
+    return Response(saml.SUBMIT_JS, media_type="text/javascript",
+                    headers={"Cache-Control": "public, max-age=3600", "Content-Security-Policy": pagepolicy.page_policy()})
 
 
 @router.get("/metadata", summary="Service provider metadata", response_class=Response,

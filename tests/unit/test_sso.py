@@ -360,7 +360,7 @@ def test_post_binding_provider_gets_a_signed_posted_request(app, idp, pool, cfg)
         r = b.get("/auth/saml/login", params={"idp": other.id})
         assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
         csp = r.headers["content-security-policy"]
-        assert "form-action https://idp-post.test.invalid" in csp and "script-src 'nonce-" in csp
+        assert "form-action https://idp-post.test.invalid" in csp and "script-src 'self'" in csp and "nonce" not in csp
         assert 'action="%s"' % other.sso_url in r.text
         value = r.text.split('name="SAMLRequest" value="', 1)[1].split('"', 1)[0]
         req = xmldsig.parse(base64.b64decode(value))
