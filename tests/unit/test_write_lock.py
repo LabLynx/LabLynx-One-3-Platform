@@ -580,3 +580,33 @@ def test_overview_shows_the_lock_and_warns_in_the_last_48_hours():
     assert "health.write_lock" in ov and "WARN_HOURS = 48" in ov and "hasn't been renewed" in ov
     part = ov[ov.index("function lockTile"):ov.index("export async function overview")]
     assert "license" not in part.lower() and "application" not in part.lower()
+
+
+def _warning_text(tmp_path, w, zone, now_ms):
+    """Run Overview's own warning function under node, from a copy of the real admin scripts."""
+    import shutil
+    import subprocess
+    d = tmp_path / ("js%d" % len(list(tmp_path.iterdir())))
+    shutil.copytree(os.path.join(HERE, "admin", "js"), d)
+    (d / "package.json").write_text('{"type": "module"}')
+    (d / "run.mjs").write_text("import { lockWarningText } from './overview.js';\n"
+                               "console.log(JSON.stringify(lockWarningText(%s, %s, %d)));\n"
+                               % (json.dumps(w), json.dumps(zone), now_ms))
+    out = subprocess.run(["node", str(d / "run.mjs")], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def test_overview_warning_acts_only_in_the_last_48_hours_and_names_the_time_in_the_site_zone(tmp_path):
+    """R115 (7): from 48 hours before the time, while changes are still allowed, Overview says when they end (in the
+    installation's zone, named) and that the time hasn't been renewed; before that, and once locked, no warning."""
+    end = dt.datetime(2027, 1, 31, 23, 0, 0, tzinfo=UTC)
+    ms = lambda h: int((end - dt.timedelta(hours=h)).timestamp() * 1000)       # noqa: E731
+    w = {"locked": False, "writes_until": "2027-01-31T23:00:00Z", "time": "ends"}
+    assert _warning_text(tmp_path, w, "America/Chicago", ms(49)) is None
+    text = _warning_text(tmp_path, w, "America/Chicago", ms(47))
+    assert "2027-01-31 17:00:00 (America/Chicago)" in text and "hasn't been renewed" in text
+    assert "license" not in text.lower() and "application" not in text.lower()
+    assert _warning_text(tmp_path, dict(w, locked=True, time="ended"), "UTC", ms(-1)) is None
+    assert _warning_text(tmp_path, {"locked": True, "writes_until": None, "time": "not set"}, "UTC", ms(1)) is None
+    assert "2027-01-31 23:00:00 (UTC)" in _warning_text(tmp_path, w, None, ms(1))
