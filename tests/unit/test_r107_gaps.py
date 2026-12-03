@@ -5,6 +5,7 @@ is named in an entry saved before anything is sent, and if it can't be recorded 
 
 Scratch databases only: one for this file from conftest, dropped when it finishes."""
 import json
+import uuid
 
 import pytest
 
@@ -193,3 +194,98 @@ def test_a_query_that_shows_an_extra_field_names_the_linked_record_too(client, w
                        headers=world.h("alice")).status_code == 200
     rows, named = _named_by_last(pool, top)
     assert (2, mine) not in named
+
+
+# ------------------------------------------------------------------------------------ (1) a write whose answer carries the record
+def _made(client, world, title="Written then shown"):
+    from test_charter_v11_gaps import _id
+    return _id(client.post("/api/v2/experiments", json={"title": title}, headers=world.h("alice")))
+
+
+def _read_entries(pool, top):
+    from test_r117_private_links import _entries_since
+    return _entries_since(pool, top)
+
+
+def test_a_change_whose_answer_carries_the_record_is_recorded_as_a_view_of_it(client, world, pool):
+    rid = _made(client, world)
+    top = _top(pool)
+    r = client.patch("/api/v2/experiments/%d" % rid, json={"title": "Changed and shown"}, headers=world.h("alice"))
+    assert r.status_code == 200 and r.json()["title"] == "Changed and shown"
+    rows = _read_entries(pool, top)
+    assert len(rows) == 1 and rows[0]["category"] == "read.access"
+    assert rows[0]["detail"]["access"] == "view" and rows[0]["detail"]["records"] == [[1, rid]]
+    assert rows[0]["detail"]["route"] == "PATCH /api/v2/{kind}/{rec_id}"
+    assert "Changed and shown" not in json.dumps(rows, default=str)
+
+
+def test_a_change_that_cant_be_recorded_is_undone_and_sends_nothing(client, world, pool, monkeypatch):
+    rid = _made(client, world, "Kept as it was")
+    _fail(monkeypatch)
+    r = client.patch("/api/v2/experiments/%d" % rid, json={"title": "Not saved"}, headers=world.h("alice"))
+    assert r.status_code == 503 and r.json() == {"code": 503, "message": access.REFUSED_MESSAGE, "description": access.REFUSED_WHY}
+    monkeypatch.undo()
+    assert client.get("/api/v2/experiments/%d" % rid, headers=world.h("alice")).json()["title"] == "Kept as it was"
+
+
+def test_a_duplicate_is_a_view_of_the_record_it_copies_and_a_replayed_request_adds_none(client, world, pool):
+    rid = _made(client, world, "Copied")
+    top = _top(pool)
+    number = dict(world.h("alice"), **{"X-OAP-Request-Number": str(uuid.uuid4())})
+    r = client.post("/api/v2/experiments/%d" % rid, json={"action": "duplicate"}, headers=number)
+    assert r.status_code == 201 and "location" in r.headers
+    again = client.post("/api/v2/experiments/%d" % rid, json={"action": "duplicate"}, headers=number)
+    assert again.status_code == 201 and again.headers["location"] == r.headers["location"]
+    rows = _read_entries(pool, top)
+    assert len(rows) == 1 and rows[0]["detail"]["access"] == "view" and rows[0]["detail"]["records"] == [[1, rid]]
+    assert rows[0]["detail"]["route"] == "POST /api/v2/{kind}/{rec_id}"
+
+
+def test_a_duplicate_that_cant_be_recorded_makes_no_copy(client, world, pool, monkeypatch):
+    rid = _made(client, world, "Not copied")
+    with pool.tx() as tx:
+        before = tx.val("SELECT count(*) FROM oap.records WHERE kind_id = 1")
+    _fail(monkeypatch)
+    r = client.post("/api/v2/experiments/%d" % rid, json={"action": "duplicate"}, headers=world.h("alice"))
+    assert r.status_code == 503
+    monkeypatch.undo()
+    with pool.tx() as tx:
+        assert tx.val("SELECT count(*) FROM oap.records WHERE kind_id = 1") == before
+
+
+def test_a_step_a_comment_and_a_restored_revision_are_views_of_their_record_too(client, world, pool):
+    from test_charter_v11_gaps import _id
+    rid = _made(client, world, "With parts")
+    h, base = world.h("alice"), "/api/v2/experiments/%d" % rid
+    step = _id(client.post(base + "/steps", json={"body": "Weigh"}, headers=h))
+    comment = _id(client.post(base + "/comments", json={"comment": "First"}, headers=h))
+    assert client.patch(base, json={"body": "<p>One</p>"}, headers=h).status_code == 200
+    assert client.patch(base, json={"body": "<p>Two</p>"}, headers=h).status_code == 200
+    revisions = client.get(base + "/revisions", headers=h).json()
+    assert revisions
+    for method, url, body in (("patch", "%s/steps/%d" % (base, step), {"finished": 1}),
+                              ("patch", "%s/comments/%d" % (base, comment), {"comment": "Edited"}),
+                              ("patch", "%s/revisions/%d" % (base, revisions[-1]["id"]), {"action": "replace"})):
+        top = _top(pool)
+        r = getattr(client, method)(url, json=body, headers=h)
+        assert r.status_code == 200, (url, r.text)
+        rows = _read_entries(pool, top)
+        assert len(rows) == 1 and rows[0]["detail"]["access"] == "view" and rows[0]["detail"]["records"] == [[1, rid]], url
+
+
+def test_an_attachments_new_description_and_a_moved_booking_are_views_of_what_they_show(sealed, pool, world):
+    from test_events import _item, _t
+    top = _top(pool)
+    url = "%s/%d/uploads/%d" % (ENTRIES, sealed.entry, sealed.upload)
+    r = sealed.client.patch(url, json={"comment": "Described"}, headers=world.h("alice"))
+    assert r.status_code == 200, r.text
+    rows = _read_entries(pool, top)
+    assert len(rows) == 1 and rows[0]["detail"]["records"] == [[_kind(), sealed.entry]]
+    iid = _item(sealed.client, world)
+    from test_charter_v11_gaps import _id
+    eid = _id(sealed.client.post("/api/v2/events/%d" % iid, json={"start": _t(3, 10), "end": _t(3, 11)}, headers=world.h("alice")))
+    top = _top(pool)
+    r = sealed.client.patch("/api/v2/event/%d" % eid, json={"target": "title", "title": "Renamed"}, headers=world.h("alice"))
+    assert r.status_code == 200, r.text
+    rows = _read_entries(pool, top)
+    assert len(rows) == 1 and [_kind("items"), iid] in rows[0]["detail"]["records"]

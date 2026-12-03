@@ -57,17 +57,43 @@ def _leave(pool, request, category, principal, kind_how, body, count):
         detail["grant"] = principal.grant["id"]      # every use under a grant is recorded as R107 says (R97 (3), R114 (4))
     kind = access.refine(request, kind_how[0])
     with pool.tx() as tx:
-        if pairs and (kind in access.WITH_LINKED or getattr(request.state, "shows_linked", False)):
-            # #103 R117: values copied from linked records the reader can open are disclosed with the record, in a view, an
-            # export, a printable copy, and a list or search that shows each record's fields (full=1, a search), however long
-            from ..records import private_links
-            linked = [x for x in private_links.shown_links(tx, principal, pairs) if x not in pairs]
-            if linked:
-                pairs = pairs + list(dict.fromkeys(linked))
-                detail["linked"] = [list(x) for x in dict.fromkeys(linked)]
-        ids = access.write(tx, audit.actor_for(principal, request.state.request_id), category, kind, pairs,
-                           route="%s %s" % (request.method, _CONVERTOR.sub("}", route.path)), team_id=team, extra=detail)
+        ids = entry(tx, request, category, principal, kind, pairs, detail, team)
     return ids
+
+
+def entry(tx, request, category, principal, kind, pairs, detail, team=None):
+    """The entry (or entries) for one answer, in this transaction. Where the answer shows values copied from linked records
+    the reader can open (R117), those records are named too."""
+    route = request.scope["route"]
+    if pairs and (kind in access.WITH_LINKED or getattr(request.state, "shows_linked", False)):
+        # #103 R117: values copied from linked records the reader can open are disclosed with the record, in a view, an
+        # export, a printable copy, and a list or search that shows each record's fields (full=1, a search), however long
+        from ..records import private_links
+        linked = [x for x in private_links.shown_links(tx, principal, pairs) if x not in pairs]
+        if linked:
+            pairs = pairs + list(dict.fromkeys(linked))
+            detail["linked"] = [list(x) for x in dict.fromkeys(linked)]
+    return access.write(tx, audit.actor_for(principal, request.state.request_id), category, kind, pairs,
+                        route="%s %s" % (request.method, _CONVERTOR.sub("}", route.path)), team_id=team, extra=detail)
+
+
+def written_answer(c, tx, pairs, kind="view"):
+    """A write whose answer carries the record (a change to a record, a step, a comment, an attachment's description, a
+    booking, a restored revision, a signature) is a view of it as well (#103 R107 (1)). Its entry is saved in the write's own
+    transaction, after the answer is made and before it is sent: if it can't be saved the whole write is undone, nothing
+    is sent but the one plain refusal, and a retry changes nothing twice."""
+    request, principal = c.request, c.principal
+    category = "read.act_for" if principal.acting else "read.job" if principal.job else "read.access"
+    detail = {"count": len(pairs)}
+    if principal.grant is not None:
+        detail["grant"] = principal.grant["id"]
+    try:
+        entry(tx, request, category, principal, kind, list(dict.fromkeys(pairs)), detail, getattr(request.state, "read_team", None))
+    except Exception as ex:  # noqa: BLE001 - whatever stopped it, the access is not recorded, so nothing is sent
+        log.error("access not recorded", exc_info=ex, extra={"oap": {"request_id": request.state.request_id,
+                                                                      "event": "access not recorded"}})
+        from .. import errors
+        raise errors.OAPError(503, access.REFUSED_MESSAGE, access.REFUSED_WHY)
 
 
 def refused(request):

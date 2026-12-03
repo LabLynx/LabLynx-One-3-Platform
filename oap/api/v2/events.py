@@ -43,7 +43,12 @@ def read_event(event_id: int, c: Ctx = Depends(ctx)):
 @router.patch("/event/{event_id}", summary="Move, rename or attach a booking")
 def patch_event(event_id: int, c: Ctx = Depends(ctx), body: Any = Body(None)):
     with c.pool.tx() as tx:
-        return E.patch(tx, c.principal, c.actor, event_id, body or {})
+        from ...audit import access, reads as audited
+        answer = E.patch(tx, c.principal, c.actor, event_id, body or {})
+        pairs = access._pairs_events([], answer)         # #103 R107 (1): the booking shows the item and entry it names
+        if pairs:
+            audited.written_answer(c, tx, pairs)
+        return answer
 
 
 @router.delete("/event/{event_id}", status_code=204, summary="Cancel a booking")

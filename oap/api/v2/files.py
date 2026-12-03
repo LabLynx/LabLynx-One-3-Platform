@@ -102,7 +102,11 @@ def replace_upload(kind: KindName, rec_id: int, upload_id: int, c: Ctx = Depends
 @router.patch("/api/v2/{kind:kind}/{rec_id}/uploads/{upload_id}", summary="Describe or rename an attachment")
 def edit_upload(kind: KindName, rec_id: int, upload_id: int, c: Ctx = Depends(ctx), body: Any = Body(None)):
     with c.pool.tx() as tx:
-        return U.edit(tx, c.principal, c.actor, K.get(kind), rec_id, upload_id, body or {})
+        from ...audit import reads as audited
+        answer = U.edit(tx, c.principal, c.actor, K.get(kind), rec_id, upload_id, body or {})
+        if isinstance(answer, dict) and len(answer) > 1:       # #103 R107 (1): the answer shows the attachment's record
+            audited.written_answer(c, tx, [(K.get(kind).id, rec_id)])
+        return answer
 
 
 @router.delete("/api/v2/{kind:kind}/{rec_id}/uploads/{upload_id}", status_code=204,
