@@ -237,6 +237,11 @@ def create_app(cfg=None):
                 log.warning("api key pepper %s", state)
         except Exception:  # noqa: BLE001 - a missing pepper or an unready database is the health answer's to name
             pass
+        try:
+            from .people import standing      # #103 R113 (3): a changed installation time zone is written to the audit log
+            standing.note_zone(app.state.pool, timefmt.zone().key)
+        except Exception as exc:  # noqa: BLE001 - an unready database is the health answer's to name; the next start writes it
+            log.warning("time zone change not noted: %s", type(exc).__name__)
         if cfg.first_admin_email or cfg.host_key or cfg.idp_metadata_url:
             from . import start
             from .db import wait

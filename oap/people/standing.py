@@ -38,3 +38,40 @@ def new_accounts_wait(tx):
     """Whether an account made now starts waiting for approval: admin_validate is on (stored '1')."""
     v = tx.val("SELECT value FROM oap.site_config WHERE name = :n", n=SETTING)
     return str(v or "").strip() in ("1", "true", "on")
+
+
+# THE INSTALLATION'S TIME ZONE AND ITS CHANGES (R113 (3)). The zone is OAP_TIMEZONE; unset, it is UTC, and every message
+# that shows an end date says which zone it means (zone_label). A change moves no stored end date. The zone seen at the
+# last start is kept in site_config; each start that finds a different one writes the change to the audit log, with the
+# old and the new zone, and keeps the new one.
+ZONE_SEEN = "installation_timezone_seen"
+
+
+def zone_label():
+    """The zone name every screen and message that shows an end date carries: 'UTC' when none is set."""
+    return timefmt.zone().key
+
+
+def end_date_text(valid_until):
+    """An end date as a person is told it: the date and the zone it ends in ('2027-01-31 (UTC)')."""
+    return "%s (%s)" % (valid_until.isoformat(), zone_label())
+
+
+def note_zone(pool, zone_name):
+    """At start: write a change of the installation's time zone to the audit log. Returns (old, new) when it changed,
+    otherwise None. The first start records the zone: a first zone that is not UTC is a change from the UTC an unset zone
+    means."""
+    from ..audit import writer as audit
+    with pool.tx() as tx:
+        tx.run("SELECT pg_advisory_xact_lock(hashtext('installation_timezone'))")
+        old = tx.val("SELECT value FROM oap.site_config WHERE name = :n", n=ZONE_SEEN) or "UTC"
+        known = tx.val("SELECT 1 FROM oap.site_config WHERE name = :n", n=ZONE_SEEN)
+        if known and old == zone_name:
+            return None
+        tx.run("INSERT INTO oap.site_config (name, value) VALUES (:n, :v) ON CONFLICT (name) DO UPDATE SET value = :v",
+               n=ZONE_SEEN, v=zone_name)
+        if old == zone_name:
+            return None
+        audit.write(tx, audit.Actor(kind="system"), "config.update", target="installation_timezone", old=old,
+                    new=zone_name, detail={"by": "start", "end_dates_moved": False})
+        return old, zone_name
