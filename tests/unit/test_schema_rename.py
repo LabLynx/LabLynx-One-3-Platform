@@ -107,6 +107,13 @@ def test_rename_keeps_rows_and_the_bookkeeping_is_found_on_both_sides(base_param
 
         # What is numbered after it still applies on top, from the bookkeeping that moved.
         later = [f["version"] for f in migrate.files() if f["version"] > RENAME]
+        con = db.connect(p)          # an installation in use has a site administrator, or the update stops (#103 R92 (2))
+        try:
+            con.run("UPDATE oap.users SET is_sysadmin = true, validated = true WHERE email = 'rename@example.invalid'")
+            con.run("INSERT INTO oap.memberships (user_id, team_id) SELECT u.id, t.id FROM oap.users u, oap.teams t "
+                    "WHERE u.email = 'rename@example.invalid' AND t.name = 'Rename Lab'")
+        finally:
+            con.close()
         assert migrate.migrate(p, log=lambda *_: None) == later
         assert migrate.status(p)["at_head"]
 
