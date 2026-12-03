@@ -96,6 +96,7 @@ class Settings:
     # Host's LABLYNXONE_SITE_APP and LABLYNXONE_SITE_ADDRESS are, never by an API caller. Both or neither.
     site_app: str = ""
     site_address: str = ""
+    site_signin_prefix: str = "/oap"   # where the front publishes the Platform on the site: the sign-in is handed back here
     # The __Host- names for the session and sign-in cookies, wherever the cookie's path is /: a host to itself, or a
     # host shared only with the one named application. A browser then refuses one set by any other host. An install
     # whose cookie must carry a path keeps the plain names, and so does one whose neighbor on the host reads the plain name.
@@ -230,6 +231,7 @@ _MAP = {
     "OAP_WRITE_LOCK_RECORD_FILE": "write_lock_record_file",
     "OAP_SITE_APP": "site_app",
     "OAP_SITE_ADDRESS": "site_address",
+    "OAP_SITE_SIGNIN_PREFIX": "site_signin_prefix",
     "OAP_ACT_WRITES_ON_LIVE_SESSION": "act_writes_on_live_session",
     "OAP_UNITS_MEMORY_MB": "units_memory_mb",
     "OAP_DATABASE_PASSWORD_FILE": "database_password_file",
@@ -282,10 +284,16 @@ def stack_site(s):
     return app, got.hostname.lower()
 
 
+SIGNIN_PREFIX = re.compile(r"(/[A-Za-z0-9._~-]+)*")
+
+
 def _site_rules(s):
     """Refuse to start when the stack puts LabLynx.One on a site other than this platform's own host without the __Host-
     cookie names. The sign-in hand-over to that site needs them, so without them nobody could sign in
     there; that is a half-configured stack, ruled out, and it is said at start rather than found at sign-in."""
+    if not SIGNIN_PREFIX.fullmatch(s.site_signin_prefix or "") or ".." in (s.site_signin_prefix or ""):
+        raise ValueError("OAP_SITE_SIGNIN_PREFIX=%r: it is a path such as /oap, with no trailing slash (or empty for the "
+                         "site's root)" % s.site_signin_prefix)
     named = stack_site(s)
     if named and named[1] != (urlparse(s.base_url).hostname or "").lower() and not s.session_cookie_host_prefix:
         raise ValueError("OAP_SITE_ADDRESS puts %s on %s, another host than this platform's own, and signing in there "

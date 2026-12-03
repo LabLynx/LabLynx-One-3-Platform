@@ -5,7 +5,7 @@ storage-unit and compound writes, batch actions, identity-provider writes, team 
 team's records, archiving or restoring a whole team, and the site assets."""
 from typing import Any
 
-from fastapi import APIRouter, Body, Depends, Request, Response
+from fastapi import APIRouter, Body, Depends, Query, Request, Response
 from fastapi.responses import PlainTextResponse, StreamingResponse
 
 from ... import errors
@@ -126,9 +126,9 @@ def patch_idp(idp_id: int, c: Ctx = Depends(ctx), body: Any = Body(None)):
 
 @router.delete("/api/v2/idps/{idp_id}", status_code=204, summary="Remove an identity provider")
 @lock_3a(lockgate.idp)
-def delete_idp(idp_id: int, c: Ctx = Depends(ctx)):
+def delete_idp(idp_id: int, first_sign_in_to: int = Query(None), c: Ctx = Depends(ctx)):
     with c.pool.tx() as tx:
-        CFG.delete_idp(tx, c.principal, c.actor, idp_id)
+        CFG.delete_idp(tx, c.principal, c.actor, idp_id, first_to=first_sign_in_to)
     return Response(status_code=204)
 
 

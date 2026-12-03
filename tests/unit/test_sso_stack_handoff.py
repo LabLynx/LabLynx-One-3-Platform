@@ -660,3 +660,39 @@ def test_when_the_idle_limit_passes_both_addresses_end_together(app, idp, pool):
         tx.run("UPDATE oap.sessions SET last_seen_at = now() - interval '16 minutes' WHERE saml_name_id = :n", n=nid)
     assert b.get(SITE + "/api/v2/oap/session").status_code == 401
     assert b.get(PLATFORM + "/api/v2/oap/session").status_code == 401
+
+# ------------------------------------------------------------------------ where the sign-in is handed back (a setting)
+def test_the_return_path_is_a_setting_that_defaults_to_oap(cfg):
+    """The pinned Platform handed a sign-in back only to <site>/oap/. OAP_SITE_SIGNIN_PREFIX names the path the front
+    publishes the Platform at; unset it is /oap, as before. A value that is not a plain path stops the start."""
+    assert settings_mod.Settings().site_signin_prefix == "/oap" == handoff.SITE_PREFIX and handoff.site_prefix(cfg) == "/oap"
+    for bad in ("oap", "/oap/", "//x", "/a/../b", "/a b", "http://x/oap", "/"):
+        c = settings_mod.Settings(site_signin_prefix=bad)
+        with pytest.raises(ValueError, match="OAP_SITE_SIGNIN_PREFIX"):
+            settings_mod._site_rules(c)
+    for good in ("", "/oap", "/platform/v1"):
+        settings_mod._site_rules(settings_mod.Settings(site_signin_prefix=good))
+
+
+@pytest.mark.parametrize("prefix", ["/platform", "/a/b", ""])
+def test_the_code_is_posted_to_the_configured_return_path(app, idp, cfg, monkeypatch, prefix):
+    monkeypatch.setattr(cfg, "site_signin_prefix", prefix)
+    b = browser(app)
+    r, code, action = walk_to_code(b, idp, "/one")
+    assert action == SITE + prefix + "/auth/saml/handoff"
+    assert "form-action https://%s" % SITE_HOST in r.headers["content-security-policy"]
+
+
+def test_the_ticket_route_signs_in_through_the_configured_return_path(app, cfg, monkeypatch):
+    monkeypatch.setattr(cfg, "site_signin_prefix", "/platform")
+    q = "app=lablynx-one&state=s1"
+    r = browser(app).get(SITE + "/api/v2/oap/application-tickets/start?" + q)
+    loc = urlparse(r.headers["location"])
+    assert loc.path == "/platform/auth/saml/login"
+    assert parse_qs(loc.query)["next"] == ["/platform/api/v2/oap/application-tickets/start?" + q]
+
+
+def test_the_env_value_reaches_the_settings(tmp_path):
+    f = tmp_path / "x.env"
+    f.write_text("OAP_SITE_SIGNIN_PREFIX=/platform\n")
+    assert settings_mod.load(env_file=str(f)).site_signin_prefix == "/platform"

@@ -1218,7 +1218,7 @@
    "response": "idp object; mfa_values: listed | not_listed | unknown (#103 R95 (7); never the confirmation)"
   },
   {
-   "body": "any idp field; on an installation with a setup record (#103 R93 (3)), turning the provider on or changing its certs, endpoints or entityid also needs check: {way: signed_metadata|fingerprint, confirmed_by, confirmed_at, fingerprint, certificate_route (signed_metadata)} for those exact values, by someone other than the person making the change; refused otherwise and the current values stay in use; audited as idp.check",
+   "body": "any idp field; first_sign_in 1 names this provider for first sign-ins, and 0 on the named one is refused while a provider is enabled; first_sign_in_to: the id of another enabled provider to name in this same request (needed to turn off the named provider while two or more others are enabled; #103 R94); on an installation with a setup record (#103 R93 (3)), turning the provider on or changing its certs, endpoints or entityid also needs check: {way: signed_metadata|fingerprint, confirmed_by, confirmed_at, fingerprint, certificate_route (signed_metadata)} for those exact values, by someone other than the person making the change; refused otherwise and the current values stay in use; audited as idp.check",
    "codes": "W",
    "covered": true,
    "id": "IDP-04",
@@ -1234,7 +1234,7 @@
    "covered": true,
    "id": "IDP-05",
    "method": "DELETE",
-   "params": "",
+   "params": "first_sign_in_to: id of another enabled provider to name for first sign-ins in this request (#103 R94)",
    "path": "/api/v2/idps/{idp_id}",
    "reason": null,
    "response": "204"

@@ -380,7 +380,7 @@ _CERT_PEM = re.compile(r"^[A-Za-z0-9+/=\s-]+$")
 def _idp_values(body, creating):
     vals = {}
     for k, v in body.items():
-        if k in ("id", "certs", "endpoints", "source", "created_at", "modified_at", "first_sign_in", "check"):
+        if k in ("id", "certs", "endpoints", "source", "created_at", "modified_at", "first_sign_in", "first_sign_in_to", "check"):
             continue
         if k not in IDP_COLUMNS:
             raise errors.bad("Unknown identity provider field: %s" % k)
@@ -460,16 +460,31 @@ def _first_sign_in(body):
     raise errors.bad("Incorrect value for first_sign_in: 1 or 0")
 
 
-def _apply_first_sign_in(tx, p, idp_id, want):
+def _first_sign_in_to(body):
+    """first_sign_in_to in a body: the id of ANOTHER enabled provider to name for first sign-ins in this same request
+    (#103 R94), so the named provider can be turned off or removed. None when absent."""
+    v = (body or {}).get("first_sign_in_to")
+    if v is None:
+        return None
+    if isinstance(v, bool) or not str(v).strip().isdigit():
+        raise errors.bad("Incorrect value for first_sign_in_to: the id of an enabled identity provider")
+    return int(v)
+
+
+def _apply_first_sign_in(tx, p, actor, idp_id, want, to=None, removed=False, before=None):
+    """The one provider named for first sign-ins (#103 R94): this request names idp_id (want), or names another (to),
+    and then the rule is checked in the same transaction. Naming 0 on the named one is refused while a provider is
+    enabled (name another one instead). A change that would leave two or more enabled with none named is refused."""
     from ..auth import binding
-    if want is None:
-        return
-    named = binding.first_provider(tx)
+    names = idp_id if want else to
     try:
-        if want and named != idp_id:
-            binding.set_first_provider(tx, idp_id, p.user_id)
-        elif not want and named == idp_id:
-            binding.set_first_provider(tx, None, p.user_id)
+        if want is False and not removed and names is None and binding.first_provider(tx) == idp_id \
+                and binding.enabled_ids(tx):
+            raise binding.BindingError("This is the provider named for first sign-ins: name another enabled provider "
+                                       "instead (first_sign_in 1 on it).")
+        if names is None and before is not None and binding.enabled_ids(tx) == before:
+            return              # the request touched neither which providers are enabled nor the named one
+        binding.settle(tx, actor, names)
     except binding.BindingError as e:
         raise errors.bad(str(e))
 
@@ -490,8 +505,11 @@ def create_idp(tx, p, actor, body, record=None):
     _writer(p)
     body = body or {}
     vals = _idp_values(body, True)
-    first = _first_sign_in(body)
+    first, to = _first_sign_in(body), _first_sign_in_to(body)
     certs, endpoints = _certs(body), _endpoints(body)
+    from ..auth import binding
+    binding.lock(tx)
+    before = binding.enabled_ids(tx)
     if tx.val("SELECT 1 FROM oap.idps WHERE entityid = :e", e=vals["entityid"]):
         raise errors.bad("An identity provider with that entityid exists already")
     if record is not None and vals.get("enabled"):
@@ -502,7 +520,7 @@ def create_idp(tx, p, actor, body, record=None):
     _apply_idp(tx, idp_id, vals)
     _put_children(tx, idp_id, certs, endpoints, body)
     audit.write(tx, actor, "config.update", target="idp", new=vals["name"], detail={"idp_id": idp_id, "op": "create"})
-    _apply_first_sign_in(tx, p, idp_id, first)
+    _apply_first_sign_in(tx, p, actor, idp_id, first, to, before=before)
     return idp_id
 
 
@@ -517,11 +535,14 @@ def patch_idp(tx, p, actor, idp_id, body, record=None):
     _sysadmin(p)
     _writer(p)
     body = body or {}
+    from ..auth import binding
+    binding.lock(tx)
+    before = binding.enabled_ids(tx)
     row = tx.one("SELECT * FROM oap.idps WHERE id = :i FOR UPDATE", i=idp_id)
     if row is None:
         raise errors.not_found()
     vals = _idp_values(body, False)
-    first = _first_sign_in(body)
+    first, to = _first_sign_in(body), _first_sign_in_to(body)
     certs, endpoints = _certs(body), _endpoints(body)
     if record is not None:
         enabled_after = vals.get("enabled", row["enabled"])
@@ -541,13 +562,15 @@ def patch_idp(tx, p, actor, idp_id, body, record=None):
     _put_children(tx, idp_id, certs, endpoints, body)
     for k, v in changed.items():
         audit.write(tx, actor, "config.update", target="idp.%s" % k, old=row[k], new=v, detail={"idp_id": idp_id})
-    _apply_first_sign_in(tx, p, idp_id, first)
+    _apply_first_sign_in(tx, p, actor, idp_id, first, to, before=before)
     return site.get_idp(tx, p, idp_id, record)
 
 
-def delete_idp(tx, p, actor, idp_id):
+def delete_idp(tx, p, actor, idp_id, first_to=None):
     _sysadmin(p)
     _writer(p)
+    from ..auth import binding
+    binding.lock(tx)
     row = tx.one("SELECT * FROM oap.idps WHERE id = :i FOR UPDATE", i=idp_id)
     if row is None:
         raise errors.not_found()
@@ -557,7 +580,7 @@ def delete_idp(tx, p, actor, idp_id):
         raise errors.bad("People sign in through this identity provider: disable it instead.")
     tx.run("DELETE FROM oap.idps WHERE id = :i", i=idp_id)
     audit.write(tx, actor, "config.update", target="idp", old=row["name"], detail={"idp_id": idp_id, "op": "delete"})
-    _apply_first_sign_in(tx, p, idp_id, False)     # a removed provider is named for nothing
+    _apply_first_sign_in(tx, p, actor, idp_id, False, first_to, removed=True)     # R94: another is named, or the removal is refused
 
 
 def create_idp_source(tx, p, actor, body):

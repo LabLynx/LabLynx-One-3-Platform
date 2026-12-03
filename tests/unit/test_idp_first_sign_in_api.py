@@ -37,10 +37,12 @@ def test_the_screen_and_the_command_name_the_same_provider(client, world, pool):
     # 0 on a provider that is not the named one changes nothing; on the named one it clears
     assert client.patch("/api/v2/idps/%d" % a, json={"first_sign_in": 0}, headers=h).status_code == 200
     assert shown()[b] == 1 and len(_events(pool)) == before + 1
-    assert client.patch("/api/v2/idps/%d" % b, json={"first_sign_in": 0}, headers=h).json()["first_sign_in"] == 0
+    # #103 R94: with two or more enabled, the named one is never cleared (name another instead)
+    r = client.patch("/api/v2/idps/%d" % b, json={"first_sign_in": 0}, headers=h)
+    assert r.status_code == 400 and shown()[b] == 1
     with pool.tx(readonly=True) as tx:
-        assert B.first_provider(tx) is None
-    assert len(_events(pool)) == before + 2
+        assert B.first_provider(tx) == b
+    assert len(_events(pool)) == before + 1
 
     # the command's act shows on the API, and the API's on the command
     with pool.tx() as tx:
@@ -54,7 +56,7 @@ def test_the_screen_and_the_command_name_the_same_provider(client, world, pool):
     assert client.patch("/api/v2/idps/%d" % a, json={"first_sign_in": "maybe"}, headers=h).status_code == 400
 
 
-def test_only_a_site_administrator_names_it_and_removing_it_clears_it(client, world, pool):
+def test_only_a_site_administrator_names_it_and_removing_it_names_another(client, world, pool):
     with pool.tx() as tx:
         tx.run("DELETE FROM oap.site_config WHERE name = :n", n=B.FIRST)
         _idp(tx, "A", "https://a2.invalid/m")
@@ -65,6 +67,13 @@ def test_only_a_site_administrator_names_it_and_removing_it_clears_it(client, wo
     tid = int(r.headers["location"].rsplit("/", 1)[-1])
     with pool.tx(readonly=True) as tx:
         assert B.first_provider(tx) == tid
-    assert client.delete("/api/v2/idps/%d" % tid, headers=world.h("sys")).status_code == 204
+    # removing the named one is refused while two or more others are enabled, unless the same request names another
     with pool.tx(readonly=True) as tx:
-        assert B.first_provider(tx) is None
+        others = [i for i in B.enabled_ids(tx) if i != tid]
+    assert len(others) >= 2
+    assert client.delete("/api/v2/idps/%d" % tid, headers=world.h("sys")).status_code == 400
+    with pool.tx(readonly=True) as tx:
+        assert B.first_provider(tx) == tid
+    assert client.delete("/api/v2/idps/%d?first_sign_in_to=%d" % (tid, others[0]), headers=world.h("sys")).status_code == 204
+    with pool.tx(readonly=True) as tx:
+        assert B.first_provider(tx) == others[0]

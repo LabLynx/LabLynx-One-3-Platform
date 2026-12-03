@@ -208,6 +208,12 @@ LabLynx.One 3 when that person leaves. Write in the setup record the contact's n
 This is the customer's own practice. The product doesn't check it, and it doesn't remove the risk of matching accounts
 by email address.
 
+## Keeping records
+
+The platform deletes no client records on a timer, and that includes temporary exports and the text of sent email. Set
+your installation's retention to your own policy and apply it yourself; see *Keeping and deleting records* in the admin
+guide.
+
 ## Where applications answer
 
 Each application answers at a host of its own, never at the platform's. That comes from one file, root-owned, at

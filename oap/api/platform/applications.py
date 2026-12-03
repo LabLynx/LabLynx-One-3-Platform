@@ -302,7 +302,7 @@ def ticket_start(request: Request, app: str = Query(..., max_length=64), state: 
             raise
         root = request.app.state.settings.root_path or ""
         if handoff.on_site(request.app.state.settings, request):
-            root = handoff.SITE_PREFIX      # on a stack's site the Platform is published at /oap (the front's /oap/ location)
+            root = handoff.site_prefix(request.app.state.settings)      # on a stack's site the Platform is published at /oap (the front's /oap/ location)
         back = "%s%s/application-tickets/start?%s" % (root, router.prefix, urlencode({"app": app, "state": state}))
         return _bare_redirect("%s/auth/saml/login?next=%s" % (root, quote(back, safe="")))
     host = T.app_address(c.settings, app)

@@ -142,7 +142,12 @@
    "decision": "SR-1 (docs/design/decisions.json): the checks of R93 (3) apply on an installation with a setup record (OAP_SETUP_RECORD_FILE); one without keeps its present rules. Accepted as Claude's decision by the main session, 2026-12-02."
   },
   "R94": {
-   "checks": []
+   "checks": [
+    "tests/unit/test_r94_first_provider.py::",
+    "tests/unit/test_idp_first_sign_in_api.py::",
+    "tests/unit/test_review_f001r_first_sign_in.py::"
+   ],
+   "note": "One provider always named while any is enabled; turning off or removing it needs first_sign_in_to or one left; changes serialized by one lock; start and the update stop with two or more and no valid choice; audited old, new and who."
   },
   "R95": {
    "checks": [],
@@ -203,7 +208,10 @@
    "checks": []
   },
   "R109": {
-   "checks": []
+   "checks": [
+    "tests/unit/test_r109_retention.py::"
+   ],
+   "note": "No job, schedule or setting deletes temporary exports or sent email text; a planted one is found; the guides say retention is the client's policy."
   },
   "R110": {
    "checks": []
@@ -212,7 +220,10 @@
    "checks": []
   },
   "R112": {
-   "checks": []
+   "checks": [
+    "tests/unit/test_r112_records_storage.py::"
+   ],
+   "note": "Fingerprints of the 27 tables that store records and application definitions after each of the migrations 0001 to 0029 equal schema v1's; a change needs an approved specification named in docs/design/records-storage-baseline.json; a planted one is found."
   },
   "R113": {
    "checks": []

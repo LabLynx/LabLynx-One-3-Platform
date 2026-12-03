@@ -267,7 +267,7 @@ def _handoff_page(request, pepper, p, user_id, team, cookie):
     if page is None:
         raise errors.bad("This sign-in was for a site this server no longer names: sign in again.")
     code = handoff.make(pepper, user_id, team, cookie, p["handoff"], page)
-    action = handoff.site_url(cfg, handoff.SITE_PREFIX + handoff.HANDOFF_PATH)
+    action = handoff.site_url(cfg, handoff.site_prefix(cfg) + handoff.HANDOFF_PATH)
     nonce = secrets.token_urlsafe(16)
     resp = HTMLResponse(handoff.page_form(action, code, nonce), headers={"Content-Security-Policy": saml.post_csp(action, nonce)})
     resp.headers["Referrer-Policy"] = "no-referrer"

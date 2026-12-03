@@ -130,11 +130,30 @@ def plan(con, directory=MIGRATIONS_DIR):
     return done, pending
 
 
+def first_provider_needs_a_choice(con):
+    """#103 R94: True when this database already holds two or more enabled identity providers and none of them is validly
+    named for first sign-ins (a restore, or an update of an installation set up before the choice was kept). Read-only;
+    False when the tables are not there yet (a new database) or the choice is valid."""
+    try:
+        if not con.run("SELECT to_regclass('oap.idps') IS NOT NULL AND to_regclass('oap.site_config') IS NOT NULL")[0][0]:
+            return False
+        ids = [r[0] for r in con.run("SELECT id FROM oap.idps WHERE enabled")]
+        named = con.run("SELECT value FROM oap.site_config WHERE name = 'signin_first_provider'")
+    except Exception:       # noqa: BLE001 - an older layout: nothing to judge here
+        return False
+    value = (named[0][0] if named and named[0][0] else "").strip()
+    return len(ids) >= 2 and not (value.isdigit() and int(value) in ids)
+
+
 def migrate(params, directory=MIGRATIONS_DIR, log=print):
     """Apply every pending migration. Returns the list of versions applied."""
     con = connect(params)
     try:
         _done, pending = plan(con, directory)
+        if pending and first_provider_needs_a_choice(con):
+            raise MigrationError("Two or more identity providers are enabled and none is named for first sign-ins, so "
+                                 "nothing was changed. A site administrator names one first: `oap sign-in-binding "
+                                 "first-provider --idp N` (#103 R94).")
         out = []
         for f in pending:
             t0 = time.monotonic()
