@@ -227,13 +227,15 @@ def health(request: Request, c: Ctx = Depends(ctx)):
         raise errors.forbidden("Only a sysadmin can do that.")
     ok, checks = request.app.state.readiness()
     from ...audit import copier
+    from ...people import lastadmin
     with c.pool.tx(readonly=True) as tx:
         audit_copy = copier.state(tx)             # shown, never part of ok (#103 R88 (5))
+        administrators = lastadmin.state(tx)      # Overview's line on site administrators (#103 R92 (2)); never part of ok
     from ... import writelock
     # The installation write lock (#103 R115 (7)): whether it is on, and the time writes end or ended, that no time is set,
     # or that it can't be read. Nothing else about it. Shown, never part of ok.
     return {"ok": ok, "checks": checks, "audit_copy": audit_copy,
-            "write_lock": writelock.health(c.pool, c.settings)}
+            "write_lock": writelock.health(c.pool, c.settings), "administrators": administrators}
 
 
 @router.get("/jobs", summary="The background work: jobs by state, the schedules and the newest jobs (sysadmin)")

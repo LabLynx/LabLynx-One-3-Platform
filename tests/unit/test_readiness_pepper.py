@@ -97,6 +97,7 @@ def health(client, headers=None, cookies=None):
     if r.status_code == 200:
         assert isinstance(body.pop("audit_copy"), dict)
         assert set(body.pop("write_lock")) == {"locked", "writes_until", "time"}     # #103 R115 (7), never part of ok
+        assert set(body.pop("administrators")) == {"active", "without_end_date", "ok", "words"}   # #103 R92 (2), never part of ok
     return r.status_code, body
 
 

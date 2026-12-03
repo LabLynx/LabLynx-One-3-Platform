@@ -161,3 +161,12 @@ def test_two_changes_at_once_cannot_both_pass(pool, world):
     t.join(10)
     assert results["second"] != "passed"     # it then saw the first change and was refused
     assert still_admin(pool, y) and not still_admin(pool, x)
+
+
+def test_overview_says_so_when_fewer_than_two_administrators_are_active(client, pool, world):
+    r = client.get("/api/v2/oap/health", headers=sysadmin_h(world))
+    st = r.json()["administrators"]
+    assert r.status_code == 200 and st["ok"] is False and st["active"] == 1 and st["words"]
+    admin(pool, world)
+    st = client.get("/api/v2/oap/health", headers=sysadmin_h(world)).json()
+    assert st["administrators"]["ok"] is True and st["ok"] is not None    # never part of the health answer's own ok
