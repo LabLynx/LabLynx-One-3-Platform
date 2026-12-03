@@ -173,6 +173,17 @@ def no_active_administrator(con):
         return False
 
 
+def _mark_new(con):
+    """A database that this run made from nothing is marked as new with this version (#103 R93 (7): 1.0.0 is installed new
+    only, so a later update check can tell it from one made by 0.2.0 or 0.3.x). Data only."""
+    from .. import __version__
+    schema = ledger_schema(con)
+    if schema is None or not con.run("SELECT to_regclass('%s.site_config') IS NOT NULL" % ident(schema, LEDGER_SCHEMAS))[0][0]:
+        return
+    con.run("INSERT INTO %s.site_config (name, value) VALUES ('installed_new_with', :v) ON CONFLICT DO NOTHING"
+            % ident(schema, LEDGER_SCHEMAS), v=__version__)
+
+
 def migrate(params, directory=MIGRATIONS_DIR, log=print):
     """Apply every pending migration. Returns the list of versions applied."""
     con = connect(params)
@@ -204,6 +215,8 @@ def migrate(params, directory=MIGRATIONS_DIR, log=print):
                 raise
             log("applied %04d_%s (%d ms)" % (f["version"], f["name"], ms))
             out.append(f["version"])
+        if out and not _done:
+            _mark_new(con)
         return out
     finally:
         con.close()

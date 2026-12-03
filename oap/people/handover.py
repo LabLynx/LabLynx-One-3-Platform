@@ -35,6 +35,10 @@ THE RECORD (a JSON file, OAP_SETUP_RECORD_FILE; it holds no password and no priv
   approval_default {admin_validate: true|false}                     (R93 (4a))
   access {requesters, approvers}                                    (R114 (8), people() in auth/grants.py)
   emergency_process {name, owner, date, uses_grants: true}          (R97 (5))
+  first_records {oap: {fingerprint}, stack: {fingerprint}, approved_by, approved_at}
+                                the exact manifest fingerprints of LabLynx OAP's release record and 3's stack record, approved
+                                by the person who checks the record, never the operator (R93 (12)); kept here until the start
+                                adds them to the audit log once (first_records_audit)
   test_sign_ins [{entityid, with_proof {account, at, result: "signed_in", value}, without_proof {at, result: "refused"}}]
                                 the sign-ins made at handover with and without multi-factor proof (R95 (4))
 """
@@ -185,6 +189,8 @@ def record_problems(record, now=None):
         grants.people(record)
     except Exception as ex:  # noqa: BLE001 - the reason names the rule, never a value
         out.append(("access", getattr(ex, "message", None) or "The record's requesters and approvers can't be used."))
+    problems_first = first_records_problems(record)
+    out.extend(problems_first)
     ep = record.get("emergency_process")
     if not (isinstance(ep, dict) and all(_s(ep.get(k)) for k in ("name", "owner")) and _time(ep.get("date"))
             and ep.get("uses_grants") is True):
@@ -199,6 +205,61 @@ def record_problems(record, now=None):
     return out
 
 
+_HEX64 = re.compile(r"^[0-9a-f]{64}$")
+FIRST_RECORDS = ("oap", "stack")
+
+
+def first_records_problems(record):
+    """R93 (12): the setup record holds the exact manifest fingerprint of each first record (LabLynx OAP's release record and
+    3's stack record) and the approval of both by the person who checks the setup record, never the one who did the setup.
+    No fingerprint is shown in the words."""
+    fr = (record or {}).get("first_records")
+    if not isinstance(fr, dict):
+        return [("first_records", "The record doesn't hold the approval of the first records' manifest fingerprints (R93 (12)).")]
+    out = []
+    for kind in FIRST_RECORDS:
+        one = fr.get(kind)
+        if not (isinstance(one, dict) and _HEX64.match(_e(one.get("fingerprint")))):
+            out.append(("first_records", "The record lacks the exact manifest fingerprint of the first %s record." % kind))
+    if len(out) == 0 and _e(fr["oap"]["fingerprint"]) == _e(fr["stack"]["fingerprint"]):
+        out.append(("first_records", "The two first records can't have the same manifest fingerprint."))
+    who = _e(fr.get("approved_by"))
+    if not who or who != _e((record or {}).get("checked_by")):
+        out.append(("first_records", "The first records must be approved by the person who checks the setup record "
+                                     "(checked_by)."))
+    elif who == _e((record or {}).get("setup_by")):
+        out.append(("first_records", "The person who did the setup can't approve the first records."))
+    if not _time(fr.get("approved_at")):
+        out.append(("first_records", "The record doesn't say when the first records were approved."))
+    return out
+
+
+def first_records_audit(pool, record, actor=None):
+    """R93 (12): the approval kept in the setup record is added to the audit log ONCE, as soon as the database can take it
+    (the first start). Names both fingerprints, the approver and when. A second call adds nothing. Returns True when it
+    wrote the entry."""
+    from ..audit import writer as audit
+    if first_records_problems(record):
+        return False
+    fr = record["first_records"]
+    actor = actor or audit.Actor(kind="system")
+    with pool.tx() as tx:
+        tx.val("SELECT pg_advisory_xact_lock(:k)", k=0x6F617073 + 4)
+        if tx.val("SELECT 1 FROM oap.audit_events WHERE category = 'setup.first_records_approved' LIMIT 1"):
+            return False
+        audit.write(tx, actor, "setup.first_records_approved", target="setup_record",
+                    detail={"oap_fingerprint": _e(fr["oap"]["fingerprint"]), "stack_fingerprint": _e(fr["stack"]["fingerprint"]),
+                            "approved_by": _s(fr.get("approved_by")), "approved_at": _s(fr.get("approved_at"))})
+        return True
+
+
+def first_records_match(record, kind, fingerprint):
+    """True when a first record about to be installed (kind 'oap' or 'stack') is exactly the one the approval names."""
+    one = ((record or {}).get("first_records") or {}).get(kind)
+    return bool(isinstance(one, dict) and _HEX64.match(_e(fingerprint)) and _e(one.get("fingerprint")) == _e(fingerprint)
+                and not first_records_problems(record))
+
+
 def settings_problems(cfg):
     """R93 (5a): a release installation uses the safer session cookie form of R42 (the __Host- names, an https address,
     the path /)."""
@@ -209,6 +270,18 @@ def settings_problems(cfg):
         out.append(("session_cookie", "The safer session cookie form needs an https address."))
     if (getattr(cfg, "session_cookie_path", "") or getattr(cfg, "root_path", "") or "/") != "/":
         out.append(("session_cookie", "The safer session cookie form needs the cookie's path to be /."))
+    return out
+
+
+def builtin_setting_problems(cfg):
+    """R93 (6): a built-in value is never accepted in a setting, on any start, first or later. Offline, no value shown."""
+    out = []
+    if _e(getattr(cfg, "first_admin_email", "")) in BUILTIN_ADMIN_EMAILS:
+        out.append(("builtin", "A setting names a built-in first administrator (OAP_FIRST_ADMIN_EMAIL)."))
+    url = _e(getattr(cfg, "idp_metadata_url", ""))
+    if url and any(url.startswith(b.lower()) or ("//" + b.split("//")[-1].strip("/").lower()) in url
+                   for b in BUILTIN_PROVIDER_IDS if b.startswith("http")):
+        out.append(("builtin", "A setting names a built-in sign-in provider (OAP_IDP_METADATA_URL)."))
     return out
 
 
@@ -228,13 +301,47 @@ def start_check(cfg):
     if record is None:
         raise HandoverRefused("This is a release installation and it has no setup record (OAP_SETUP_RECORD_FILE), so it "
                               "doesn't start (#103 R93 (5)).")
-    problems = record_problems(record) + settings_problems(cfg)
+    problems = record_problems(record) + settings_problems(cfg) + builtin_setting_problems(cfg)
     if problems:
         raise HandoverRefused("The setup record failed a check, so the installation doesn't start. " + _say(problems))
     return record
 
 
 # ------------------------------------------------------------------------------------------------------ the database
+def builtin_database_problems(tx):
+    """R93 (6), (7): a built-in value is never accepted in the database either: a built-in sign-in provider that is set up
+    (turned on or not: 'still set or still active') or a built-in site administrator. Reads only. A database that doesn't
+    have the tables yet (a first start) has none."""
+    if not tx.val("SELECT to_regclass('oap.idps') IS NOT NULL AND to_regclass('oap.users') IS NOT NULL"):
+        return []
+    out = []
+    ids = tx.all("SELECT id, entityid, enabled FROM oap.idps")
+    if any(any(r["entityid"].startswith(b) for b in BUILTIN_PROVIDER_IDS) for r in ids):
+        out.append(("builtin", "A built-in sign-in provider is set up."))
+    for a in tx.all("SELECT lower(email) AS email FROM oap.users WHERE is_sysadmin AND archived_at IS NULL "
+                    "AND deleted_at IS NULL"):
+        if a["email"] in BUILTIN_ADMIN_EMAILS:
+            out.append(("builtin", "A built-in administrator account exists."))
+            break
+    return out
+
+
+def later_start_check(pool, cfg):
+    """R93 (6): at EVERY start of the API and the worker after setup (not only in `oap handover-check`), a built-in value in
+    a setting, the record or the database is refused. The record is required but need not match later administrators or
+    providers changed the normal way, and a provider that is unavailable never stops a restart: this reads the database
+    only, never a provider. Reads only. Returns None on an installation that is not a release one."""
+    if not is_release(cfg):
+        return None
+    problems = builtin_setting_problems(cfg)
+    with pool.tx(readonly=True) as tx:
+        problems += builtin_database_problems(tx)
+    if problems:
+        raise HandoverRefused("A built-in value is set or in use, so the installation doesn't start (#103 R93 (6)). "
+                              + _say(problems))
+    return True
+
+
 def database_problems(tx, record):
     """The installation's database against its record (R93 (4), (6); R95 (4)). Reads only."""
     out = []
@@ -295,6 +402,13 @@ def database_problems(tx, record):
         if not got:
             out.append(("approver_test_code", "The test code for %s hasn't been received by the way the record names "
                                               "(`oap grant-test-code`)." % (_s(ap.get("name")) or _s(ap.get("email")))))
+    fr = record.get("first_records") if isinstance(record.get("first_records"), dict) else {}
+    done = tx.one("SELECT detail FROM oap.audit_events WHERE category = 'setup.first_records_approved' ORDER BY id LIMIT 1")
+    d = (done or {}).get("detail") or {}
+    if not done or d.get("oap_fingerprint") != _e((fr.get("oap") or {}).get("fingerprint")) or d.get(
+            "stack_fingerprint") != _e((fr.get("stack") or {}).get("fingerprint")):
+        out.append(("first_records", "The approval of the first records' fingerprints isn't in the audit log, or differs "
+                                     "from the record (R93 (12))."))
     ts = {s.get("entityid"): s for s in record.get("test_sign_ins") or [] if isinstance(s, dict)}
     for r in enabled:
         s = ts.get(r["entityid"])
@@ -305,6 +419,78 @@ def database_problems(tx, record):
             out.append(("test_sign_ins", "The record lacks the test sign-ins made with and without multi-factor proof for "
                                          "an enabled provider (R95 (4))."))
             break
+    return out
+
+
+# ---------------------------------------------------------------------------------- restores and later updates (R93 (7))
+INSTALLED_NEW = "installed_new_with"          # site_config: the version that made this installation new (migrate writes it)
+OLD_LINES = re.compile(r"^(0\.2\.0|0\.3\.)")
+OLD_WORDS = ("1.0.0 is installed new only. An update from 0.2.0 or 0.3.x to 1.0.0 is refused, and nothing was changed; "
+             "make a new installation instead (#103 R93 (7)).")
+
+
+def _schema(tx):
+    for s in ("oap", "occ"):
+        if tx.val("SELECT to_regclass(:r) IS NOT NULL", r="%s.site_config" % s) and tx.val(
+                "SELECT to_regclass(:r) IS NOT NULL", r="%s.users" % s):
+            return s
+    return None
+
+
+def old_line_problems(tx, from_version=None):
+    """R93 (7): 1.0.0 is installed new only. An installation in use that was not made new by this line, or that is said to
+    come from 0.2.0 or 0.3.x, can't be updated to it. An empty database (a first install) is let through. Reads only."""
+    if from_version is not None and OLD_LINES.match(_s(from_version)):
+        return [("update_from", OLD_WORDS)]
+    s = _schema(tx)
+    if s is None:
+        return []
+    if s == "oap":
+        used = tx.val("SELECT 1 FROM oap.users WHERE lower(email) <> :h LIMIT 1", h="host@oap-service.invalid")
+    else:
+        used = tx.val("SELECT 1 FROM occ.users WHERE lower(email) <> :h LIMIT 1", h="host@oap-service.invalid")
+    if not used:
+        return []
+    if s == "oap":
+        mark = tx.val("SELECT value FROM oap.site_config WHERE name = :n", n=INSTALLED_NEW)
+    else:
+        mark = tx.val("SELECT value FROM occ.site_config WHERE name = :n", n=INSTALLED_NEW)
+    if not mark or OLD_LINES.match(_s(mark)):
+        return [("update_from", OLD_WORDS)]
+    return []
+
+
+def never_used_problems(tx, record):
+    """The record's first administrator account, when it exists and is an active site administrator, has signed in (an
+    account that was never used is a value that was set and never proved). Reads only."""
+    fa = _e(((record or {}).get("first_admin") or {}).get("email"))
+    if not fa or _schema(tx) != "oap":
+        return []
+    u = tx.one("SELECT id, is_sysadmin, archived_at, deleted_at FROM oap.users WHERE lower(email) = :e", e=fa)
+    if u and u["is_sysadmin"] and not u["archived_at"] and not u["deleted_at"] and not tx.val(
+            "SELECT 1 FROM oap.user_identities WHERE user_id = :u LIMIT 1", u=u["id"]):
+        return [("first_admin", "A first administrator account was set and has never been used.")]
+    return []
+
+
+def restore_or_update_problems(pool, cfg, update=False, from_version=None):
+    """`oap restore-check` and `oap update-check` (#103 R93 (7)): before a restore or an update changes anything, (5) is
+    checked against the settings, the record, every provider and every account, and whether each account has signed in.
+    Refused (a non-empty list, each check named, no value shown) if the record is missing, unreadable or fails, or if a
+    built-in value is still set or still active, including a first administrator account that was never used. An
+    update also refuses an installation that is not new to this line (0.2.0, 0.3.x). Reads only."""
+    try:
+        record = SR.load(cfg)
+    except Exception:  # noqa: BLE001
+        return [("record", "The installation's setup record can't be read.")]
+    if record is None:
+        return [("record", "This installation has no setup record, so it can't be restored or updated (#103 R93 (7)).")]
+    out = record_problems(record) + settings_problems(cfg) + builtin_setting_problems(cfg)
+    with pool.tx(readonly=True) as tx:
+        if update:
+            out += old_line_problems(tx, from_version)
+        out += builtin_database_problems(tx)
+        out += never_used_problems(tx, record)
     return out
 
 

@@ -47,6 +47,7 @@ def create_app(cfg=None):
             audit_account.start_check(app.state.pool, cfg)
             from . import writelock         # #111 R72 (1): the first start waits for the first write-lock credential
             writelock.first_credential_check(app.state.pool, cfg)
+            handover.later_start_check(app.state.pool, cfg)       # #103 R93 (6): a built-in value is refused at every start
         hook = getattr(started.state, "at_start", None)
         if hook is not None:
             hook()

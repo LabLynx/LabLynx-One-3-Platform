@@ -235,6 +235,23 @@ administrator signed in through the record's provider, only that provider turned
 test code received (`oap grant-test-code`), and no built-in provider or administrator. A release image doesn't start at all
 without a record that passes the checks it can make before starting, and without the safer session cookie form.
 
+**The first records (#103 R93 (12)).** The record also holds the exact manifest fingerprint of LabLynx OAP's release record
+and of 3's stack record (`first_records`: `oap`, `stack`, `approved_by`, `approved_at`). The person who checks the setup
+record approves both fingerprints, never the person who did the setup. The first start adds that approval to the audit log
+once, and the handover check refuses to hand over an installation whose audit log doesn't hold it.
+
+**The write-lock credential's first use (#103 R93 (11)).** `oap setup-write-lock-credential --approved-by <name>` on a new
+installation needs the approval of the person the setup record names as its checker (`checked_by`). That person can't be the
+operator and can't be the person who did the setup. A later use needs an approved access grant whose approver the record
+names. Each use is checked against the record and audited; the credential's value is never shown.
+
+**Every later start, restores and updates (#103 R93 (6), (7)).** At every start of the API and the worker, a built-in
+provider or administrator in the settings or the database stops the start, and the record is still required. A provider that
+can't be reached never stops a restart. 1.0.0 is installed new only: an update from 0.2.0 or 0.3.x is refused, and nothing is
+changed. Before a restore or an update, run `oap restore-check` or `oap update-check`. Each reads the settings, the record, every
+provider and account and whether the first administrator has signed in, changes nothing, and refuses if the record is
+missing, if a built-in value is set or in use, or if the first administrator's account was never used.
+
 ## Keeping records
 
 The platform deletes no client records on a timer, and that includes temporary exports and the text of sent email. Set

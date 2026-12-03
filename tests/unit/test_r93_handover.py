@@ -38,6 +38,8 @@ def complete():
         "access": {"requesters": [{"name": "R", "email": "r@customer.example", "contact": "on file"}],
                    "approvers": [{"name": "A1", "email": "a1@customer.example", "code_to": {"method": "mail", "address": "a1@customer.example"}},
                                  {"name": "A2", "email": "a2@customer.example", "code_to": {"method": "mail", "address": "a2@customer.example"}}]},
+        "first_records": {"oap": {"fingerprint": "1a" * 32}, "stack": {"fingerprint": "2b" * 32},
+                          "approved_by": "checker@lablynx.example", "approved_at": NOW},
         "emergency_process": {"name": "Lockout runbook", "owner": "it@customer.example", "date": NOW, "uses_grants": True},
         "test_sign_ins": [{"entityid": ENTITY, "with_proof": {"account": "first.admin@customer.example", "at": NOW,
                                                                "result": "signed_in", "value": MFA},
@@ -219,10 +221,12 @@ def test_the_database_check_names_what_is_missing_then_passes(pool, installed):
         for who in ("a1@customer.example", "a2@customer.example"):
             audit.write(tx, audit.Actor(kind="system"), "access_grant.code_test", target="access_grant",
                         detail={"approver": who, "matched": who != "a2@customer.example", "sent_to": who})
-    assert db_checks(pool, rec) == {"approver_test_code"}       # a2's code didn't match
+    assert db_checks(pool, rec) == {"approver_test_code", "first_records"}       # a2's code didn't match; not in the audit log
     with pool.tx() as tx:
         audit.write(tx, audit.Actor(kind="system"), "access_grant.code_test", target="access_grant",
                     detail={"approver": "a2@customer.example", "matched": True, "sent_to": "a2@customer.example"})
+    assert db_checks(pool, rec) == {"first_records"}            # R93 (12): the approval isn't in the audit log yet
+    assert H.first_records_audit(pool, rec) is True
     assert db_checks(pool, rec) == set()
 
 

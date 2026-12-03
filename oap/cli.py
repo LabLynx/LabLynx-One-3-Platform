@@ -244,6 +244,17 @@ def setup_write_lock_credential(cfg, args):
     if not operator:
         print("Name the operator running this command (--operator).")
         return 1
+    from . import errors
+    from .people import handover, setup_record as SR
+    try:
+        record = SR.load(cfg)
+    except errors.OAPError as ex:
+        print(ex.message)
+        return 1
+    if record is None and handover.is_release(cfg):
+        print("This is a release installation and it has no setup record (OAP_SETUP_RECORD_FILE): every use of this "
+              "command is checked against it (#103 R93 (11)).")
+        return 1
     pool = db.Pool(cfg.db_params(), size=1)
     try:
         with pool.tx() as tx:
@@ -262,6 +273,17 @@ def setup_write_lock_credential(cfg, args):
                     print("The first use needs --approved-by, the person who checks the setup record, who can't be the "
                           "operator.")
                     return 1
+                if record is not None:
+                    # R93 (11): the first use has the approval of the person who checks the setup record under R93 (2)
+                    checker = str(record.get("checked_by") or "").strip().lower()
+                    if not checker or approver.lower() != checker:
+                        print("The first use needs the approval of the person the setup record names as its checker "
+                              "(checked_by). %s isn't that person." % ("That name" if approver else "No one"))
+                        return 1
+                    if str(record.get("setup_by") or "").strip().lower() == approver.lower():
+                        print("The person who did the setup can't approve the first use.")
+                        return 1
+                    detail["checked_against_record"] = True
                 detail.update(use="first", approved_by=approver)
                 why = "first use"
             else:
@@ -281,6 +303,18 @@ def setup_write_lock_credential(cfg, args):
                 if args.reset_issue_time and (details.get("reset") != "issue time" or not details.get("approved_by_john")):
                     print("Grant %d doesn't name the issue-time reset with John Jones's approval on record." % args.grant)
                     return 1
+                if record is not None:
+                    from .auth import grants as _G
+                    try:
+                        _req, _apps = _G.people(record)
+                    except errors.OAPError as ex:
+                        print(ex.message)
+                        return 1
+                    if str(g["approved_by"] or "").strip().lower() not in {str(a.get("email") or "").strip().lower()
+                                                                          for a in _apps}:
+                        print("The grant wasn't approved by an approver the setup record names (#103 R93 (11)).")
+                        return 1
+                    detail["checked_against_record"] = True
                 detail.update(use="later", grant=g["id"], approved_by=g["approved_by"],
                               reason=details.get("reason"))
                 why = "reset of the issue time" if args.reset_issue_time else "replacement"
@@ -332,6 +366,20 @@ def handover_check_command(cfg):
     finally:
         pool.close()
     print(json.dumps({"ready": not problems, "failed": [{"check": c, "why": w} for c, w in problems]}, indent=1))
+    return 0 if not problems else 1
+
+
+def restore_update_check_command(cfg, update, from_version=None):
+    """`oap restore-check` and `oap update-check [--from VERSION]` (#103 R93 (7)): the checks of (5) against the settings,
+    the record, every provider and account, and whether each account has signed in, run before a restore or an update
+    changes anything. Reads only; names each failed check, never a value; exit 0 only when nothing failed."""
+    from .people import handover
+    pool = db.Pool(cfg.db_params(), size=1)
+    try:
+        problems = handover.restore_or_update_problems(pool, cfg, update=update, from_version=from_version)
+    finally:
+        pool.close()
+    print(json.dumps({"ok": not problems, "failed": [{"check": c, "why": w} for c, w in problems]}, indent=1))
     return 0 if not problems else 1
 
 
@@ -626,6 +674,9 @@ def main(argv=None):
     wl.add_argument("--reset-issue-time", action="store_true")
     sub.add_parser("write-lock-before-restore")
     sub.add_parser("handover-check")
+    sub.add_parser("restore-check")
+    uc = sub.add_parser("update-check")
+    uc.add_argument("--from", dest="from_version")
     sub.add_parser("audit-protection-check")
     sa = sub.add_parser("secure-audit")
     sa.add_argument("--runtime-role", required=True)
@@ -657,6 +708,19 @@ def main(argv=None):
             return 1
 
     if args.cmd == "migrate":
+        from .people import handover as _h
+        if _h.is_release(cfg):
+            # #103 R93 (7): 1.0.0 is installed new only, so an update of an installation from 0.2.0 or 0.3.x is refused
+            # before anything is changed (an installation that is already new to this line is not stopped)
+            _pool = db.Pool(params, size=1)
+            try:
+                with _pool.tx(readonly=True) as _tx:
+                    _old = _h.old_line_problems(_tx)
+            finally:
+                _pool.close()
+            if _old:
+                print(_old[0][1])
+                return 1
         done = migrate.migrate(params)
         print("nothing to apply" if not done else "applied %d migration(s)" % len(done))
     elif args.cmd == "status":
@@ -727,6 +791,7 @@ def main(argv=None):
         pool = db.Pool(params, size=1)
         try:
             AA.start_check(pool, cfg)       # #103 R103: an account that can turn the audit protections off doesn't start
+            handover.later_start_check(pool, cfg)       # #103 R93 (6): a built-in value is refused at every start
         except handover.HandoverRefused as ex:
             print(str(ex))
             return 1
@@ -758,6 +823,10 @@ def main(argv=None):
         return provider_mfa_values(cfg, args)       # not a route: works with the write lock on, as R95 (6) says
     elif args.cmd == SETUP_COMMAND:
         return setup_write_lock_credential(cfg, args)
+    elif args.cmd == "restore-check":
+        return restore_update_check_command(cfg, False)
+    elif args.cmd == "update-check":
+        return restore_update_check_command(cfg, True, args.from_version)
     elif args.cmd == "handover-check":
         return handover_check_command(cfg)
     elif args.cmd in ("audit-protection-check", "secure-audit"):
