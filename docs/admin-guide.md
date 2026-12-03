@@ -629,6 +629,21 @@ connections replaced is `oap_db_reconnects_total` in `/metrics`. Deciding whethe
 same however many teams and labs they have: one pass over the platform's own settings and one conversation with its
 database. LabLynx Core opens no connection to the platform's database.
 
+## The API reference
+
+LabLynx OAP gives its own API reference as a Swagger page, at `/api/v2/oap/api-docs` on the installation's address. Only a
+signed-in person can open it. The page, Swagger UI and the description it reads are all served by LabLynx OAP itself:
+nothing is loaded from outside, so it works on an installation with no outside connection.
+
+Each route on the page says what it is for, who may call it, whether the installation write lock stops it, and what it
+records (an access to records, or an audit entry). The page only reads: it makes no change and returns no record. The
+product's "?" menu links to this address; it is the same page for every signed-in person.
+
+Three routes serve it: the page (`/api/v2/oap/api-docs`), the description (`/api/v2/oap/api-docs/openapi.json`) and the
+page's own files (`/api/v2/oap/api-docs/assets/{name}`, which include the Swagger UI license notice). A build check
+(`tools/oap_api_reference.py --check`) fails if the routes the installation serves, the endpoint catalog and this
+description ever disagree. Swagger UI is Apache-2.0 licensed and is listed in `docs/dependencies.json`.
+
 ## Secrets
 
 Passwords and private keys can be set and never read back. The API answers an empty value and whether one
