@@ -731,7 +731,7 @@
    "params": "",
    "path": "/api/v2/teams/{team_id}/teamgroups",
    "reason": null,
-   "response": "[{id, name, team, users:[{userid, fullname}]}]"
+   "response": "{group id: {id, name, team, users:[{userid, fullname}]}}, an object keyed by group id; [] when the team has none"
   },
   {
    "body": "name",
@@ -933,14 +933,14 @@
   },
   {
    "body": "action: create, passphrase (min 12 chars)",
-   "codes": "200,400,401",
+   "codes": "201,400,401",
    "covered": true,
    "id": "SGK-02",
    "method": "POST",
    "params": "",
    "path": "/api/v2/users/me/sig_keys",
    "reason": null,
-   "response": "200"
+   "response": "201, no body"
   },
   {
    "body": "",
