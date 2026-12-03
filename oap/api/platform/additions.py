@@ -277,6 +277,7 @@ def _session_answer(tx, request, p, cookie):
     return {"userid": p.user_id, "team": p.team_id, "fullname": p.fullname, "is_sysadmin": 1 if p.is_sysadmin else 0,
             "teams": [{"id": t["id"], "name": t["name"], "is_admin": 1 if t["is_admin"] else 0} for t in teams],
             "via": p.via, "expires_at": timefmt.out(s["expires_at"]) if s else None,
+            "expires_in": sessions.expires_in(s["expires_at"]) if s else None,
             "csrf_token": sessions.csrf_token_for(request.app.state.pepper(), cookie) if s else None,
             "read_only": 1 if ro else 0, "can_write": 1 if (p.can_write and (not ro or p.write_exempt)) else 0}
 
@@ -298,7 +299,7 @@ def session_activity(request: Request, c: Ctx = Depends(ctx)):
     cookie = request.cookies.get(sessions.cookie_name(c.settings))
     with c.pool.tx() as tx:
         accepted, until = sessions.activity(tx, cookie)
-    return {"accepted": 1 if accepted else 0, "expires_at": timefmt.out(until)}
+    return {"accepted": 1 if accepted else 0, "expires_at": timefmt.out(until), "expires_in": sessions.expires_in(until)}
 
 
 @router.patch("/session", summary="Switch the session's current team")

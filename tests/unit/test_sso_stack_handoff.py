@@ -612,3 +612,51 @@ def test_without_a_separate_site_the_sites_origin_opens_nothing(app, idp, cfg, m
     monkeypatch.setattr(cfg, "site_address", "")
     assert _write(b, SITE, SITE).status_code == 403
     assert _write(b, PLATFORM, PLATFORM).status_code == 200
+
+
+# ------------------------------------------------------------------------------------- one idle clock (#103 R42)
+def _both_rows(pool, nid):
+    with pool.tx(readonly=True) as tx:
+        return [dict(r) for r in tx.all("SELECT id_hash, created_at, last_seen_at, expires_at FROM oap.sessions "
+                                          "WHERE saml_name_id = :n AND revoked_at IS NULL ORDER BY id_hash", n=nid)]
+
+
+def test_the_hand_over_never_restarts_the_idle_clock(app, idp, pool):
+    """The session the hand-over opens at the other address takes the first one's last activity, so moving between
+    addresses gives no fresh idle period."""
+    b = browser(app)
+    nid = "_nid" + os.urandom(4).hex()
+    _r, code, _a = walk_to_code(b, idp, nid=nid)
+    with pool.tx() as tx:      # the platform session was last used 5 minutes ago
+        tx.run("UPDATE oap.sessions SET last_seen_at = now() - interval '5 minutes', "
+               "expires_at = now() + interval '10 minutes' WHERE saml_name_id = :n", n=nid)
+    assert redeem(b, code).status_code == 303
+    rows = _both_rows(pool, nid)
+    assert len(rows) == 2 and rows[0]["created_at"] == rows[1]["created_at"]
+    assert rows[0]["last_seen_at"] == rows[1]["last_seen_at"]
+    assert abs((rows[0]["expires_at"] - rows[1]["expires_at"]).total_seconds()) < 1
+
+
+@pytest.mark.parametrize("where", [SITE, PLATFORM])
+def test_the_activity_signal_at_either_address_moves_both_sessions_of_the_sign_in(app, idp, pool, where):
+    nid = "_nid" + os.urandom(4).hex()
+    b = _signed_in_on_both(app, idp, nid=nid)
+    with pool.tx() as tx:
+        tx.run("UPDATE oap.sessions SET last_seen_at = now() - interval '3 minutes', "
+               "expires_at = now() + interval '12 minutes' WHERE saml_name_id = :n", n=nid)
+    token = b.get(where + "/api/v2/oap/session").json()["csrf_token"]
+    r = b.post(where + "/api/v2/oap/session/activity", headers={"X-CSRF-Token": token})
+    assert r.status_code == 200 and r.json()["accepted"] == 1, r.text
+    rows = _both_rows(pool, nid)
+    assert rows[0]["last_seen_at"] == rows[1]["last_seen_at"] and rows[0]["expires_at"] == rows[1]["expires_at"]
+    with pool.tx(readonly=True) as tx:
+        assert all(r["last_seen_at"] > tx.val("SELECT now() - interval '1 minute'") for r in rows)
+
+
+def test_when_the_idle_limit_passes_both_addresses_end_together(app, idp, pool):
+    nid = "_nid" + os.urandom(4).hex()
+    b = _signed_in_on_both(app, idp, nid=nid)
+    with pool.tx() as tx:
+        tx.run("UPDATE oap.sessions SET last_seen_at = now() - interval '16 minutes' WHERE saml_name_id = :n", n=nid)
+    assert b.get(SITE + "/api/v2/oap/session").status_code == 401
+    assert b.get(PLATFORM + "/api/v2/oap/session").status_code == 401

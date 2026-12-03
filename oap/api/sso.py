@@ -308,7 +308,8 @@ def handoff_redeem(request: Request, code: str = Form("")):
         if row is not None:
             cookie = sessions.create(tx, pepper, row["user_id"], row["team_id"], idp_id=row["idp_id"],
                                      name_id=row["saml_name_id"], session_index=row["saml_session_index"],
-                                     user_agent=request.headers.get("user-agent"), signed_in_at=row["created_at"])
+                                     user_agent=request.headers.get("user-agent"), signed_in_at=row["created_at"],
+                                     idle_from=row["last_seen_at"])      # one idle clock for both addresses (#103 R42)
             audit.write(tx, audit.Actor(kind="user", user_id=row["user_id"], team_id=row["team_id"], request_id=rid_),
                         "auth.handoff", team_id=row["team_id"], target="session", detail={"idp": row["idp_id"]})
     if row is None:

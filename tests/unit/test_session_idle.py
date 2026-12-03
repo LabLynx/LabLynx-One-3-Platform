@@ -213,3 +213,41 @@ def test_a_limit_change_is_confirmed_in_a_second_step_that_says_how_many_open_se
     ok = client.patch("/api/v2/config", json={"autologout_time": 30, "confirm_open_sessions": n}, headers=_admin(world))
     assert ok.status_code == 200, ok.text
     assert client.patch("/api/v2/config", json={"autologout_time": 30}, headers=_admin(world)).status_code == 200  # no change
+
+
+def test_a_lowered_idle_limit_applies_to_an_open_session_at_its_next_request(client, pool, cfg, world, clean_limits):
+    cookie = _cookie(pool, cfg, world)
+    with pool.tx() as tx:      # last used 10 minutes ago: alive under 15 minutes idle
+        tx.run("UPDATE oap.sessions SET last_seen_at = now() - interval '10 minutes', "
+               "expires_at = now() + interval '5 minutes' WHERE id_hash = :h", h=sessions.hash_cookie(cookie))
+    assert client.get("/api/v2/oap/session", cookies={sessions.COOKIE: cookie}).status_code == 200
+    assert _confirmed(client, world, {"autologout_time": 5}).status_code == 200
+    sessions._LIMITS.update(v=None)
+    r = client.get("/api/v2/oap/session", cookies={sessions.COOKIE: cookie})
+    assert r.status_code == 401 and r.headers.get("x-oap-session") == "ended"
+
+
+def test_a_raised_idle_limit_applies_to_an_open_session_at_its_next_request(client, pool, cfg, world, clean_limits):
+    cookie = _cookie(pool, cfg, world)
+    with pool.tx() as tx:      # last used 14 minutes ago: one minute left under 15 minutes idle
+        tx.run("UPDATE oap.sessions SET last_seen_at = now() - interval '14 minutes', "
+               "expires_at = now() + interval '1 minute' WHERE id_hash = :h", h=sessions.hash_cookie(cookie))
+    assert _confirmed(client, world, {"autologout_time": 30}).status_code == 200
+    sessions._LIMITS.update(v=None)
+    r = client.get("/api/v2/oap/session", cookies={sessions.COOKIE: cookie})
+    assert r.status_code == 200
+    assert 15 * 60 - 5 <= r.json()["expires_in"] <= 16 * 60      # 30 minutes from the last activity, not a fresh 30
+    assert 15 <= _minutes_left(pool, cookie) <= 16
+
+
+def test_the_session_and_the_activity_signal_say_how_many_seconds_are_left(client, pool, cfg, world, clean_limits):
+    cookie = _cookie(pool, cfg, world)
+    s = client.get("/api/v2/oap/session", cookies={sessions.COOKIE: cookie}).json()
+    assert 14 * 60 <= s["expires_in"] <= 15 * 60
+    with pool.tx() as tx:
+        tx.run("UPDATE oap.sessions SET last_seen_at = now() - interval '2 minutes', "
+               "expires_at = now() + interval '13 minutes' WHERE id_hash = :h", h=sessions.hash_cookie(cookie))
+    a = client.post("/api/v2/oap/session/activity", cookies={sessions.COOKIE: cookie},
+                    headers={"X-CSRF-Token": s["csrf_token"]}).json()
+    assert a["accepted"] == 1 and 14 * 60 <= a["expires_in"] <= 15 * 60
+    assert client.get("/api/v2/oap/session", headers=_admin(world)).json()["expires_in"] is None    # a key has no session

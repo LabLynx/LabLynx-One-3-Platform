@@ -168,7 +168,7 @@ def platform_session(tx, claims):
         h = bytes.fromhex(str(claims.get("session")))
     except ValueError:
         return None
-    row = tx.one("SELECT user_id, team_id, idp_id, saml_name_id, saml_session_index, created_at FROM oap.sessions WHERE id_hash = :h "
+    row = tx.one("SELECT user_id, team_id, idp_id, saml_name_id, saml_session_index, created_at, last_seen_at FROM oap.sessions WHERE id_hash = :h "
                  "AND revoked_at IS NULL AND expires_at > now()", h=h)
     if row is None or row["user_id"] != claims.get("user") or row["team_id"] != claims.get("team"):
         return None
