@@ -543,3 +543,30 @@ def test_a_route_marked_locked_lets_no_locked_change_through(client, pool, cfg, 
     finally:
         open_write_lock(cfg)
     assert tried > 80
+
+
+# ------------------------------------------------------------------------------------------- R119 and R120
+def test_r119_r120_rights_and_switches_are_refused_while_locked_for_everyone(client, pool, cfg, world):
+    """The edit rights of R119, their two settings and R120's two team switches are marked locked: while the lock is on,
+    a change is refused for everyone, write_exempt accounts included, even beside an allowed (3a) change."""
+    uid = _new_user(client, world, "wl-rights@example.com")
+    with pool.tx() as tx:
+        tx.run("UPDATE oap.users SET write_exempt = true WHERE id = :u", u=world.users["sys"])
+    _lock_now(client, cfg)
+    try:
+        s = _session(client, pool, cfg, world, "sys", "C")
+        for body in ({"can_manage_compounds": 1}, {"can_manage_inventory_locations": 1},
+                     {"action": "validate", "can_manage_compounds": 1}):
+            assert _refused(_as(client, s, "PATCH", "/api/v2/users/%d" % uid, body)), body
+        for body in ({"inventory_require_edit_rights": "1"}, {"compounds_require_edit_rights": "1"},
+                     {"autologout_time": "20", "compounds_require_edit_rights": "1"}):
+            assert _refused(_as(client, s, "PATCH", "/api/v2/config", body)), body
+        for body in ({"users_canwrite_experiments": 0}, {"users_canwrite_resources": 0}):
+            assert _refused(_as(client, s, "PATCH", "/api/v2/teams/%d" % world.teams["A"], body)), body
+        with pool.tx(readonly=True) as tx:
+            u = tx.one("SELECT can_manage_compounds, can_manage_inventory_locations FROM oap.users WHERE id = :u", u=uid)
+        assert not u["can_manage_compounds"] and not u["can_manage_inventory_locations"]
+    finally:
+        with pool.tx() as tx:
+            tx.run("UPDATE oap.users SET write_exempt = false WHERE id = :u", u=world.users["sys"])
+        open_write_lock(cfg)
