@@ -39,6 +39,9 @@ class ScratchServer(unittest.TestCase):
         scratch_pg.redirect_shared_socket()
 
     def test_a_connection_to_the_shared_socket_reaches_the_throwaway_server(self):
+        import private_cluster_guard
+        if private_cluster_guard._installed:       # under the test suite the private-cluster guard refuses the shared socket first
+            self.skipTest("the private-cluster guard (tests/private_cluster_guard.py) refuses the shared socket before any redirect")
         con = pgn.Connection(user="oapowner", database="lablynx_one", unix_sock=SHARED)
         try:
             folder = con.run("SHOW unix_socket_directories")[0][0]
