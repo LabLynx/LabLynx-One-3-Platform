@@ -40,7 +40,7 @@
    "what": "the access-recording route, its check, entries and answer"
   },
   {
-   "built": false,
+   "built": true,
    "requirement": "#103 R114 (8)",
    "what": "the access-grant routes"
   },
@@ -2349,6 +2349,61 @@
    "path": "/api/v2/oap/session/activity",
    "reason": null,
    "response": "{accepted (1 when it moved the idle expiry, 0 within a minute of the last), expires_at}"
+  },
+  {
+   "body": "reason, access {routes [{method, path}] (each a route this installation serves), scope {site: true} | {team: N}, account? (the account a key under it is made for), details? (what a command's use must match)}, ends_at (ISO 8601 with zone; required: no open-ended grant), starts_at? (default now)",
+   "codes": "201,400,401,403,503",
+   "covered": true,
+   "id": "X-47",
+   "method": "POST",
+   "params": "",
+   "path": "/api/v2/oap/access-grants",
+   "reason": null,
+   "response": "201 {id, state (requested | approved | in force | ended), requested_by, requested_name, requested_via (api | command), request_operator, identity_check, reason, access {routes [{method, path}], scope {site: true} | {team}, account?, details?}, starts_at, ends_at, created_at, approved_by, approval (the proof of R114 (9)), approved_at, api_key_id, ended_at, ended_by}"
+  },
+  {
+   "body": "",
+   "codes": "200,401,403,404,409,503",
+   "covered": true,
+   "id": "X-48",
+   "method": "POST",
+   "params": "",
+   "path": "/api/v2/oap/access-grants/{id}/approval",
+   "reason": null,
+   "response": "200 {id, state (requested | approved | in force | ended), requested_by, requested_name, requested_via (api | command), request_operator, identity_check, reason, access {routes [{method, path}], scope {site: true} | {team}, account?, details?}, starts_at, ends_at, created_at, approved_by, approval (the proof of R114 (9)), approved_at, api_key_id, ended_at, ended_by}"
+  },
+  {
+   "body": "",
+   "codes": "200,401,403,404",
+   "covered": true,
+   "id": "X-49",
+   "method": "POST",
+   "params": "",
+   "path": "/api/v2/oap/access-grants/{id}/end",
+   "reason": null,
+   "response": "200 {id, state (requested | approved | in force | ended), requested_by, requested_name, requested_via (api | command), request_operator, identity_check, reason, access {routes [{method, path}], scope {site: true} | {team}, account?, details?}, starts_at, ends_at, created_at, approved_by, approval (the proof of R114 (9)), approved_at, api_key_id, ended_at, ended_by}"
+  },
+  {
+   "body": "",
+   "codes": "200,400,401,403",
+   "covered": true,
+   "id": "X-50",
+   "method": "GET",
+   "params": "limit (default 200, max 1000), offset",
+   "path": "/api/v2/oap/access-grants",
+   "reason": null,
+   "response": "array of {id, state (requested | approved | in force | ended), requested_by, requested_name, requested_via (api | command), request_operator, identity_check, reason, access {routes [{method, path}], scope {site: true} | {team}, account?, details?}, starts_at, ends_at, created_at, approved_by, approval (the proof of R114 (9)), approved_at, api_key_id, ended_at, ended_by}, newest first"
+  },
+  {
+   "body": "",
+   "codes": "200,401,403,404",
+   "covered": true,
+   "id": "X-51",
+   "method": "GET",
+   "params": "",
+   "path": "/api/v2/oap/access-grants/{id}",
+   "reason": null,
+   "response": "{id, state (requested | approved | in force | ended), requested_by, requested_name, requested_via (api | command), request_operator, identity_check, reason, access {routes [{method, path}], scope {site: true} | {team}, account?, details?}, starts_at, ends_at, created_at, approved_by, approval (the proof of R114 (9)), approved_at, api_key_id, ended_at, ended_by, uses [{at, category (access_grant.use | access_grant.refused), route, status, api_key_id, audit_id}]}"
   }
  ],
  "rule": "Every covered route keeps its documented inputs and answers in every 1.x release. Later 1.x releases may add optional inputs and answer fields; nothing covered is removed, renamed or given another meaning, except for a serious security problem as the Charter sets out. A name with an end date is never covered. Support for a key made by 2.x is not part of the promise (#103 R42)."

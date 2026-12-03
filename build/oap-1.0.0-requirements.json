@@ -210,7 +210,11 @@
    "checks": []
   },
   "R114": {
-   "checks": []
+   "checks": [],
+   "partial": [
+    "tests/unit/test_access_grants.py::"
+   ],
+   "still_owed": "R114 (1): matching a use against a grant's details for oap provider-mfa-values (the command is R95 (6), not built) and for USR-03 and USR-04 under the write lock (R115 (3a), step 5.11); (4): each use recorded as R107 says (step 5.10; today every use and refused try is an audit row); (8) (b): a way of sending codes other than the installation's own mail; the handover check that each approver's test code was received (R93 (2), A131); (8): the R115 (9) marks (step 5.11). Built: the record, the five routes, the six commands, mint-key --grant, the end at the end time decided on every request, the proof of (9), the setup test code."
   },
   "R115": {
    "checks": []

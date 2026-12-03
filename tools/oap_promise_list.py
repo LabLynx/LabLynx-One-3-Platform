@@ -41,7 +41,8 @@ NOT_CATALOG = {("GET", "/healthz"), ("GET", "/readyz"), ("GET", "/metrics"), ("G
 LISTED_CHANGES = (
     {"what": "the activity route", "requirement": "#103 R42", "route": ("POST", "/api/v2/oap/session/activity"), "built": True},
     {"what": "the access-recording route, its check, entries and answer", "requirement": "#103 R107 (10)", "route": None},
-    {"what": "the access-grant routes", "requirement": "#103 R114 (8)", "route": None},
+    {"what": "the access-grant routes", "requirement": "#103 R114 (8)", "route": ("POST", "/api/v2/oap/access-grants"),
+     "built": True},
     {"what": "the refusal of what the screen refuses", "requirement": "#103 R102", "route": None, "built": True},
     {"what": "the answer for a missing value, and 'not started', 'no numbers' and 'unavailable'", "requirement": "#9 R25",
      "route": None},
