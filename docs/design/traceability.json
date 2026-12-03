@@ -249,13 +249,14 @@
   },
   {
    "requirement": "#103 R99",
-   "state": "partial",
-   "checks": [],
-   "partial": [
-    "tests/unit/test_r99_db_tls.py::"
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_r99_db_tls.py::",
+    "tests/unit/test_r99_real_tls_cluster.py::"
    ],
+   "partial": [],
    "owed": [],
-   "still_owed": "A106 asks for the connection refused with encryption off, with a wrong certificate and with a wrong server name from the API, the worker, the backup service and each command, against a real TLS PostgreSQL. Built and tested: every part takes its link from Settings.db_params, which on a release installation refuses a local socket, no sslmode, disable, require and verify-ca, and the client's certificate and name checks are run against a TLS stand-in (wrong authority, wrong name, right pair). Not done: the same against a real PostgreSQL server with TLS, and each part (API, worker, backup, each command) run end to end with the three bad cases; the list of every outside connection is R110's."
+   "still_owed": ""
   },
   {
    "requirement": "#103 R100",
