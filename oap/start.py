@@ -177,6 +177,12 @@ def first_provider_check(pool):
         return binding.first_provider(tx)
 
 
+def handover_audit(pool, record):
+    """#103 R93 (12): the approval of the first records' fingerprints, kept in the setup record, goes into the audit log once."""
+    from .people import handover
+    return handover.first_records_audit(pool, record)
+
+
 def run(cfg, pool, pepper, fetcher=None):
     """Every step, each on its own. Returns what each did, for the log and the tests."""
     done = {}
@@ -187,9 +193,15 @@ def run(cfg, pool, pepper, fetcher=None):
         release = SR.load(cfg) is not None
     except Exception:                         # noqa: BLE001 - a record that can't be read: never turn anything on
         release = True
+    record = None
+    try:
+        record = SR.load(cfg)
+    except Exception:                         # noqa: BLE001
+        pass
     # #103 R93 (3): on an installation with a setup record, no provider is ever turned on automatically.
     steps = (("first_admin", lambda: first_admin(pool, cfg.first_admin_email)),
              ("host_key", lambda: host_key(pool, pepper(), cfg.host_key)),
+             ("first_records", lambda: bool(record) and handover_audit(pool, record)),
              ("sign_in_provider", lambda: [] if release else sign_in_provider(pool, cfg.idp_metadata_url, fetcher=fetcher)))
     for name, step in steps:
         try:

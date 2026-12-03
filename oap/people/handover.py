@@ -35,6 +35,10 @@ THE RECORD (a JSON file, OAP_SETUP_RECORD_FILE; it holds no password and no priv
   approval_default {admin_validate: true|false}                     (R93 (4a))
   access {requesters, approvers}                                    (R114 (8), people() in auth/grants.py)
   emergency_process {name, owner, date, uses_grants: true}          (R97 (5))
+  first_records {oap: {fingerprint}, stack: {fingerprint}, approved_by, approved_at}
+                                the exact manifest fingerprints of LabLynx OAP's release record and 3's stack record, approved
+                                by the person who checks the record, never the operator (R93 (12)); kept here until the start
+                                adds them to the audit log once (first_records_audit)
   test_sign_ins [{entityid, with_proof {account, at, result: "signed_in", value}, without_proof {at, result: "refused"}}]
                                 the sign-ins made at handover with and without multi-factor proof (R95 (4))
 """
@@ -185,6 +189,8 @@ def record_problems(record, now=None):
         grants.people(record)
     except Exception as ex:  # noqa: BLE001 - the reason names the rule, never a value
         out.append(("access", getattr(ex, "message", None) or "The record's requesters and approvers can't be used."))
+    problems_first = first_records_problems(record)
+    out.extend(problems_first)
     ep = record.get("emergency_process")
     if not (isinstance(ep, dict) and all(_s(ep.get(k)) for k in ("name", "owner")) and _time(ep.get("date"))
             and ep.get("uses_grants") is True):
@@ -197,6 +203,61 @@ def record_problems(record, now=None):
             out.append(("no_secret", "The record holds something that looks like a password, key or token. It holds none."))
             break
     return out
+
+
+_HEX64 = re.compile(r"^[0-9a-f]{64}$")
+FIRST_RECORDS = ("oap", "stack")
+
+
+def first_records_problems(record):
+    """R93 (12): the setup record holds the exact manifest fingerprint of each first record (LabLynx OAP's release record and
+    3's stack record) and the approval of both by the person who checks the setup record, never the one who did the setup.
+    No fingerprint is shown in the words."""
+    fr = (record or {}).get("first_records")
+    if not isinstance(fr, dict):
+        return [("first_records", "The record doesn't hold the approval of the first records' manifest fingerprints (R93 (12)).")]
+    out = []
+    for kind in FIRST_RECORDS:
+        one = fr.get(kind)
+        if not (isinstance(one, dict) and _HEX64.match(_e(one.get("fingerprint")))):
+            out.append(("first_records", "The record lacks the exact manifest fingerprint of the first %s record." % kind))
+    if len(out) == 0 and _e(fr["oap"]["fingerprint"]) == _e(fr["stack"]["fingerprint"]):
+        out.append(("first_records", "The two first records can't have the same manifest fingerprint."))
+    who = _e(fr.get("approved_by"))
+    if not who or who != _e((record or {}).get("checked_by")):
+        out.append(("first_records", "The first records must be approved by the person who checks the setup record "
+                                     "(checked_by)."))
+    elif who == _e((record or {}).get("setup_by")):
+        out.append(("first_records", "The person who did the setup can't approve the first records."))
+    if not _time(fr.get("approved_at")):
+        out.append(("first_records", "The record doesn't say when the first records were approved."))
+    return out
+
+
+def first_records_audit(pool, record, actor=None):
+    """R93 (12): the approval kept in the setup record is added to the audit log ONCE, as soon as the database can take it
+    (the first start). Names both fingerprints, the approver and when. A second call adds nothing. Returns True when it
+    wrote the entry."""
+    from ..audit import writer as audit
+    if first_records_problems(record):
+        return False
+    fr = record["first_records"]
+    actor = actor or audit.Actor(kind="system")
+    with pool.tx() as tx:
+        tx.val("SELECT pg_advisory_xact_lock(:k)", k=0x6F617073 + 4)
+        if tx.val("SELECT 1 FROM oap.audit_events WHERE category = 'setup.first_records_approved' LIMIT 1"):
+            return False
+        audit.write(tx, actor, "setup.first_records_approved", target="setup_record",
+                    detail={"oap_fingerprint": _e(fr["oap"]["fingerprint"]), "stack_fingerprint": _e(fr["stack"]["fingerprint"]),
+                            "approved_by": _s(fr.get("approved_by")), "approved_at": _s(fr.get("approved_at"))})
+        return True
+
+
+def first_records_match(record, kind, fingerprint):
+    """True when a first record about to be installed (kind 'oap' or 'stack') is exactly the one the approval names."""
+    one = ((record or {}).get("first_records") or {}).get(kind)
+    return bool(isinstance(one, dict) and _HEX64.match(_e(fingerprint)) and _e(one.get("fingerprint")) == _e(fingerprint)
+                and not first_records_problems(record))
 
 
 def settings_problems(cfg):
@@ -336,6 +397,13 @@ def database_problems(tx, record):
         if not got:
             out.append(("approver_test_code", "An approver's test code hasn't been received (`oap grant-test-code`)."))
             break
+    fr = record.get("first_records") if isinstance(record.get("first_records"), dict) else {}
+    done = tx.one("SELECT detail FROM oap.audit_events WHERE category = 'setup.first_records_approved' ORDER BY id LIMIT 1")
+    d = (done or {}).get("detail") or {}
+    if not done or d.get("oap_fingerprint") != _e((fr.get("oap") or {}).get("fingerprint")) or d.get(
+            "stack_fingerprint") != _e((fr.get("stack") or {}).get("fingerprint")):
+        out.append(("first_records", "The approval of the first records' fingerprints isn't in the audit log, or differs "
+                                     "from the record (R93 (12))."))
     ts = {s.get("entityid"): s for s in record.get("test_sign_ins") or [] if isinstance(s, dict)}
     for r in enabled:
         s = ts.get(r["entityid"])
