@@ -221,3 +221,25 @@ def test_the_start_stops_when_an_installation_in_use_has_no_active_administrator
     with pool.tx() as tx:
         tx.run("UPDATE oap.users SET is_sysadmin = true WHERE id = :u", u=world.users["sys"])
     start.administrator_check(pool)              # one is active again: it goes on
+
+
+# ------------------------------------------------------------------ a change to the sign-in settings checks the rule
+def _checks(pool):
+    with pool.tx(readonly=True) as tx:
+        return [(r["new_value"], r["detail"]) for r in tx.all(
+            "SELECT new_value, detail FROM oap.audit_events WHERE category = 'admin.rule_check' ORDER BY id")]
+
+
+def test_each_change_to_the_sign_in_settings_checks_and_records_the_administrators(client, pool, world):
+    n = len(_checks(pool))
+    entity = "https://r92-%d.invalid/m" % next(_n)
+    r = client.post("/api/v2/idps", json={"name": "R92", "entityid": entity}, headers=sysadmin_h(world))
+    assert r.status_code in (200, 201), r.text
+    got = _checks(pool)
+    assert len(got) == n + 1 and got[-1][0] == "fewer" and got[-1][1]["without_end_date"] == 0   # it goes on, and says so
+    admin(pool, world)
+    admin(pool, world)
+    idp_id = r.headers["Location"].rsplit("/", 1)[-1]
+    assert client.patch("/api/v2/idps/%s" % idp_id, json={"name": "R92b"}, headers=sysadmin_h(world)).status_code == 200
+    got = _checks(pool)
+    assert len(got) == n + 2 and got[-1][0] == "ok"

@@ -59,3 +59,14 @@ def check_after(tx, touched=True):
     tx.val("SELECT pg_advisory_xact_lock(:k)", k=LOCK)
     if counts(tx)[1] < 1:
         raise errors.forbidden(WORDS)
+
+
+def record_check(tx, actor):
+    """A change to the sign-in settings checks that at least two administrators are still active and one has no end date,
+    and writes the result to the audit log (R92 (2)). It never refuses the change: a lockout is mended by changing these
+    settings, so Overview says so (state()) and the change goes on. Returns state()."""
+    from ..audit import writer as audit
+    st = state(tx)
+    audit.write(tx, actor, "admin.rule_check", target="site_administrators", new="ok" if st["ok"] else "fewer",
+                detail={"active": st["active"], "without_end_date": st["without_end_date"]})
+    return st
