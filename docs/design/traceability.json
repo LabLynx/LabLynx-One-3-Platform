@@ -366,10 +366,34 @@
   },
   {
    "requirement": "#103 R111",
-   "state": "no checks yet",
-   "checks": [],
+   "state": "owes",
+   "checks": [
+    "tests/unit/test_oap_release_check.py::test_rulings_complete_with_an_approved_replacement_pass",
+    "tests/unit/test_oap_release_check.py::test_an_item_with_no_ruling_is_named",
+    "tests/unit/test_oap_release_check.py::test_a_ruling_by_anyone_else_or_without_its_reason_refuses",
+    "tests/unit/test_oap_release_check.py::test_a_comparison_whose_replacement_is_only_a_draft_refuses",
+    "tests/unit/test_oap_release_check.py::test_a_comparison_with_no_replacement_refuses_unless_left_out_with_approval",
+    "tests/unit/test_oap_release_check.py::test_a_comparison_with_an_approved_replacement_but_no_checks_refuses",
+    "tests/unit/test_oap_release_check.py::test_an_item_ruled_not_to_compare_keeps_every_test_and_cannot_be_left_out",
+    "tests/unit/test_oap_release_check.py::test_an_unknown_decision_and_a_stray_ruling_refuse",
+    "tests/unit/test_oap_release_check.py::test_a_map_with_no_rulings_list_refuses",
+    "tests/unit/test_oap_release_check.py::test_the_real_map_records_john_jones_s_four_rulings",
+    "tests/unit/test_oap_release_check.py::test_a_map_that_lists_fewer_unsettled_items_than_r111_refuses",
+    "tests/unit/test_oap_release_check.py::test_every_comparison_r111_names_must_be_listed_and_none_other",
+    "tests/unit/test_oap_release_check.py::test_an_undecided_comparison_stays_required_and_blocks",
+    "tests/unit/test_oap_release_check.py::test_a_replacement_or_move_needs_john_jones_s_approval_by_name",
+    "tests/unit/test_oap_release_check.py::test_a_replacement_in_this_release_must_have_its_checks",
+    "tests/unit/test_oap_release_check.py::test_a_comparison_never_enters_or_leaves_the_release_without_its_approved_decision",
+    "tests/unit/test_oap_release_check.py::test_no_check_is_made_manual_or_marked_not_required",
+    "tests/unit/test_oap_release_check.py::test_a_check_that_reaches_the_earlier_product_is_refused",
+    "tests/unit/test_oap_release_check.py::test_before_the_test_seal_only_r111_is_checked_and_a_refusal_stops_it",
+    "tests/unit/test_oap_release_check.py::test_the_real_map_lists_every_comparison_r111_names_and_blocks_each_undecided_one"
+   ],
    "partial": [],
-   "owed": [],
+   "owed": [
+    "John Jones's approval of #103 v38 (the 3-only replacements for R28 and R49)",
+    "John Jones's decision by name on each of the 43 comparisons R111 lists (now 'undecided' in 'comparisons'): an approved 3-only replacement or an approved move"
+   ],
    "still_owed": ""
   },
   {

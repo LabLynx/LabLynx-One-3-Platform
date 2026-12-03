@@ -1,7 +1,190 @@
 {
- "_what": "LabLynx OAP 1.0.0's release conditions from #103 v35 R91 (2): every requirement in the release, the checks that prove it (pytest node ids or id prefixes; each must pass in every setup's run, none skipped), or its removal from the release with John Jones's recorded approval. tools/release/oap_release_check.py reads it. 'partial' lists checks written so far for a requirement that isn't fully proved; they don't count until moved to 'checks'.",
+ "_what": "LabLynx OAP 1.0.0's release conditions from #103 v35 R91 (2): every requirement in the release, the checks that prove it (pytest node ids or id prefixes; each must pass in every setup's run, none skipped), or its removal from the release with John Jones's recorded approval. tools/release/oap_release_check.py reads it. 'partial' lists checks written so far for a requirement that isn't fully proved; they don't count until moved to 'checks'. 'rulings_required' names the items #103 R111 leaves for John Jones to rule on whether they compare 3 with the earlier product; 'rulings' records each ruling (who, when, where, why, the item's text hash). A ruling of 'compares' needs an approved 3-only replacement in this map (or the item named in left_out); 'does_not_compare' keeps the item a full requirement with every test. The release check refuses any other state. 'comparisons' lists every requirement and check #103 R111 names as comparing 3 with the earlier product, with its state: 'undecided' (it stays required and blocks the first test-sealed copy and the release), 'replaced' (John Jones's approval by name of its 3-only replacement, named in 'by') or 'moved' (his approval by name of its move, unchanged, to the release named in 'to'). tools/release/oap_release_check.py --before-test-seal checks only #103 R111's conditions.",
  "version": "1.0.0",
  "spec": "#103 v35",
+ "rulings_required": [
+  "R28",
+  "R42",
+  "R44",
+  "R49"
+ ],
+ "rulings": {
+  "R28": {
+   "decision": "compares",
+   "decided_by": "John Jones",
+   "decided_at": "2026-12-03",
+   "source": "Home task 1211, question 563 (Claude's rulings)",
+   "reason": "It judges how the New UI moves between the old engine and the LabLynx OAP, so it compares. It needs a replacement that tests 3 alone.",
+   "item_text_sha256": "e02b084f617deab8fd0d38129aef05caabb5859f775f1d292cfeebeb9fa9dc4c",
+   "item_text_spec": "#103 v37",
+   "replacement": {
+    "spec": "#103 v38",
+    "status": "drafted"
+   }
+  },
+  "R42": {
+   "decision": "does_not_compare",
+   "decided_by": "John Jones",
+   "decided_at": "2026-12-03",
+   "source": "Home task 1211, question 563 (Claude's rulings)",
+   "reason": "Sign-in cookies and idle time are 3's own rules. It stays a full requirement with every test.",
+   "item_text_sha256": "9875f65b72cc88a5aa9e6949757197b24518d937fa6a67e47e8d4e8d28f49762",
+   "item_text_spec": "#103 v37"
+  },
+  "R44": {
+   "decision": "does_not_compare",
+   "decided_by": "John Jones",
+   "decided_at": "2026-12-03",
+   "source": "Home task 1211, question 563 (Claude's rulings)",
+   "reason": "The read-only setting is 3's own rule. It stays a full requirement with every test.",
+   "item_text_sha256": "6dfe7cefa97156c15f31afb00ac1aa9900794dc207dd1335c5311990e1906456",
+   "item_text_spec": "#103 v37"
+  },
+  "R49": {
+   "decision": "compares",
+   "decided_by": "John Jones",
+   "decided_at": "2026-12-03",
+   "source": "Home task 1211, question 563 (Claude's rulings)",
+   "reason": "The PDF's 'same content as' the earlier product compares. It needs a replacement that tests 3 alone.",
+   "item_text_sha256": "6c661e9ed3da90e0046d882e6f6821335c2da4d541807c5651e20ab1cfdb45b6",
+   "item_text_spec": "#103 v37",
+   "replacement": {
+    "spec": "#103 v38",
+    "status": "drafted"
+   }
+  }
+ },
+ "comparisons": {
+  "R3": {
+   "state": "undecided"
+  },
+  "R4": {
+   "state": "undecided"
+  },
+  "R11": {
+   "state": "undecided"
+  },
+  "R13": {
+   "state": "undecided"
+  },
+  "R22": {
+   "state": "undecided"
+  },
+  "R24": {
+   "state": "undecided"
+  },
+  "R25": {
+   "state": "undecided"
+  },
+  "R26": {
+   "state": "undecided"
+  },
+  "R35": {
+   "state": "undecided"
+  },
+  "R41": {
+   "state": "undecided"
+  },
+  "R45": {
+   "state": "undecided"
+  },
+  "R46": {
+   "state": "undecided"
+  },
+  "R48": {
+   "state": "undecided"
+  },
+  "R54": {
+   "state": "undecided"
+  },
+  "R55": {
+   "state": "undecided"
+  },
+  "R56": {
+   "state": "undecided"
+  },
+  "R57": {
+   "state": "undecided"
+  },
+  "R64": {
+   "state": "undecided"
+  },
+  "R68": {
+   "state": "undecided"
+  },
+  "R69": {
+   "state": "undecided"
+  },
+  "R70": {
+   "state": "undecided"
+  },
+  "R10": {
+   "state": "undecided"
+  },
+  "R78": {
+   "state": "undecided"
+  },
+  "A7": {
+   "state": "undecided"
+  },
+  "A8": {
+   "state": "undecided"
+  },
+  "A16": {
+   "state": "undecided"
+  },
+  "A18": {
+   "state": "undecided"
+  },
+  "A20": {
+   "state": "undecided"
+  },
+  "A29": {
+   "state": "undecided"
+  },
+  "A35": {
+   "state": "undecided"
+  },
+  "A36": {
+   "state": "undecided"
+  },
+  "A37": {
+   "state": "undecided"
+  },
+  "A39": {
+   "state": "undecided"
+  },
+  "A40": {
+   "state": "undecided"
+  },
+  "A42": {
+   "state": "undecided"
+  },
+  "A50": {
+   "state": "undecided"
+  },
+  "A51": {
+   "state": "undecided"
+  },
+  "A61": {
+   "state": "undecided"
+  },
+  "A67": {
+   "state": "undecided"
+  },
+  "A68": {
+   "state": "undecided"
+  },
+  "A69": {
+   "state": "undecided"
+  },
+  "A81": {
+   "state": "undecided"
+  },
+  "A84": {
+   "state": "undecided"
+  }
+ },
  "setups": [
   "hosted",
   "own-server"
@@ -265,7 +448,33 @@
    "note": "On a release installation mail, file storage, the timestamp authority, the sign-in metadata source and the outside audit copy are refused unless encrypted and checked, or a complete listed exception (empty as shipped); the database takes none; docs/outside-connections.md is made from the code and a test finds a connection module that is not listed."
   },
   "R111": {
-   "checks": []
+   "checks": [
+    "tests/unit/test_oap_release_check.py::test_rulings_complete_with_an_approved_replacement_pass",
+    "tests/unit/test_oap_release_check.py::test_an_item_with_no_ruling_is_named",
+    "tests/unit/test_oap_release_check.py::test_a_ruling_by_anyone_else_or_without_its_reason_refuses",
+    "tests/unit/test_oap_release_check.py::test_a_comparison_whose_replacement_is_only_a_draft_refuses",
+    "tests/unit/test_oap_release_check.py::test_a_comparison_with_no_replacement_refuses_unless_left_out_with_approval",
+    "tests/unit/test_oap_release_check.py::test_a_comparison_with_an_approved_replacement_but_no_checks_refuses",
+    "tests/unit/test_oap_release_check.py::test_an_item_ruled_not_to_compare_keeps_every_test_and_cannot_be_left_out",
+    "tests/unit/test_oap_release_check.py::test_an_unknown_decision_and_a_stray_ruling_refuse",
+    "tests/unit/test_oap_release_check.py::test_a_map_with_no_rulings_list_refuses",
+    "tests/unit/test_oap_release_check.py::test_the_real_map_records_john_jones_s_four_rulings",
+    "tests/unit/test_oap_release_check.py::test_a_map_that_lists_fewer_unsettled_items_than_r111_refuses",
+    "tests/unit/test_oap_release_check.py::test_every_comparison_r111_names_must_be_listed_and_none_other",
+    "tests/unit/test_oap_release_check.py::test_an_undecided_comparison_stays_required_and_blocks",
+    "tests/unit/test_oap_release_check.py::test_a_replacement_or_move_needs_john_jones_s_approval_by_name",
+    "tests/unit/test_oap_release_check.py::test_a_replacement_in_this_release_must_have_its_checks",
+    "tests/unit/test_oap_release_check.py::test_a_comparison_never_enters_or_leaves_the_release_without_its_approved_decision",
+    "tests/unit/test_oap_release_check.py::test_no_check_is_made_manual_or_marked_not_required",
+    "tests/unit/test_oap_release_check.py::test_a_check_that_reaches_the_earlier_product_is_refused",
+    "tests/unit/test_oap_release_check.py::test_before_the_test_seal_only_r111_is_checked_and_a_refusal_stops_it",
+    "tests/unit/test_oap_release_check.py::test_the_real_map_lists_every_comparison_r111_names_and_blocks_each_undecided_one"
+   ],
+   "owed_to_steps": [
+    "John Jones's approval of #103 v38 (the 3-only replacements for R28 and R49)",
+    "John Jones's decision by name on each of the 43 comparisons R111 lists (now 'undecided' in 'comparisons'): an approved 3-only replacement or an approved move"
+   ],
+   "note": "Built and proved: (1) the four unsettled items: the map must list R111's own four, each with John Jones's recorded ruling (2026-12-03, Home task 1211, question 563); a comparison needs an approved 3-only replacement with checks, and an item ruled not to compare stays a full requirement with every test and can't be left out. (2) every comparison R111 names is listed in 'comparisons'; an undecided one stays required and blocks; a replacement or move needs John Jones's approval by name, and a comparison never enters this release's in_release or left_out without it. (3) no test is dropped into a manual check or marked not required: every check is a pytest node id under tests/, a map entry carries only the known fields, and the release check already refuses a skipped, failed or missing case. (4) no check reaches the earlier product (its database or API settings, the workspace commands that read it, its demonstration site or its database driver). (5) oap_release_check.py --before-test-seal runs only these conditions with no test runs and exits non-zero on any refusal. Outside this repository: the step that builds the first test-sealed copy (#114) must run --before-test-seal and stop on a refusal; each comparison's 3-only replacement is built and passes in the release it belongs to (#114 R52 (6) (v)); the protected record of exact words is #114 R52 (6)'s."
   },
   "R112": {
    "checks": [
