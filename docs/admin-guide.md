@@ -381,13 +381,39 @@ work is done with `oap grant-end --grant <number> --operator <name>`. `oap grant
 read-only and with no key text.
 
 Every use of a grant's key, and every refused try, is in the audit log under the grant, and so are the request, each
-code sent, the approval and the end.
+code sent, the approval and the end. Each record a grant's key reads is recorded like any other access (below), and
+the entry names the grant.
 
 **What the proof can't show.** The approval records the approver's name, the contact the code was sent to, when it was
 sent and when it came back, that it matched and, for the command, the operator's name as entered. Someone who controls
 the server or its mail can read the code, and the operator's name is as entered. So the record shows that a code the
 platform sent to the approver's contact on file came back once, in time, and not that the named approver entered it
 themselves.
+
+## Who saw a record
+
+Every view, search, download, export and printable copy of records is recorded before the answer leaves the server
+(#103 R107), whoever asks and however they sign in: a session, a person's own key, a site-wide key, a grant's key, an
+application acting for a person, or a background job. Each answer is one audit entry (a long list or export takes
+several, all saved before anything is sent) that names the person or the key's number, the time, the kind of access,
+the team and every record shown. Search words and record contents are never recorded. If the entry can't be saved,
+the request is refused with "This can't be shown: the access could not be recorded." and nothing is sent, even in
+read-only mode.
+
+- **Who saw this record.** `GET /api/v2/oap/audit?accessed=<kind>:<record number>` (for example
+  `accessed=entries:42`) lists every entry that disclosed that record, newest first. The usual audit-log reading rules
+  apply.
+- **Reports and printable copies made by an application's own server** are recorded the same way, through
+  `POST /api/v2/oap/access-records`, before the server hands over the file. If that call fails, the server shows
+  nothing.
+- **The index is checked against the log.** The entries are the proof; the index behind "who saw this record" is built
+  from them. `oap access-index` compares the two (exit 1 names what differs) and `oap access-index --rebuild` makes
+  the index again from the entries alone.
+- **The load on the log** is published on `/metrics` as `oap_audit_lock_wait_seconds`: how long requests waited for
+  the audit log's one lock.
+
+Printing a page that is already on the screen happens in the browser and can't be recorded; only a printable copy the
+server makes is.
 
 ## Secrets
 
