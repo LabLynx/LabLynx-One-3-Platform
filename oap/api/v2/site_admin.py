@@ -9,6 +9,7 @@ from fastapi import APIRouter, Body, Depends, Query, Request, Response
 from fastapi.responses import PlainTextResponse, StreamingResponse
 
 from ... import errors
+from ...audit import writer as audit
 from ...files import store as store_mod
 from ...people import config as CFG
 from ...people import siteops as OPS
@@ -38,8 +39,13 @@ def read_config(c: Ctx = Depends(ctx)):
 @router.patch("/api/v2/config", summary="Change site configuration")
 @lock_3a(lockgate.cfg02)
 def patch_config(c: Ctx = Depends(ctx), body: Any = Body(None)):
-    with c.pool.tx() as tx:
-        return CFG.patch_config(tx, c.principal, c.actor, c.settings, body)
+    try:
+        with c.pool.tx() as tx:
+            return CFG.patch_config(tx, c.principal, c.actor, c.settings, body)
+    except CFG.RequiredProtection as e:       # R98: refused, and the refusal is audited in a transaction of its own
+        with c.pool.tx() as tx:
+            audit.write(tx, c.actor, "config.refused", target=",".join(e.names), detail={"why": "required protection"})
+        raise
 
 
 # ---------------------------------------------------------------------------------- usage report

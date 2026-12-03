@@ -310,6 +310,55 @@ def _confirm_session_limits(tx, values, confirmed):
                               headers={"X-OAP-Open-Sessions": str(n)})
 
 
+# #103 R98: THE REQUIRED PROTECTIONS. On a release installation (one with a setup record) each of these site settings
+# has one value, the same on every installation, and nothing turns it off: not a settings route, not a written
+# exception. A change to one of them is refused and audited (config.refused). There is no separate health-information
+# mode. A setting the specification lets a client choose, such as the two session limits of R42, is not in this list.
+REQUIRED_PROTECTIONS = {
+    "saml_strict": "1",                             # the sign-in response is checked strictly
+    "saml_wantassertionssigned": "1",               # an unsigned assertion is refused
+    "saml_wantmessagessigned": "1",                 # an unsigned message is refused
+    "saml_wantxmlvalidation": "1",                  # the response is validated against the schema
+    "saml_relaxdestinationvalidation": "0",         # the destination of a response is always checked
+    "saml_authnrequestssigned": "1",                # our sign-in requests are signed
+}
+
+
+class RequiredProtection(errors.OAPError):
+    """A change to a required protection (R98). Carries the setting names, for the audit entry."""
+
+    def __init__(self, names):
+        super().__init__(403, "This setting is a required protection and cannot be changed on this installation: %s."
+                         % ", ".join(names), "Required protections are the same on every installation (R98).")
+        self.names = names
+
+
+def protective_state(cfg):
+    """What protects a release installation, in one comparable value (R98: the same on every new installation, hosted or
+    on a customer's server). Raises when the installation is not a release installation, or its process settings break a
+    rule: it holds no choice of its own."""
+    from .. import settings as S
+    if not S.is_release(cfg):
+        raise ValueError("not a release installation")
+    S._release_rules(cfg)
+    cfg.db_params()
+    return {"site": dict(sorted(REQUIRED_PROTECTIONS.items())),
+            "act_writes_on_live_session": False, "request_limits_on": True, "database": "verify-full"}
+
+
+def is_release(cfg):
+    from ..settings import is_release as _r
+    return _r(cfg)
+
+
+def _check_required(cfg, values):
+    if not is_release(cfg):
+        return
+    bad = sorted(k for k, want in REQUIRED_PROTECTIONS.items() if k in values and values[k] != want)
+    if bad:
+        raise RequiredProtection(bad)
+
+
 LOCKED_SETTINGS = frozenset(("inventory_require_edit_rights", "compounds_require_edit_rights"))
 
 
@@ -334,6 +383,7 @@ def patch_config(tx, p, actor, cfg, body):
     for k in WHOLE_NUMBERS & set(values):
         if values[k] is not None and not str(values[k]).strip().isdecimal():
             raise errors.bad("Incorrect value for %s: give a whole number of days, 0 or more" % k)
+    _check_required(cfg, values)
     _check_calculated_fields(tx, values)
     _check_session_limits(tx, values)
     _confirm_session_limits(tx, values, confirmed)
