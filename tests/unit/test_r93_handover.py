@@ -193,6 +193,12 @@ def installed(cfg, pool):
         iid = tx.val("INSERT INTO oap.idps (name, entityid, enabled) VALUES ('Customer', :e, true) RETURNING id", e=ENTITY)
         uid = tx.val("INSERT INTO oap.users (email, firstname, lastname, validated, is_sysadmin) "
                      "VALUES (:e, 'First', 'Admin', true, true) RETURNING id", e=rec["first_admin"]["email"])
+        # R92 (2): two people can sign in as site administrators; each has a team to sign in to
+        second = tx.val("INSERT INTO oap.users (email, firstname, lastname, validated, is_sysadmin) "
+                        "VALUES ('second.admin@customer.example', 'Second', 'Admin', true, true) RETURNING id")
+        team = tx.val("INSERT INTO oap.teams (name) VALUES ('Handover') RETURNING id")
+        for u in (uid, second):
+            tx.run("INSERT INTO oap.memberships (user_id, team_id) VALUES (:u, :t)", u=u, t=team)
     return rec, iid, uid
 
 
@@ -207,6 +213,9 @@ def test_the_database_check_names_what_is_missing_then_passes(pool, installed):
     assert {"first_admin", "approver_test_code"} <= first      # never signed in, no approver test code yet
     with pool.tx() as tx:
         tx.run("INSERT INTO oap.user_identities (user_id, idp_id, name_id, email_at_idp) VALUES (:u, :i, 'n1', 'first.admin@customer.example')", u=uid, i=iid)
+        assert "administrators" in {c for c, _w in H.database_problems(tx, rec)}      # R92 (2): only one has signed in
+        tx.run("INSERT INTO oap.user_identities (user_id, idp_id, name_id, email_at_idp) "
+               "SELECT id, :i, 'n2', 'second.admin@customer.example' FROM oap.users WHERE email = 'second.admin@customer.example'", i=iid)
         for who in ("a1@customer.example", "a2@customer.example"):
             audit.write(tx, audit.Actor(kind="system"), "access_grant.code_test", target="access_grant",
                         detail={"approver": who, "matched": who != "a2@customer.example", "sent_to": who})

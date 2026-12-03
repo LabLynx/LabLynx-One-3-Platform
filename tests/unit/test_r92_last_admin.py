@@ -243,3 +243,28 @@ def test_each_change_to_the_sign_in_settings_checks_and_records_the_administrato
     assert client.patch("/api/v2/idps/%s" % idp_id, json={"name": "R92b"}, headers=sysadmin_h(world)).status_code == 200
     got = _checks(pool)
     assert len(got) == n + 2 and got[-1][0] == "ok"
+
+
+# ------------------------------------------------------------------------------------------------ the handover check
+def _handover_words(pool):
+    from oap.people import handover
+    with pool.tx(readonly=True) as tx:
+        return [w for c, w in handover.database_problems(tx, {}) if c == "administrators"]
+
+
+def _signed_in(pool, uid):
+    with pool.tx() as tx:
+        iid = tx.val("INSERT INTO oap.idps (name, entityid) VALUES ('h', :e) RETURNING id", e="https://r92h-%d.invalid/m" % next(_n))
+        tx.run("INSERT INTO oap.user_identities (user_id, idp_id, name_id, email_at_idp) VALUES (:u, :i, 'x', 'x@example.com')",
+               u=uid, i=iid)
+
+
+def test_handover_needs_two_administrators_who_have_signed_in_and_one_without_an_end_date(pool, world):
+    one = admin(pool, world)
+    _signed_in(pool, one)
+    assert "Fewer than two" in _handover_words(pool)[0]            # 'sys' has never signed in
+    _signed_in(pool, world.users["sys"])
+    assert _handover_words(pool) == []                             # two have signed in and one has no end date
+    with pool.tx() as tx:
+        tx.run("UPDATE oap.users SET valid_until = :d WHERE id = :u", d=FUTURE, u=one)
+    assert "without an end date" in _handover_words(pool)[0]
