@@ -268,3 +268,11 @@ def test_handover_needs_two_administrators_who_have_signed_in_and_one_without_an
     with pool.tx() as tx:
         tx.run("UPDATE oap.users SET valid_until = :d WHERE id = :u", d=FUTURE, u=one)
     assert "without an end date" in _handover_words(pool)[0]
+
+
+def test_overview_shows_the_administrators_line_and_says_so_when_fewer_than_two():
+    here = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    with open(os.path.join(here, "admin", "js", "overview.js"), encoding="utf-8") as fh:
+        ov = fh.read()
+    assert "health.administrators" in ov and "needs attention" in ov and "adminWarning" in ov
+    assert "a.words" in ov

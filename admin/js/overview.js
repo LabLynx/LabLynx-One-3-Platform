@@ -31,6 +31,17 @@ function lockWarning(w) {
     h('p', null, `Writes end at ${w.writes_until}, and the time hasn't been renewed. After that, records can be read and exported but not changed.`));
 }
 
+// #103 R92 (2): the site administrators. Fewer than two active, or none without an end date, is said here; it never changes Health.
+function adminTile(a) {
+  if (!a) return tile('Site administrators', 'Unknown', 'bad');
+  return tile('Site administrators', a.ok ? `${a.active} active` : `${a.active} active (needs attention)`, a.ok ? 'good' : 'bad');
+}
+
+function adminWarning(a) {
+  if (!a || a.ok) return null;
+  return h('section', { class: 'panel', role: 'status' }, h('h2', null, 'Site administrators'), h('p', null, a.words));
+}
+
 export async function overview(el) {
   const [info, health] = await Promise.all([call('GET', '/info'), call('GET', '/oap/health')]);
   el.append(
@@ -42,8 +53,9 @@ export async function overview(el) {
       tile('People', info.all_users_count),
       tile('Teams', info.teams_count),
       auditTile(health.audit_copy),
-      lockTile(health.write_lock)),
-    ...[lockWarning(health.write_lock)].filter(Boolean),
+      lockTile(health.write_lock),
+      adminTile(health.administrators)),
+    ...[lockWarning(health.write_lock), adminWarning(health.administrators)].filter(Boolean),
     h('section', { class: 'panel' }, h('h2', null, 'Health checks'),
       h('ul', { class: 'checks' }, Object.keys(CHECKS).filter((k) => k in health.checks).map((k) => h('li', null, `${CHECKS[k]}: ${health.checks[k]}`)))),
     h('p', { class: 'lead' }, `API revision ${info.oap_api_revision}. Server time ${info.server_time} (${info.timezone}).`),
