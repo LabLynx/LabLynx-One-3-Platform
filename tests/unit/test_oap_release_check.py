@@ -16,7 +16,10 @@ _spec.loader.exec_module(C)
 MAP = {"version": "1.0.0", "setups": ["hosted", "own-server"],
        "in_release": {"R86": {"checks": ["tests/unit/test_a.py::test_one", "tests/unit/test_a.py::test_p"]},
                       "R87": {"checks": ["tests/unit/test_b.py::"]}},
-       "left_out": {}}
+       "left_out": {},
+       "rulings_required": ["R86"],
+       "rulings": {"R86": {"decision": "does_not_compare", "decided_by": "John Jones", "decided_at": "2026-12-03",
+                           "source": "Home task 1211", "reason": "r", "item_text_sha256": "ab"}}}
 
 
 def junit(path, cases):
@@ -131,3 +134,87 @@ def test_a_requirement_owing_part_to_another_step_is_refused_and_names_it(tmp_pa
     rmap = json.loads(json.dumps(MAP))
     rmap["in_release"]["R86"]["owed_to_steps"] = ["5.11: the write lock"]
     assert C.check(**_files(tmp_path, rmap=rmap)) == ["R86 still owes 5.11: the write lock"]
+
+
+def _ruled(tmp_path, **changes):
+    rmap = json.loads(json.dumps(MAP))
+    rmap["rulings_required"] = ["R86", "R87"]
+    base = {"decided_by": "John Jones", "decided_at": "2026-12-03", "source": "Home task 1211", "reason": "r",
+            "item_text_sha256": "ab"}
+    rmap["rulings"] = {"R86": dict(base, decision="does_not_compare"),
+                       "R87": dict(base, decision="compares",
+                                   replacement={"spec": "#103 v38", "status": "approved",
+                                                "approved_by": "John Jones", "approved_at": "2026-12-04"})}
+    for key, fn in changes.items():
+        fn(rmap)
+    return C.check(**_files(tmp_path, rmap=rmap))
+
+
+def test_rulings_complete_with_an_approved_replacement_pass(tmp_path):
+    assert _ruled(tmp_path) == []
+
+
+def test_an_item_with_no_ruling_is_named(tmp_path):
+    assert _ruled(tmp_path, a=lambda m: m["rulings"].pop("R86")) == ["R111: R86 has no ruling"]
+
+
+def test_a_ruling_by_anyone_else_or_without_its_reason_refuses(tmp_path):
+    out = _ruled(tmp_path, a=lambda m: m["rulings"]["R86"].update(decided_by="Claude", reason=""))
+    assert "R111: the ruling on R86 is not John Jones's" in out
+    assert "R111: the ruling on R86 has no reason" in out
+
+
+def test_a_comparison_whose_replacement_is_only_a_draft_refuses(tmp_path):
+    out = _ruled(tmp_path, a=lambda m: m["rulings"]["R87"]["replacement"].update(status="drafted"))
+    assert out == ["R111: R87 compares and its replacement (#103 v38) is not approved by John Jones"]
+
+
+def test_a_comparison_with_no_replacement_refuses_unless_left_out_with_approval(tmp_path):
+    def drop(m):
+        m["rulings"]["R87"].pop("replacement")
+    assert _ruled(tmp_path, a=drop) == ["R111: R87 compares and has no replacement named"]
+
+    def leave(m):
+        drop(m)
+        m["left_out"]["R87"] = {"approved_by": "John Jones", "approved_at": "2026-12-04", "why": "w"}
+    assert _ruled(tmp_path, a=leave) == []
+
+
+def test_a_comparison_with_an_approved_replacement_but_no_checks_refuses(tmp_path):
+    out = _ruled(tmp_path, a=lambda m: m["in_release"]["R87"].update(checks=[]))
+    assert "R111: R87's approved replacement has no checks in the map" in out
+
+
+def test_an_item_ruled_not_to_compare_keeps_every_test_and_cannot_be_left_out(tmp_path):
+    out = _ruled(tmp_path, a=lambda m: m["in_release"]["R86"].update(checks=[]))
+    assert "R111: R86 is ruled not to compare and must stay a full requirement with all its checks" in out
+
+    def leave(m):
+        m["left_out"]["R86"] = {"approved_by": "John Jones", "approved_at": "2026-12-04", "why": "w"}
+    assert "R111: R86 is ruled not to compare, so it can't be left out of the release" in _ruled(tmp_path, a=leave)
+
+
+def test_an_unknown_decision_and_a_stray_ruling_refuse(tmp_path):
+    out = _ruled(tmp_path, a=lambda m: m["rulings"]["R86"].update(decision="maybe"),
+                 b=lambda m: m["rulings"].update(R99={}))
+    assert any("says 'maybe'" in o for o in out)
+    assert "R111: R99 has a ruling but is not in rulings_required" in out
+
+
+def test_a_map_with_no_rulings_list_refuses(tmp_path):
+    out = _ruled(tmp_path, a=lambda m: m.pop("rulings_required"))
+    assert out == ["R111: the map lists no item that needs a ruling"]
+
+
+def test_the_real_map_records_john_jones_s_four_rulings():
+    rmap = json.load(open(os.path.join(REPO, "build", "oap-1.0.0-requirements.json")))
+    r = rmap["rulings"]
+    assert sorted(rmap["rulings_required"]) == ["R28", "R42", "R44", "R49"]
+    assert {k: r[k]["decision"] for k in r} == {"R28": "compares", "R42": "does_not_compare",
+                                                "R44": "does_not_compare", "R49": "compares"}
+    assert all(v["decided_by"] == "John Jones" and v["decided_at"] == "2026-12-03" and "1211" in v["source"] for v in r.values())
+    # until v38 is approved the replacements block the release and the check names them
+    out = C.ruling_refusals(rmap)
+    assert "R111: R28 compares and its replacement (#103 v38) is not approved by John Jones" in out
+    assert "R111: R49 compares and its replacement (#103 v38) is not approved by John Jones" in out
+    assert not any("R42" in o or "R44" in o for o in out if "ruling" in o and "no ruling" in o)

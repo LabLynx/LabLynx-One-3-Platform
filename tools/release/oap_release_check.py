@@ -26,6 +26,9 @@ Inputs:
   --qualification-result    {"version": "1.0.0", "cases": {id: "pass" | "fail" | ...}}: every case of the set passed
   --charter-evidence        {"release": "1.0.0", "conditions": [{"item": "10.6 (n)", "evidence": "<path or id>"}]}:
                             at least one condition, each with evidence, all for this release
+  rulings (in the map)      #103 R111: each item in rulings_required has John Jones's recorded ruling; one that
+                            compares needs an approved 3-only replacement (or is named in left_out); one that doesn't
+                            stays a full requirement with all its checks.
 Exit 0 only when nothing is refused; every refusal is printed with what it names.
 """
 import argparse
@@ -94,6 +97,53 @@ def requirement_refusals(rmap, runs):
     return out
 
 
+def ruling_refusals(rmap):
+    """#103 R111: every item the map lists in rulings_required has John Jones's recorded ruling on whether it compares
+    3 with the old notebook. 'compares' needs an approved 3-only replacement (the item's entry in in_release carries its
+    checks) or the item named in left_out; 'does_not_compare' keeps the item a full requirement with every test."""
+    out = []
+    required = rmap.get("rulings_required")
+    rulings = rmap.get("rulings") or {}
+    if not required:
+        return ["R111: the map lists no item that needs a ruling"]
+    left = rmap.get("left_out", {})
+    for req in required:
+        ruling = rulings.get(req)
+        if not ruling:
+            out.append("R111: %s has no ruling" % req)
+            continue
+        if ruling.get("decided_by") != APPROVER:
+            out.append("R111: the ruling on %s is not %s's" % (req, APPROVER))
+        for key in ("decided_at", "source", "reason", "item_text_sha256"):
+            if not ruling.get(key):
+                out.append("R111: the ruling on %s has no %s" % (req, key))
+        decision = ruling.get("decision")
+        entry = rmap["in_release"].get(req)
+        if decision == "does_not_compare":
+            if ruling.get("replacement"):
+                out.append("R111: %s is ruled not to compare, so it has no replacement" % req)
+            if req in left:
+                out.append("R111: %s is ruled not to compare, so it can't be left out of the release" % req)
+            elif not entry or not entry.get("checks"):
+                out.append("R111: %s is ruled not to compare and must stay a full requirement with all its checks" % req)
+        elif decision == "compares":
+            if req in left:
+                continue
+            rep = ruling.get("replacement") or {}
+            if not rep.get("spec"):
+                out.append("R111: %s compares and has no replacement named" % req)
+            elif rep.get("status") != "approved" or rep.get("approved_by") != APPROVER or not rep.get("approved_at"):
+                out.append("R111: %s compares and its replacement (%s) is not approved by %s" % (req, rep["spec"], APPROVER))
+            elif not entry or not entry.get("checks"):
+                out.append("R111: %s's approved replacement has no checks in the map" % req)
+        else:
+            out.append("R111: the ruling on %s says %r, not compares or does_not_compare" % (req, decision))
+    for req in rulings:
+        if req not in required:
+            out.append("R111: %s has a ruling but is not in rulings_required" % req)
+    return out
+
+
 def qualification_refusals(cases, result, version):
     ids = cases if isinstance(cases, list) else [c["id"] for c in (cases.get("platform") or {}).get("cases", [])]
     out = []
@@ -154,6 +204,7 @@ def check(version, run_files, cases_path, result_path, evidence_path, map_path=M
         except (OSError, ET.ParseError) as ex:
             refusals.append("the %s run can't be read: %s" % (setup, type(ex).__name__))
     refusals += requirement_refusals(rmap, runs)
+    refusals += ruling_refusals(rmap)
     for label, path in (("#115 case list", cases_path), ("#115 result", result_path), ("Charter 10.6 evidence", evidence_path)):
         if not path or not os.path.exists(path):
             refusals.append("no %s" % label)
