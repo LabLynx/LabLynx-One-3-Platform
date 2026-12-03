@@ -378,6 +378,21 @@ def _agg_spec(a):
 
 
 @sql_fragment
+def _readable_filter(p, counting):
+    """The permission filter. For a count or another grouped answer asked for a person (counting): the same records list_filter
+    selects, written as engine.reach() deals it, the record's own columns first and the rule that reads another table as a
+    list of record numbers. A count has to look at every record the person may read, and written as one OR the named
+    rule is judged record by record: a team of 200,000 planned at 1,600,000 against a limit of 500,000 and answered 413
+    to a person, while the site-scope key's count ran at once. Written this way the named rule is read once. It selects
+    the same records (tests/unit/test_list_reach.py holds reach() to list_filter), so a person's total counts what they may
+    read and nothing else."""
+    if not counting or p.site_scope:
+        return engine.list_filter(p, engine.READ, "r")
+    halves, params = engine.reach(p, engine.READ)
+    return "r.rid IN (" + " UNION ".join("SELECT r.rid FROM oap.records r WHERE " + h for h in halves) + ")", params
+
+
+@sql_fragment
 def compile_query(p, body, with_ids=False):
     """(sql, params, columns) for a query body, or 400. With with_ids, a record kind's statement carries one more column after
     the ones asked for, which is not one of the columns it answers: the record's id, or for a grouped or totalled query the
@@ -459,7 +474,7 @@ def compile_query(p, body, with_ids=False):
     if source is None:
         conds.append("r.kind_id = %s" % c.param(kind.id))
     if source in (None, "events"):
-        perm, perm_params = engine.job_filter(p) if p.job else engine.list_filter(p, engine.READ, "r")
+        perm, perm_params = engine.job_filter(p) if p.job else _readable_filter(p, source is None and grouped)
         conds.append(perm)
         c.params.update(perm_params)
     if source is not None and not sees_every_team(p):
