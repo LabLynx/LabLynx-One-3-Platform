@@ -1027,7 +1027,11 @@ def _beyond(statements, baseline):
     for s in baseline:
         if s in left:
             left.remove(s)
-    return [s for s in left if s.split()[0].upper() not in ("BEGIN", "COMMIT", "ROLLBACK", "SET", "START")]
+    # the access entry every answer of records leaves (#103 R107) is counted apart: the property is the reads an answer makes
+    entry = ("SELECT pg_advisory_xact_lock", "SELECT oap.audit_append", "INSERT INTO oap.access_index",
+             "SELECT rid, team_id FROM oap.records WHERE kind_id")
+    return [s for s in left if s.split()[0].upper() not in ("BEGIN", "COMMIT", "ROLLBACK", "SET", "START")
+            and not s.startswith(entry)]
 
 
 @pytest.mark.parametrize("own", tuple(AREAS))

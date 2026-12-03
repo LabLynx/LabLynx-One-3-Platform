@@ -24,11 +24,11 @@ def test_every_field_change_is_one_history_row_with_old_and_new(client, world):
 def test_unchanged_value_writes_no_history(client, world, pool):
     eid = _new(client, world, title="Same")
     with pool.tx() as tx:
-        n0 = tx.val("SELECT count(*) FROM oap.audit_events")
+        n0 = tx.val("SELECT count(*) FROM oap.audit_events WHERE category NOT LIKE 'read.%'")
     r = client.patch("/api/v2/experiments/%d" % eid, json={"title": "Same"}, headers=world.h("alice"))
     assert r.status_code == 200
     with pool.tx() as tx:
-        assert tx.val("SELECT count(*) FROM oap.audit_events") == n0
+        assert tx.val("SELECT count(*) FROM oap.audit_events WHERE category NOT LIKE 'read.%'") == n0
 
 
 def _revs(client, h, eid, kind="experiments"):

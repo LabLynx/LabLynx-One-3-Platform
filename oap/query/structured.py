@@ -554,13 +554,10 @@ def _timed_out(ex):
     return "57014" in str(ex) or "statement timeout" in str(ex)
 
 
-def run(pool, cfg, p, body):
-    return _run(pool, cfg, p, body, False)[0]
-
-
-def _run(pool, cfg, p, body, with_ids):
-    """The answer, and with with_ids the record ids each of its rows holds or came from (a list for every row), taken off
-    the answer so it is exactly what was asked."""
+def run(pool, cfg, p, body, ids_out=None):
+    """The answer. With ids_out (a list), the record ids each row holds or came from, one list a row, are put in it, taken off
+    the answer so it is exactly what was asked (#103 R107 (2))."""
+    with_ids = ids_out is not None
     sql, params, cols, limit, offset = compile_query(p, body, True) if with_ids else compile_query(p, body)
     offset, keyset = offset if isinstance(offset, tuple) else (offset, None)
     cost_limit, timeout_ms = limits(cfg)
@@ -596,7 +593,9 @@ def _run(pool, cfg, p, body, with_ids):
         nxt = "k%d" % int(rows[limit - 1][keyset["col"]])       # after the page's last id
     else:
         nxt = str(offset + limit)
-    return {"columns": cols, "rows": rows[:limit], "next": nxt}, ids[:limit]
+    if with_ids:
+        ids_out.extend(ids[:limit])
+    return {"columns": cols, "rows": rows[:limit], "next": nxt}
 
 
 def run_recorded(pool, cfg, p, body):
@@ -607,5 +606,6 @@ def run_recorded(pool, cfg, p, body):
     kind = K.BY_OWN_NAME.get(body.get("from")) if isinstance(body, dict) and isinstance(body.get("from"), str) else None
     if kind is None:
         return run(pool, cfg, p, body), []
-    answer, ids = _run(pool, cfg, p, body, True)
+    ids = []
+    answer = run(pool, cfg, p, body, ids)
     return answer, [(kind, i) for row in ids for i in row]
