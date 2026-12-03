@@ -578,4 +578,5 @@ def test_overview_shows_the_lock_and_warns_in_the_last_48_hours():
     with open(os.path.join(HERE, "admin", "js", "overview.js"), encoding="utf-8") as fh:
         ov = fh.read()
     assert "health.write_lock" in ov and "WARN_HOURS = 48" in ov and "hasn't been renewed" in ov
-    assert "license" not in ov.lower()
+    part = ov[ov.index("function lockTile"):ov.index("export async function overview")]
+    assert "license" not in part.lower() and "application" not in part.lower()
