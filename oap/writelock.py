@@ -110,6 +110,40 @@ def write_record(path, current, ended):
     os.replace(tmp, path)
 
 
+class FirstCredentialIncomplete(RuntimeError):
+    """LabLynx OAP's first start is refused until the write-lock credential is complete (#111 R72 (1))."""
+
+
+def first_credential_check(pool, settings):
+    """#111 R72 (1) (5): on a new installation, the first start is refused until the setup command has made the first
+    credential and saved its audit entry, and the protected record and the database both show it as the current one. This
+    is for a new installation only: once the record lists an ended credential (a manual restore marks them, a replacement
+    ends one), the installation starts, locked, and (R72 (2)) refuses what is missing. Raises FirstCredentialIncomplete;
+    reads only."""
+    rec = read_record(getattr(settings, "write_lock_record_file", ""))
+    if rec is not None and rec["ended"]:
+        return None
+    problem = None
+    try:
+        with pool.tx(readonly=True) as tx:
+            cur = tx.val("SELECT credential_id FROM oap.write_lock WHERE id = 1")
+            live = tx.val("SELECT id FROM oap.write_lock_credentials WHERE ended_at IS NULL ORDER BY id DESC LIMIT 1")
+            entry = tx.val("SELECT 1 FROM oap.audit_events WHERE category = 'write_lock.credential' AND new_value = :n "
+                           "LIMIT 1", n=str(live)) if live is not None else None
+    except Exception:  # noqa: BLE001 - an unready database is the health answer's to name, not a reason to refuse here
+        return None
+    if rec is None or rec["current"] is None:
+        problem = "the protected credential record names no current credential"
+    elif live is None or live != rec["current"] or cur != live:
+        problem = "the record and the database don't both show one current credential"
+    elif entry is None:
+        problem = "the first credential's audit entry isn't saved"
+    if problem:
+        raise FirstCredentialIncomplete("The first write-lock credential isn't complete (%s), so LabLynx OAP doesn't start. "
+                                        "Run `oap setup-write-lock-credential` first (#111 R72 (1))." % problem)
+    return None
+
+
 def end_every_credential(path):
     """Before a manual restore changes anything (R115 (6), #111 R72): every credential made until now is marked ended in
     the protected record, so after the restore each is refused, even one the restored database still accepts."""

@@ -642,3 +642,39 @@ def test_a_later_set_whose_entry_cannot_be_saved_is_refused_and_changes_nothing(
     n = client.get(PATH, headers=_core(cfg)).json()["number"]       # and the same set works once the entry can be saved
     assert client.put(PATH, headers=_core(cfg), json={"writes_until": when, "number": n}).status_code == 200
     open_write_lock(cfg)
+
+
+# ------------------------------------------------- #111 R72 (1): the first start waits for the first credential
+def test_the_first_start_is_refused_until_the_first_credential_is_complete(client, pool, cfg, tmp_path):
+    import copy
+    open_write_lock(cfg)                                    # the database now has its current credential, entry saved
+    with pool.tx(readonly=True) as tx:
+        cur = tx.val("SELECT credential_id FROM oap.write_lock WHERE id = 1")
+    c2 = copy.copy(cfg)
+    c2.write_lock_record_file = str(tmp_path / "record.json")
+    with pytest.raises(writelock.FirstCredentialIncomplete, match="names no current credential"):      # no record yet
+        writelock.first_credential_check(pool, c2)
+    writelock.write_record(c2.write_lock_record_file, cur + 1000, [])                                # a record that differs
+    with pytest.raises(writelock.FirstCredentialIncomplete, match="both show one current"):
+        writelock.first_credential_check(pool, c2)
+    writelock.write_record(c2.write_lock_record_file, cur, [])                                       # complete
+    assert writelock.first_credential_check(pool, c2) is None
+    # After a restore or a replacement the record lists an ended credential, and the installation starts (locked).
+    writelock.write_record(c2.write_lock_record_file, None, [cur - 1])
+    assert writelock.first_credential_check(pool, c2) is None
+
+
+def test_a_release_installation_does_not_start_without_its_first_credential(cfg, tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from oap import main
+    from oap.people import handover
+    monkeypatch.setattr(handover, "start_check", lambda cfg: None)
+    monkeypatch.setattr(handover, "is_release", lambda cfg: True)
+    monkeypatch.setattr("oap.db.audit_account.start_check", lambda pool, cfg: [])
+    import copy
+    c2 = copy.copy(cfg)
+    c2.write_lock_record_file = str(tmp_path / "none.json")
+    app = main.create_app(c2)
+    with pytest.raises(writelock.FirstCredentialIncomplete):
+        with TestClient(app):
+            pass
