@@ -200,7 +200,10 @@
    ]
   },
   "R103": {
-   "checks": []
+   "checks": [
+    "tests/unit/test_r103_audit_account.py::"
+   ],
+   "note": "The role setup (oap secure-audit) makes the audit log belong to an owner account and leaves the platform's account only SELECT and INSERT; tried as that account, every way to disable, drop or replace the protections is refused; a release installation whose account can still do any of them does not start (API and worker). The restore key's holder and the safeguards review are not claimed."
   },
   "R104": {
    "checks": []

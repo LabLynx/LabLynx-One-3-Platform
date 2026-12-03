@@ -41,6 +41,10 @@
                                    remove stored blobs no file_blobs row names, older than the grace
                                    period (the weekly worker job does the same)
     oap handover-check             reads the setup record and the database and names each check that failed; changes nothing
+    oap audit-protection-check     tries, as the platform's own account, each way to turn off the audit log's protections; exit 0 only when all are refused
+    oap secure-audit --runtime-role R [--owner-role O]
+                                   the install's role setup, run as the account that owns the database objects: the audit
+                                   log belongs to O, and R (the platform's account) may only read and add to it
     oap worker [--once] [--seconds N]
                                    the background worker: schedules and jobs, one at a time;
                                    stops cleanly on SIGTERM; --once runs what is due and stops
@@ -331,6 +335,26 @@ def handover_check_command(cfg):
     return 0 if not problems else 1
 
 
+def audit_account_command(cfg, args):
+    """`oap audit-protection-check` and `oap secure-audit` (#103 R103): see oap/db/audit_account.py."""
+    from .db import audit_account as AA
+    pool = db.Pool(cfg.db_params(), size=1)
+    try:
+        if args.cmd == "secure-audit":
+            try:
+                done = AA.secure(pool, args.runtime_role, args.owner_role)
+            except (AA.Gaps, ValueError) as ex:
+                print(str(ex))
+                return 1
+            print(json.dumps({"done": done}, indent=1))
+            return 0
+        found = AA.problems(pool)
+    finally:
+        pool.close()
+    print(json.dumps({"protected": not found, "failed": [{"check": c, "why": w} for c, w in found]}, indent=1))
+    return 0 if not found else 1
+
+
 def write_lock_before_restore(cfg):
     """The first step of a manual restore (#103 R115 (6), #111 R72): before it changes anything, every write-lock
     credential made until now is marked ended in the protected credential record, which no restore changes."""
@@ -602,6 +626,10 @@ def main(argv=None):
     wl.add_argument("--reset-issue-time", action="store_true")
     sub.add_parser("write-lock-before-restore")
     sub.add_parser("handover-check")
+    sub.add_parser("audit-protection-check")
+    sa = sub.add_parser("secure-audit")
+    sa.add_argument("--runtime-role", required=True)
+    sa.add_argument("--owner-role")
     gt = sub.add_parser("grant-test-code")
     gt.add_argument("--approver", required=True)
     gt.add_argument("--enter", action="store_true")
@@ -694,6 +722,16 @@ def main(argv=None):
     elif args.cmd == "refused-remove":
         print(json.dumps(refused_remove(cfg)))
     elif args.cmd == "worker":
+        from .db import audit_account as AA
+        from .people import handover
+        pool = db.Pool(params, size=1)
+        try:
+            AA.start_check(pool, cfg)       # #103 R103: an account that can turn the audit protections off doesn't start
+        except handover.HandoverRefused as ex:
+            print(str(ex))
+            return 1
+        finally:
+            pool.close()
         from .worker import runner
         return runner.run(cfg, once=args.once, seconds=args.seconds)
     elif args.cmd == "platform-step":
@@ -722,6 +760,8 @@ def main(argv=None):
         return setup_write_lock_credential(cfg, args)
     elif args.cmd == "handover-check":
         return handover_check_command(cfg)
+    elif args.cmd in ("audit-protection-check", "secure-audit"):
+        return audit_account_command(cfg, args)
     elif args.cmd == "write-lock-before-restore":
         return write_lock_before_restore(cfg)
     elif args.cmd.startswith("grant-"):
