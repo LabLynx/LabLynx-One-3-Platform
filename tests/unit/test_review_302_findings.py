@@ -437,9 +437,9 @@ def test_f026_a_new_key_is_sealed_at_a_higher_cost_and_an_old_one_still_opens():
     from oap.signing import minisign
     assert minisign._scrypt_params(minisign.OPSLIMIT, minisign.MEMLIMIT)[0] >= 16
     kp = minisign.generate()
-    new = kp.secret_file("a long enough passphrase")
-    old = kp.secret_file("a long enough passphrase", opslimit=1 << 20, memlimit=1 << 25)
-    for text in (new, old):
+    new = kp.secret_file_scrypt("a long enough passphrase")
+    old = kp.secret_file_scrypt("a long enough passphrase", opslimit=1 << 20, memlimit=1 << 25)
+    for text in (new, old, kp.secret_file("a long enough passphrase")):
         assert minisign.open_secret(text, "a long enough passphrase").public == kp.public
 
 

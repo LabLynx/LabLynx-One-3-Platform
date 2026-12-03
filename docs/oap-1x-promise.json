@@ -142,7 +142,7 @@
    "params": "format=pdf|pdfa|zip|zipa|eln|csv|json; changelog=0 to omit history",
    "path": "/api/v2/{kind}/{id}",
    "reason": null,
-   "response": "the row fields plus body, body_html, content_type, metadata (JSON text), elabid, access_key, sharelink, page, type, hide_main_text, locked_at, lockedby, lastchangeby, timestamped_at, created_from_*, exclusive_edit_mode, canread_base_human, canwrite_base_human, canbook_base_human (where canbook_base is), metadata_decoded (when metadata is set), canread_target_base, canwrite_target_base and their _human (templates), changelog[] {created_at,target,content,fullname,userid (+id, old_value, and note: 1 on a history note: additions)}, comments[], steps[], uploads[], experiments_links[], items_links[], related_experiments_links[], related_items_links[], compounds_links[], containers[], surrounding_bookers[], events_start, events_start_itemid; items add the booking and procurement settings, booking_hourly_rate_notax and _tax (text, two decimals) and booking_hourly_rate_currency (resources only), and available"
+   "response": "the row fields plus body, body_html, content_type, metadata (JSON text), elabid, access_key, sharelink, page, type, hide_main_text, locked_at, lockedby, lastchangeby, timestamped_at, timestamp_trust (trusted only when the timestamp verifies against the site's approved certificate, ts_cert; null when none), created_from_*, exclusive_edit_mode, canread_base_human, canwrite_base_human, canbook_base_human (where canbook_base is), metadata_decoded (when metadata is set), canread_target_base, canwrite_target_base and their _human (templates), changelog[] {created_at,target,content,fullname,userid (+id, old_value, and note: 1 on a history note: additions)}, comments[], steps[], uploads[], experiments_links[], items_links[], related_experiments_links[], related_items_links[], compounds_links[], containers[], surrounding_bookers[], events_start, events_start_itemid; items add the booking and procurement settings, booking_hourly_rate_notax and _tax (text, two decimals) and booking_hourly_rate_currency (resources only), and available"
   },
   {
    "body": "fields: title, date (null or '' clears: D01), body, content_type, category, status, rating (0-5), custom_id, metadata, canread, canwrite, canbook, is_bookable, book_* , booking_hourly_rate_notax, booking_hourly_rate_tax, booking_hourly_rate_currency (items only), available (D02), hide_main_text, color (items_types), ordering (templates); or action: lock | pin | updatemetadatafield {<field>: value} | updateowner {userid, team} | sign {passphrase, meaning} | timestamp | setnextcustomid | archive | unarchive | destroy | restore | forcelock | forceunlock",
@@ -934,7 +934,7 @@
    "params": "",
    "path": "/api/v2/users/me/sig_keys",
    "reason": null,
-   "response": "{id, pubkey, created_at, state, type}"
+   "response": "{id, pubkey, created_at, state, type, protection (how the key is sealed: Argon2id with its values, or the older scrypt key labeled)}"
   },
   {
    "body": "action: create, passphrase (min 12 chars)",

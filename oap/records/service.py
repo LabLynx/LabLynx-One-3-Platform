@@ -571,6 +571,15 @@ def read(tx, p, kind, rec_id, base_url, with_changelog=True):
     return full_shape(tx, p, kind, row, base_url, with_changelog)
 
 
+def _timestamp_trust(tx, row):
+    """R100 (1): "trusted" only when the record's timestamp verifies against the site's approved certificate; else
+    a label that says why not. None for a record with no timestamp. Read from the stored token; nothing is changed."""
+    if not row["timestamped"]:
+        return None
+    from ..signing import trust
+    return trust.record_label(tx, row["rid"])
+
+
 def full_shape(tx, p, kind, row, base_url, with_changelog=True, only=None, parts=None):
     """The whole record as GET answers it. `only` (a set of answer fields, or None for all of them) is what a caller
     will keep: a record's parts that each cost their own reads (its history, comments, steps, uploads, links) are read
@@ -595,6 +604,7 @@ def full_shape(tx, p, kind, row, base_url, with_changelog=True, only=None, parts
         "page": kind.page, "type": kind.code, "hide_main_text": _b(row["hide_main_text"]),
         "locked_at": timefmt.out(row["locked_at"]), "lockedby": row["locked_by"], "lastchangeby": row["modified_by"],
         "timestamped_at": timefmt.out(row["timestamped_at"]),
+        "timestamp_trust": _timestamp_trust(tx, row),
         "created_from_id": row["created_from_id"],
         "created_from_type": K.BY_ID[row["created_from_kind"]].code if row["created_from_kind"] else None,
         "created_from_type_human": K.BY_ID[row["created_from_kind"]].singular if row["created_from_kind"] else None,

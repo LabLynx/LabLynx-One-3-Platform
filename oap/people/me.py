@@ -263,8 +263,19 @@ def ack_all_notifications(tx, p, actor):
 
 # ------------------------------------------------------------------------------ signature keys
 def list_sig_keys(tx, p):
-    rows = tx.all("SELECT id, key_id, pubkey, type, state, created_at, last_used_at FROM oap.sig_keys "
+    rows = tx.all("SELECT id, key_id, pubkey, privkey_enc, type, state, created_at, last_used_at FROM oap.sig_keys "
                   "WHERE user_id = :u ORDER BY id DESC", u=p.user_id)
     return [{"id": r["id"], "userid": p.user_id, "pubkey": r["pubkey"], "key_id": r["key_id"].strip(),
              "type": r["type"], "state": r["state"], "created_at": timefmt.out(r["created_at"]),
-             "last_used_at": timefmt.out(r["last_used_at"])} for r in rows]
+             "last_used_at": timefmt.out(r["last_used_at"]), "protection": _protection(r["privkey_enc"])}
+            for r in rows]
+
+
+def _protection(sealed):
+    """How a key is protected, for the person's list: Argon2id with its values, or the older scrypt key labeled as
+    made before the standard (R100 (4)). The key itself is never changed."""
+    from ..signing import minisign
+    try:
+        return minisign.key_protection(sealed)["label"]
+    except minisign.FormatError:
+        return "unknown"
