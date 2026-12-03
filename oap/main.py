@@ -86,6 +86,8 @@ def create_app(cfg=None):
         request.state.read_row = None
         t0 = time.monotonic()
         status = 500
+        scope = contextlib.ExitStack()
+        scope.enter_context(app.state.pool.request())      # #103 R118: this request's transactions share one connection
         try:
             try:
                 limited = not request.url.path.endswith(ratelimit.EXEMPT_PATHS)
@@ -120,6 +122,7 @@ def create_app(cfg=None):
                                          "description": "request id %s" % rid}, status_code=500)
             status = response.status_code
         finally:
+            scope.close()
             route = request.scope.get("route")
             app.state.metrics["requests"] += 1
             if status >= 500:
@@ -267,6 +270,7 @@ def create_app(cfg=None):
                 % (m["requests"], m["errors_5xx"], app.state.limiter.refused))
         from .db import lockwait
         text += refused_tries.alarm_text()             # #103 R108: tries that could not be saved
+        text += ("# TYPE oap_db_reconnects_total counter\noap_db_reconnects_total %d\n" % app.state.pool.reconnects)   # R118
         text += lockwait.WAITS.text()                  # #103 R107 (7): how long transactions wait for the chain's lock
         site = app.state.limiter.site_key_refusals()   # #103 R121: a site-scope key's refusals by its number
         if site:

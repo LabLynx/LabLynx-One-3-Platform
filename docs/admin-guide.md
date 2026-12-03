@@ -54,7 +54,20 @@ waits until a site administrator approves it. Turning it off approves nobody, an
 account wait.
 
 **End dates.** An end date means the end of that day in the installation's time zone (`OAP_TIMEZONE`; UTC when it is not set): the account
-works through that day and is refused from the first moment of the next.
+works through that day and is refused from the first moment of the next. Every screen and message that shows an end date
+names the zone, and says UTC when none is set. Changing the zone moves no stored end date; the platform writes each change
+it finds at its next start to the audit log, with the old and the new zone.
+
+**Warnings.** The person and the site administrators are warned 30 days and 7 days before an end date, once each for that
+end date (a changed end date has its own warnings). The platform makes a warning from the stored dates when a request
+arrives on or after its day, so no job and no mail server has to work. The person sees a notice at their next sign-in
+(`GET /api/v2/oap/notices`, then `POST /api/v2/oap/notices/seen`). You see the account in `accounts_ending` on the health
+answer (`GET /api/v2/oap/health`, the Overview list) and in the audit log (`user.end_date_warning`).
+
+**Refusing an account.** `POST /api/v2/oap/users/{user}/refuse` (a reason is optional) refuses an account: it can't sign in
+until approved again (`action: validate`), and its sessions end. Nobody refuses their own account, and a team administrator
+can't. The audit log holds who refused it, whose account, the old and new approval and the reason (`user.refuse`). A
+request by someone who may not is a refused try. Every approval and end date change is audited with the old and new values.
 
 The platform checks both at every sign-in and on every request, from the database. A person who is waiting for
 approval or past an end date gets no session and no key works for them; a session they have open ends at its next
@@ -466,7 +479,7 @@ time with the clock. A new installation starts locked until Core sets a time.
 **What still works while locked:** every read, download and export; signing in and out, switching team and ending
 sessions; the access-grant routes; recording an application's access (`POST /api/v2/oap/access-records`, see
 *Who saw a record*); Core's own route for the time; and the Host's reports. A site administrator, in their
-own signed-in session, can still approve an account (`action: validate`) and change its end date (`valid_until`),
+own signed-in session, can still approve an account (`action: validate`), refuse one (`POST /api/v2/oap/users/{user}/refuse`) and change its end date (`valid_until`),
 change the idle and total sign-in limits (`autologout_time`, `cookie_validity_time`), manage the sign-in providers and
 revoke any API key, their own included. Each of these is checked as a whole request: one that also changes anything else
 is refused and changes nothing. No account is made at sign-in while locked. In a lockout, a key made under an approved
@@ -538,6 +551,18 @@ adds nothing to the audit log or to the access entries. Each one is saved before
   installation makes the protected role `oap_refused_remover`; `oap refused-remove` connects as it
   (`OAP_REFUSED_REMOVER_URL`) and removes tries older than `OAP_REFUSED_HOLD_DAYS`. The default, 0, is no end: nothing is
   ever removed until the client chooses a time.
+
+## Database connections
+
+The questions one request asks share one database connection. If a connection is lost, the platform takes a new one and
+the person sees no error, as long as nothing would be repeated: a read, or a change that has not yet written anything.
+A change that might be repeated is never run again by itself; the request answers 503 and says it isn't known whether the
+change was saved, and the person checks before trying it again. A read that is not part of a transaction ends where it
+begins, so a later request never uses an older view of the data; a read inside a transaction keeps that transaction's own
+view, and a transaction that must keep its view and loses its connection answers 503 instead of pretending to. The count of
+connections replaced is `oap_db_reconnects_total` in `/metrics`. Deciding whether a person's Dashboard tab shows costs the
+same however many teams and labs they have: one pass over the platform's own settings and one conversation with its
+database. LabLynx Core opens no connection to the platform's database.
 
 ## Secrets
 

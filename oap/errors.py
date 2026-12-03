@@ -46,6 +46,19 @@ def locked(message="This entry is locked.", description=""):
     return OAPError(423, message, description)
 
 
+WRITE_NOT_KNOWN = "It isn't known whether this change was saved. Check before you try it again."
+
+
+def write_not_known():
+    """#103 R118: the connection to the database was lost while a change was being saved. It is never repeated by itself."""
+    return OAPError(503, WRITE_NOT_KNOWN, "The connection to the database was lost. LabLynx OAP did not repeat the change.")
+
+
+def connection_lost():
+    """#103 R118: the connection was lost and could not be replaced under this request. Nothing was changed."""
+    return OAPError(503, "The database could not be reached. Nothing was changed. Try again.")
+
+
 def not_yet(what):
     """A catalog entry this build does not serve yet (it is later work, not a refusal)."""
     return OAPError(501, "Not yet on 3.x: %s is not built in this LabLynx OAP version." % what)

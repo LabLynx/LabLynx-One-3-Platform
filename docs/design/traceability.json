@@ -356,11 +356,15 @@
   },
   {
    "requirement": "#103 R113",
-   "state": "no checks yet",
+   "state": "partial",
    "checks": [],
-   "partial": [],
+   "partial": [
+    "tests/unit/test_account_standing.py::",
+    "tests/unit/test_r113_standing.py::",
+    "tests/unit/test_r113_refusal.py::"
+   ],
    "owed": [],
-   "still_owed": ""
+   "still_owed": "R113 (6): the rule that at least one active site administrator with no end date always remains applies to every act of this requirement, and waits for R92 (2), which builds the rule for every route. Built: (1) only a site administrator approves, refuses or sets an end date, never for their own account; (2) one message for a refused account, and a refused request is a refused try (R108); (3) the end of the day in the installation's zone, UTC when unset with the zone named in every end-date message, and a change of zone found at start written to the audit log with the old and new zone; (4) warnings at 30 and 7 days from the stored dates, once each, the notice at next sign-in, the Overview list and the audit row, with no job; (5) every approval, refusal, end-date change and warning audited with who, whose account and the old and new values; (7) the routes are in the catalog (X-60 to X-62); (8) admin_validate. R115 (3a) (a)'s account-refusal route is X-62."
   },
   {
    "requirement": "#103 R114",
@@ -413,8 +417,10 @@
   },
   {
    "requirement": "#103 R118",
-   "state": "no checks yet",
-   "checks": [],
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_r118_connections.py::"
+   ],
    "partial": [],
    "owed": [],
    "still_owed": ""
