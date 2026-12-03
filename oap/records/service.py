@@ -63,10 +63,11 @@ _LOOKUPS = """
 _ROW_SQL = """
 SELECT r.rid, r.kind_id, r.id, r.title, r.custom_id, r.date, r.category_id, r.status_id, r.team_id, r.rating,
        r.owner_id, r.locked, r.locked_by, r.locked_at, r.state, r.canread_base, r.canwrite_base, r.canbook_base,
-       r.canread_is_immutable, r.canwrite_is_immutable, r.wrong_copy, r.created_at, r.modified_at, r.modified_by,
+       r.canread_is_immutable, r.canwrite_is_immutable, r.created_at, r.modified_at, r.modified_by,
        r.signature_count, r.last_signed_at, r.last_signed_by, r.timestamped, r.timestamped_by, r.timestamped_at,
        r.elabid, r.access_key, r.hide_main_text, r.body_format, r.color, r.ordering, r.available,
        r.created_from_kind, r.created_from_id, r.canread_target, r.canwrite_target, {body}
+       EXISTS (SELECT 1 FROM oap.corrections wc WHERE wc.rid = r.rid AND wc.status = 'approved') AS wrong_copy,  -- R104
        (SELECT ri.value FROM oap.record_identifiers ri WHERE ri.rid = r.rid AND ri.state = 'held') AS identifier,  -- lxnum-123
        EXISTS (SELECT 1 FROM oap.pins pn WHERE pn.rid = r.rid AND pn.user_id = :p_uid) AS is_pinned,
        s.title AS status_title, s.color AS status_color, c.title AS category_title, c.color AS category_color,

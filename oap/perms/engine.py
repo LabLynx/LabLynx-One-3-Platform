@@ -133,15 +133,17 @@ def list_filter(p, right=READ, alias="r"):
 
 @sql_fragment
 def _right_copy(p, alias):
-    """reviews()'s condition in sql (R104 (2)): the records that are not a wrong copy, and a wrong copy too for a reviewer.
-    The alias comes through db.ident."""
+    """reviews()'s condition in sql (R104 (2)): the records that are not a wrong copy (no approved correction), and a wrong
+    copy too for a reviewer. The alias comes through db.ident."""
+    a = ident(alias, ALIASES)
+    plain = "NOT EXISTS (SELECT 1 FROM oap.corrections wc WHERE wc.rid = " + a + ".rid AND wc.status = 'approved')"
     if p.acting or p.job or p.limit:
-        return "NOT " + alias + ".wrong_copy"
+        return plain
     if p.is_sysadmin:
         return "TRUE"
     if p.review_teams:
-        return "(NOT %s.wrong_copy OR %s.team_id = ANY(CAST(:p_reviews AS int[])))" % (alias, alias)
-    return "NOT %s.wrong_copy" % alias
+        return "(" + plain + " OR " + a + ".team_id = ANY(CAST(:p_reviews AS int[])))"
+    return plain
 
 
 @sql_fragment
@@ -183,8 +185,8 @@ def job_reach(p, rec):
 def job_filter(p):
     """(SQL condition, params) selecting exactly the records job_reach() allows, on the alias r."""
     if p.only_team is None:
-        return "(r.canwrite_base >= %d AND r.state <> 3 AND NOT r.wrong_copy)" % JOB_BASE, {}
-    return "(r.team_id = :p_only_team AND r.canwrite_base >= %d AND r.state <> 3 AND NOT r.wrong_copy)" % JOB_BASE, {"p_only_team": p.only_team}
+        return "(r.canwrite_base >= %d AND r.state <> 3 AND NOT EXISTS (SELECT 1 FROM oap.corrections wc WHERE wc.rid = r.rid AND wc.status = 'approved'))" % JOB_BASE, {}
+    return "(r.team_id = :p_only_team AND r.canwrite_base >= %d AND r.state <> 3 AND NOT EXISTS (SELECT 1 FROM oap.corrections wc WHERE wc.rid = r.rid AND wc.status = 'approved'))" % JOB_BASE, {"p_only_team": p.only_team}
 
 
 def write_block(p, rec, unlocking=False):

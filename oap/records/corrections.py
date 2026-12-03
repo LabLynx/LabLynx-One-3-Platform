@@ -116,8 +116,6 @@ def decide(tx, p, actor, cid, approve, body):
     why = _text(body, "reason", not approve)
     tx.run("UPDATE oap.corrections SET status = :s, decided_by = :u, decided_at = now(), decision_reason = :why WHERE id = :i",
            s="approved" if approve else "refused", u=p.user_id, why=why, i=cid)
-    if approve:
-        tx.run("UPDATE oap.records SET wrong_copy = true WHERE rid = :r", r=r["rid"])
     kind = {k.id: k for k in K.KINDS.values()}[r["kind_id"]]
     row = {"id": r["record_id"], "rid": r["rid"], "team_id": r["team_id"]}
     _audit(tx, actor, "correction.approve" if approve else "correction.refuse", row, kind,

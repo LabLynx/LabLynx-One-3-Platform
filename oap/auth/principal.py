@@ -71,7 +71,8 @@ def load(tx, user_id, team_id, **extra):
                "AND m.is_admin) AS admin_teams, "
                "ARRAY(SELECT gm.group_id FROM oap.team_group_members gm JOIN oap.team_groups g ON g.id = gm.group_id "
                "JOIN oap.memberships m ON m.team_id = g.team_id AND m.user_id = gm.user_id AND NOT m.is_archived "
-               "WHERE gm.user_id = u.id) AS group_ids "
+               "WHERE gm.user_id = u.id) AS group_ids, "
+               "(SELECT value FROM oap.site_config WHERE name = 'correction_approvers' AND NOT is_secret) AS correction_approvers "
                "FROM oap.users u WHERE u.id = :id", id=user_id)
     if u is None or u["deleted_at"] is not None or u["archived_at"] is not None:
         return None
@@ -80,8 +81,7 @@ def load(tx, user_id, team_id, **extra):
     if not in_standing(u["validated"], u["valid_until"]):
         return None
     # #103 R104 (4): the lab says who approves corrections; with team_admin, a team's administrators review its corrections
-    review = frozenset(u["admin_teams"] or ()) if (u["admin_teams"] and tx.val(
-        "SELECT value FROM oap.site_config WHERE name = 'correction_approvers' AND NOT is_secret") == "team_admin") else frozenset()
+    review = frozenset(u["admin_teams"] or ()) if u["correction_approvers"] == "team_admin" else frozenset()
     return Principal(user_id=u["id"], team_id=team_id, is_sysadmin=bool(u["is_sysadmin"]), review_teams=review,
                      write_exempt=bool(u["write_exempt"]),
                      member_teams=frozenset(u["member_teams"] or ()),
