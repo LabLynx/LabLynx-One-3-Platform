@@ -1,0 +1,1230 @@
+{
+ "_what": "#9 R81's worked examples: each formula, over the fields given, gives exactly this answer (the field's stored value, and for an answer with no number its state, the missing inputs, and how many entries were left out). LabLynx OAP's evaluator (oap/records/evaluator.py) passes every one (tests/unit/test_calculated_fields_evaluator.py); any other engine that works out these formulas, the Notebook's included, must pass the same set. 'entered' false is a record with no value entered yet (#9 R24). 'linked' gives the frozen copy of a linked value, or 'unavailable'. 'groups' puts fields in a named field group. 'out_type' is the calculated field's own type (number when not given).",
+ "spec": "#9 v10 (R24, R25, R26, R63, R77; R81's worked examples)",
+ "examples": [
+  {
+   "id": "WE-01",
+   "requirement": "#9 R56, R63",
+   "formula": "Peak force * 1000 / Cross-sectional area -> MPa, 1 dp",
+   "fields": {
+    "Peak force": {
+     "type": "number",
+     "value": "12",
+     "unit": "kN"
+    },
+    "Cross-sectional area": {
+     "type": "number",
+     "value": "48",
+     "unit": "mm²"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "250.0"
+   }
+  },
+  {
+   "id": "WE-02",
+   "requirement": "#9 R24",
+   "formula": "Peak force * 1000 / Cross-sectional area -> MPa, 1 dp",
+   "fields": {
+    "Peak force": {
+     "type": "number",
+     "value": ""
+    },
+    "Cross-sectional area": {
+     "type": "number",
+     "value": ""
+    }
+   },
+   "entered": false,
+   "answer": {
+    "value": null,
+    "state": "not started"
+   },
+   "why": "nothing entered yet: its own state, never 0 and never 'Missing value'"
+  },
+  {
+   "id": "WE-03",
+   "requirement": "#9 R24",
+   "formula": "Peak force * 1000 / Cross-sectional area -> MPa, 1 dp",
+   "fields": {
+    "Peak force": {
+     "type": "number",
+     "value": "12"
+    },
+    "Cross-sectional area": {
+     "type": "number",
+     "value": "48"
+    }
+   },
+   "entered": false,
+   "answer": {
+    "value": null,
+    "state": "not started"
+   },
+   "why": "template defaults and values the system filled in are not entered values"
+  },
+  {
+   "id": "WE-04",
+   "requirement": "#9 R25",
+   "formula": "Peak force * 1000 / Cross-sectional area -> MPa, 1 dp",
+   "fields": {
+    "Peak force": {
+     "type": "number",
+     "value": "12"
+    },
+    "Cross-sectional area": {
+     "type": "number",
+     "value": ""
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": null,
+    "state": "missing",
+    "inputs": [
+     "Cross-sectional area"
+    ]
+   }
+  },
+  {
+   "id": "WE-05",
+   "requirement": "#9 R25",
+   "formula": "Peak force * 1000 / Cross-sectional area -> MPa, 1 dp",
+   "fields": {
+    "Peak force": {
+     "type": "number",
+     "value": ""
+    },
+    "Cross-sectional area": {
+     "type": "number",
+     "value": ""
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": null,
+    "state": "missing",
+    "inputs": [
+     "Peak force",
+     "Cross-sectional area"
+    ]
+   },
+   "why": "every missing input is named, in reading order"
+  },
+  {
+   "id": "WE-06",
+   "requirement": "#9 R25",
+   "formula": "Width * 2 -> 2 dp",
+   "fields": {
+    "Width": {
+     "type": "number",
+     "value": "0"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "0.00"
+   },
+   "why": "a zero the person typed is a zero"
+  },
+  {
+   "id": "WE-07",
+   "requirement": "#9 R25",
+   "formula": "Width * 2 -> 2 dp",
+   "fields": {
+    "Width": {
+     "type": "number",
+     "value": "abc"
+    },
+    "Thickness": {
+     "type": "number",
+     "value": "5"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": null,
+    "state": "missing",
+    "inputs": [
+     "Width"
+    ]
+   },
+   "why": "a number field holds only a number; anything else is no value"
+  },
+  {
+   "id": "WE-08",
+   "requirement": "#9 R26",
+   "formula": "Peak force / Gauge length",
+   "fields": {
+    "Peak force": {
+     "type": "number",
+     "value": "100"
+    },
+    "Gauge length": {
+     "type": "number",
+     "value": "0"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "Error, Div/0"
+   }
+  },
+  {
+   "id": "WE-09",
+   "requirement": "#9 R26, R25",
+   "formula": "Peak force / Gauge length",
+   "fields": {
+    "Peak force": {
+     "type": "number",
+     "value": "100"
+    },
+    "Gauge length": {
+     "type": "number",
+     "value": ""
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": null,
+    "state": "missing",
+    "inputs": [
+     "Gauge length"
+    ]
+   },
+   "why": "a blank divisor is missing, not a division by zero"
+  },
+  {
+   "id": "WE-10",
+   "requirement": "#9 R63",
+   "formula": "Peak force / Gauge length -> 3 dp",
+   "fields": {
+    "Peak force": {
+     "type": "number",
+     "value": "10"
+    },
+    "Gauge length": {
+     "type": "number",
+     "value": "3"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "3.333"
+   }
+  },
+  {
+   "id": "WE-11",
+   "requirement": "#9 R63",
+   "formula": "Peak force / Gauge length -> 0 dp",
+   "fields": {
+    "Peak force": {
+     "type": "number",
+     "value": "10"
+    },
+    "Gauge length": {
+     "type": "number",
+     "value": "3"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "3"
+   }
+  },
+  {
+   "id": "WE-12",
+   "requirement": "#9 R63",
+   "formula": "Peak force / Gauge length",
+   "fields": {
+    "Peak force": {
+     "type": "number",
+     "value": "1"
+    },
+    "Gauge length": {
+     "type": "number",
+     "value": "3"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "0.3333333333333333"
+   },
+   "why": "no decimal places: written as JavaScript writes the number"
+  },
+  {
+   "id": "WE-13",
+   "requirement": "#9 R63",
+   "formula": "Width * 1 -> 2 dp",
+   "fields": {
+    "Width": {
+     "type": "number",
+     "value": "0.125"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "0.13"
+   },
+   "why": "toFixed: the exact binary value, a half going up"
+  },
+  {
+   "id": "WE-14",
+   "requirement": "#9 R63",
+   "formula": "Width * 1 -> 2 dp",
+   "fields": {
+    "Width": {
+     "type": "number",
+     "value": "1.005"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "1.00"
+   },
+   "why": "1.005 is just under 1.005 in binary"
+  },
+  {
+   "id": "WE-15",
+   "requirement": "#9 R56",
+   "formula": "(Length at break - Gauge length) / Gauge length * 100 -> %, 1 dp",
+   "fields": {
+    "Length at break": {
+     "type": "number",
+     "value": "60"
+    },
+    "Gauge length": {
+     "type": "number",
+     "value": "50"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "20.0"
+   }
+  },
+  {
+   "id": "WE-16",
+   "requirement": "#9 R35",
+   "formula": "(Length at break - Gauge length) / Gauge length * 100 -> %, 1 dp",
+   "fields": {
+    "Length at break": {
+     "type": "number",
+     "value": "6",
+     "unit": "cm"
+    },
+    "Gauge length": {
+     "type": "number",
+     "value": "50",
+     "unit": "mm"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "20.0"
+   },
+   "why": "cm brought to mm, the unit of the formula's first length input"
+  },
+  {
+   "id": "WE-17",
+   "requirement": "#9 R67",
+   "formula": "Mass A + Mass B -> g",
+   "fields": {
+    "Mass A": {
+     "type": "number",
+     "value": "1",
+     "unit": "G"
+    },
+    "Mass B": {
+     "type": "number",
+     "value": "500",
+     "unit": "MG"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "1.5"
+   },
+   "why": "case and spaces don't matter"
+  },
+  {
+   "id": "WE-18",
+   "requirement": "#9 R37",
+   "formula": "Thick A + Thick B",
+   "fields": {
+    "Thick A": {
+     "type": "number",
+     "value": "1",
+     "unit": "MM"
+    },
+    "Thick B": {
+     "type": "number",
+     "value": "2",
+     "unit": "mm"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "3"
+   },
+   "why": "MM could be millimetres or millimolar: not converted, plain numbers used"
+  },
+  {
+   "id": "WE-19",
+   "requirement": "#9 R36",
+   "formula": "Conc A + Conc B",
+   "fields": {
+    "Conc A": {
+     "type": "number",
+     "value": "1",
+     "unit": "mM"
+    },
+    "Conc B": {
+     "type": "number",
+     "value": "1",
+     "unit": "mg/mL"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "2"
+   },
+   "why": "molar is never converted into mass per volume"
+  },
+  {
+   "id": "WE-20",
+   "requirement": "#9 R35",
+   "formula": "Temp A - Temp B -> 1 dp",
+   "fields": {
+    "Temp A": {
+     "type": "number",
+     "value": "100",
+     "unit": "°C"
+    },
+    "Temp B": {
+     "type": "number",
+     "value": "212",
+     "unit": "°F"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "0.0"
+   }
+  },
+  {
+   "id": "WE-21",
+   "requirement": "#9 R15, R77",
+   "formula": "total of La (ppm), Ce (ppm)",
+   "fields": {
+    "La (ppm)": {
+     "type": "text",
+     "value": "36.3"
+    },
+    "Ce (ppm)": {
+     "type": "text",
+     "value": "36.5"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "72.8"
+   }
+  },
+  {
+   "id": "WE-22",
+   "requirement": "#9 R77",
+   "formula": "total of La (ppm), Ce (ppm)",
+   "fields": {
+    "La (ppm)": {
+     "type": "text",
+     "value": "<0.01"
+    },
+    "Ce (ppm)": {
+     "type": "text",
+     "value": "5"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "5",
+    "left_out": 1,
+    "entries": 2
+   }
+  },
+  {
+   "id": "WE-23",
+   "requirement": "#9 R77",
+   "formula": "average of La (ppm), Ce (ppm)",
+   "fields": {
+    "La (ppm)": {
+     "type": "text",
+     "value": "<0.01"
+    },
+    "Ce (ppm)": {
+     "type": "text",
+     "value": "5"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "5",
+    "left_out": 1,
+    "entries": 2
+   },
+   "why": "the average divides by how many entries were numbers"
+  },
+  {
+   "id": "WE-24",
+   "requirement": "#9 R77, R25",
+   "formula": "total of La (ppm), Ce (ppm)",
+   "fields": {
+    "La (ppm)": {
+     "type": "text",
+     "value": ""
+    },
+    "Ce (ppm)": {
+     "type": "text",
+     "value": "5"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": null,
+    "state": "missing",
+    "inputs": [
+     "La (ppm)"
+    ]
+   },
+   "why": "a blank entry is never counted as zero, and the left-out note goes"
+  },
+  {
+   "id": "WE-25-total",
+   "requirement": "#9 R77, R26",
+   "formula": "total of La (ppm), Ce (ppm)",
+   "fields": {
+    "La (ppm)": {
+     "type": "text",
+     "value": "<0.01"
+    },
+    "Ce (ppm)": {
+     "type": "text",
+     "value": "n/a"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": null,
+    "state": "no numbers",
+    "left_out": 2,
+    "entries": 2
+   }
+  },
+  {
+   "id": "WE-25-average",
+   "requirement": "#9 R77, R26",
+   "formula": "average of La (ppm), Ce (ppm)",
+   "fields": {
+    "La (ppm)": {
+     "type": "text",
+     "value": "<0.01"
+    },
+    "Ce (ppm)": {
+     "type": "text",
+     "value": "n/a"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "Error, Div/0",
+    "left_out": 2,
+    "entries": 2
+   }
+  },
+  {
+   "id": "WE-25-minimum",
+   "requirement": "#9 R77, R26",
+   "formula": "minimum of La (ppm), Ce (ppm)",
+   "fields": {
+    "La (ppm)": {
+     "type": "text",
+     "value": "<0.01"
+    },
+    "Ce (ppm)": {
+     "type": "text",
+     "value": "n/a"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": null,
+    "state": "no numbers",
+    "left_out": 2,
+    "entries": 2
+   }
+  },
+  {
+   "id": "WE-25-maximum",
+   "requirement": "#9 R77, R26",
+   "formula": "maximum of La (ppm), Ce (ppm)",
+   "fields": {
+    "La (ppm)": {
+     "type": "text",
+     "value": "<0.01"
+    },
+    "Ce (ppm)": {
+     "type": "text",
+     "value": "n/a"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": null,
+    "state": "no numbers",
+    "left_out": 2,
+    "entries": 2
+   }
+  },
+  {
+   "id": "WE-26-total",
+   "requirement": "#9 R25, R77",
+   "formula": "total of A, B",
+   "fields": {
+    "A": {
+     "type": "number",
+     "value": "0"
+    },
+    "B": {
+     "type": "number",
+     "value": "5"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "5"
+   },
+   "why": "a typed 0 is a number"
+  },
+  {
+   "id": "WE-26-average",
+   "requirement": "#9 R25, R77",
+   "formula": "average of A, B",
+   "fields": {
+    "A": {
+     "type": "number",
+     "value": "0"
+    },
+    "B": {
+     "type": "number",
+     "value": "5"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "2.5"
+   },
+   "why": "a typed 0 is a number"
+  },
+  {
+   "id": "WE-26-minimum",
+   "requirement": "#9 R25, R77",
+   "formula": "minimum of A, B",
+   "fields": {
+    "A": {
+     "type": "number",
+     "value": "0"
+    },
+    "B": {
+     "type": "number",
+     "value": "5"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "0"
+   },
+   "why": "a typed 0 is a number"
+  },
+  {
+   "id": "WE-26-maximum",
+   "requirement": "#9 R25, R77",
+   "formula": "maximum of A, B",
+   "fields": {
+    "A": {
+     "type": "number",
+     "value": "0"
+    },
+    "B": {
+     "type": "number",
+     "value": "5"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "5"
+   },
+   "why": "a typed 0 is a number"
+  },
+  {
+   "id": "WE-27-total",
+   "requirement": "#9 R25, R77",
+   "formula": "total of A, B",
+   "fields": {
+    "A": {
+     "type": "number",
+     "value": ""
+    },
+    "B": {
+     "type": "number",
+     "value": "5"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": null,
+    "state": "missing",
+    "inputs": [
+     "A"
+    ]
+   }
+  },
+  {
+   "id": "WE-27-average",
+   "requirement": "#9 R25, R77",
+   "formula": "average of A, B",
+   "fields": {
+    "A": {
+     "type": "number",
+     "value": ""
+    },
+    "B": {
+     "type": "number",
+     "value": "5"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": null,
+    "state": "missing",
+    "inputs": [
+     "A"
+    ]
+   }
+  },
+  {
+   "id": "WE-27-minimum",
+   "requirement": "#9 R25, R77",
+   "formula": "minimum of A, B",
+   "fields": {
+    "A": {
+     "type": "number",
+     "value": ""
+    },
+    "B": {
+     "type": "number",
+     "value": "5"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": null,
+    "state": "missing",
+    "inputs": [
+     "A"
+    ]
+   }
+  },
+  {
+   "id": "WE-27-maximum",
+   "requirement": "#9 R25, R77",
+   "formula": "maximum of A, B",
+   "fields": {
+    "A": {
+     "type": "number",
+     "value": ""
+    },
+    "B": {
+     "type": "number",
+     "value": "5"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": null,
+    "state": "missing",
+    "inputs": [
+     "A"
+    ]
+   }
+  },
+  {
+   "id": "WE-28",
+   "requirement": "#9 R16",
+   "formula": "total of group \"Layers\" -> µm, 1 dp",
+   "fields": {
+    "Layer 1": {
+     "type": "number",
+     "value": "12"
+    },
+    "Layer 2": {
+     "type": "number",
+     "value": "18"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "30.0"
+   },
+   "groups": {
+    "Layers": [
+     "Layer 1",
+     "Layer 2"
+    ]
+   }
+  },
+  {
+   "id": "WE-29",
+   "requirement": "#9 R16",
+   "formula": "total of group \"Layers\" -> µm, 1 dp",
+   "fields": {
+    "Layer 1": {
+     "type": "number",
+     "value": "12"
+    },
+    "Layer 2": {
+     "type": "number",
+     "value": "18"
+    },
+    "Layer 3": {
+     "type": "number",
+     "value": "5"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "35.0"
+   },
+   "groups": {
+    "Layers": [
+     "Layer 1",
+     "Layer 2",
+     "Layer 3"
+    ]
+   },
+   "why": "a field added to the group later counts without the formula changing"
+  },
+  {
+   "id": "WE-30",
+   "requirement": "#9 R16, R25",
+   "formula": "total of group \"Layers\"",
+   "fields": {
+    "Layer 1": {
+     "type": "number",
+     "value": "12"
+    },
+    "Layer 2": {
+     "type": "number",
+     "value": ""
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": null,
+    "state": "missing",
+    "inputs": [
+     "Layer 2"
+    ]
+   },
+   "groups": {
+    "Layers": [
+     "Layer 1",
+     "Layer 2"
+    ]
+   }
+  },
+  {
+   "id": "WE-31",
+   "requirement": "#9 R32",
+   "formula": "days from Sample received to Test date -> days, 0 dp",
+   "fields": {
+    "Sample received": {
+     "type": "date",
+     "value": "2026-08-01"
+    },
+    "Test date": {
+     "type": "date",
+     "value": "2026-08-25"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "24"
+   }
+  },
+  {
+   "id": "WE-32",
+   "requirement": "#9 R32, R25",
+   "formula": "days from Sample received to Test date -> days, 0 dp",
+   "fields": {
+    "Sample received": {
+     "type": "date",
+     "value": "2026-08-01"
+    },
+    "Test date": {
+     "type": "date",
+     "value": ""
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": null,
+    "state": "missing",
+    "inputs": [
+     "Test date"
+    ]
+   },
+   "why": "a missing date is missing, never 1970"
+  },
+  {
+   "id": "WE-33",
+   "requirement": "#9 R32",
+   "formula": "Sample received plus 30 days",
+   "fields": {
+    "Sample received": {
+     "type": "date",
+     "value": "2026-08-01"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "2026-08-31"
+   },
+   "out_type": "date"
+  },
+  {
+   "id": "WE-34",
+   "requirement": "#9 R32",
+   "formula": "Sample received minus 1 days",
+   "fields": {
+    "Sample received": {
+     "type": "date",
+     "value": "2026-03-01"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "2026-02-28"
+   },
+   "out_type": "date"
+  },
+  {
+   "id": "WE-35",
+   "requirement": "#9 R31",
+   "formula": "if Width >= 5 then \"Pass\" else \"Fail\"",
+   "fields": {
+    "Width": {
+     "type": "number",
+     "value": "7"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "Pass"
+   },
+   "out_type": "text"
+  },
+  {
+   "id": "WE-36",
+   "requirement": "#9 R31",
+   "formula": "if Width >= 5 then \"Pass\" else \"Fail\"",
+   "fields": {
+    "Width": {
+     "type": "number",
+     "value": "2"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "Fail"
+   },
+   "out_type": "text"
+  },
+  {
+   "id": "WE-37",
+   "requirement": "#9 R31, R25",
+   "formula": "if Width >= 5 then \"Pass\" else \"Fail\"",
+   "fields": {
+    "Width": {
+     "type": "number",
+     "value": ""
+    },
+    "Other": {
+     "type": "number",
+     "value": "1"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": null,
+    "state": "missing",
+    "inputs": [
+     "Width"
+    ]
+   },
+   "out_type": "text"
+  },
+  {
+   "id": "WE-38",
+   "requirement": "#9 R33",
+   "formula": "Specimen ID + \"-\" + Width",
+   "fields": {
+    "Specimen ID": {
+     "type": "text",
+     "value": "TS"
+    },
+    "Width": {
+     "type": "number",
+     "value": "3"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "TS-3"
+   },
+   "out_type": "text"
+  },
+  {
+   "id": "WE-39",
+   "requirement": "#9 R33, R78",
+   "formula": "La (ppm) + Ce (ppm)",
+   "fields": {
+    "La (ppm)": {
+     "type": "text",
+     "value": "36.3"
+    },
+    "Ce (ppm)": {
+     "type": "text",
+     "value": "36.5"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "36.336.5"
+   },
+   "out_type": "text",
+   "why": "+ joins two text fields"
+  },
+  {
+   "id": "WE-40",
+   "requirement": "#9 R38, R58",
+   "formula": "if Tensile strength >= Material > Minimum tensile strength then \"Pass\" else \"Fail\"",
+   "fields": {
+    "Tensile strength": {
+     "type": "number",
+     "value": "300"
+    },
+    "Material": {
+     "type": "items",
+     "value": "5"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "Pass"
+   },
+   "linked": {
+    "Material > Minimum tensile strength": "250"
+   },
+   "out_type": "text"
+  },
+  {
+   "id": "WE-41",
+   "requirement": "#9 R38, R58",
+   "formula": "Specimen ID + \"-\" + Material > Material code",
+   "fields": {
+    "Specimen ID": {
+     "type": "text",
+     "value": "TS-2603"
+    },
+    "Material": {
+     "type": "items",
+     "value": "5"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "TS-2603-6061-T6"
+   },
+   "linked": {
+    "Material > Material code": "6061-T6"
+   },
+   "out_type": "text",
+   "why": "a linked value that only starts with digits is text"
+  },
+  {
+   "id": "WE-42",
+   "requirement": "#9 R40",
+   "formula": "Material > Minimum tensile strength * 2",
+   "fields": {
+    "Material": {
+     "type": "items",
+     "value": "5"
+    },
+    "Width": {
+     "type": "number",
+     "value": "1"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": null,
+    "state": "unavailable"
+   },
+   "linked": {
+    "Material > Minimum tensile strength": "unavailable"
+   }
+  },
+  {
+   "id": "WE-43",
+   "requirement": "#9 R15",
+   "formula": "round Width / 3 to 2 dp",
+   "fields": {
+    "Width": {
+     "type": "number",
+     "value": "10"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "3.33"
+   }
+  },
+  {
+   "id": "WE-44",
+   "requirement": "#9 R15",
+   "formula": "Width * 1 -> 2 dp",
+   "fields": {
+    "Width": {
+     "type": "number",
+     "value": "-0.001"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "-0.00"
+   },
+   "why": "toFixed keeps the sign of a negative"
+  },
+  {
+   "id": "WE-45",
+   "requirement": "#9 R14",
+   "formula": "Width * 1000 / 2",
+   "fields": {
+    "Width": {
+     "type": "number",
+     "value": "1.5"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "750"
+   }
+  },
+  {
+   "id": "WE-46",
+   "requirement": "#9 R56",
+   "formula": "Cross-sectional area * 2",
+   "fields": {
+    "Cross-sectional area": {
+     "type": "number",
+     "value": "4"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "8"
+   },
+   "why": "a hyphen with no spaces is part of a name"
+  },
+  {
+   "id": "WE-47",
+   "requirement": "#9 R56",
+   "formula": "Length at break - Gauge length",
+   "fields": {
+    "Length at break": {
+     "type": "number",
+     "value": "60"
+    },
+    "Gauge length": {
+     "type": "number",
+     "value": "50"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "10"
+   }
+  },
+  {
+   "id": "WE-48",
+   "requirement": "#9 R25, R26",
+   "formula": "A / B + C",
+   "fields": {
+    "A": {
+     "type": "number",
+     "value": "1"
+    },
+    "B": {
+     "type": "number",
+     "value": "0"
+    },
+    "C": {
+     "type": "number",
+     "value": ""
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": null,
+    "state": "missing",
+    "inputs": [
+     "C"
+    ]
+   },
+   "why": "no number at all comes before a division by zero"
+  },
+  {
+   "id": "WE-49",
+   "requirement": "#9 R81",
+   "formula": "Width * 0.1 + Width * 0.2",
+   "fields": {
+    "Width": {
+     "type": "number",
+     "value": "1"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "0.30000000000000004"
+   },
+   "why": "binary arithmetic, as the page does it"
+  },
+  {
+   "id": "WE-50",
+   "requirement": "#9 R81",
+   "formula": "Width * 1",
+   "fields": {
+    "Width": {
+     "type": "number",
+     "value": "1e21"
+    }
+   },
+   "entered": true,
+   "answer": {
+    "value": "1e+21"
+   }
+  }
+ ]
+}
