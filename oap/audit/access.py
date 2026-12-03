@@ -148,7 +148,7 @@ ROUTES = {
         "/api/v2/oap/access-grants/{grant_id}", "/api/v2/oap/addresses", "/api/v2/oap/apikeys",
         "/api/v2/oap/application-tickets/start", "/api/v2/oap/audit/verify", "/api/v2/oap/files-check",
         "/api/v2/oap/health", "/api/v2/oap/identifier-scope", "/api/v2/oap/identifiers",
-        "/api/v2/oap/identifiers/history", "/api/v2/oap/installation-write-lock", "/api/v2/oap/jobs",
+        "/api/v2/oap/identifiers/history", "/api/v2/oap/installation-write-lock", "/api/v2/oap/jobs", "/api/v2/oap/notices",
         "/api/v2/oap/outside-addresses", "/api/v2/oap/packages",
         "/api/v2/oap/packages/{package_id}", "/api/v2/oap/packages/{package_id}/archive", "/api/v2/oap/reported",
         "/api/v2/oap/session", "/api/v2/oap/sessions", "/api/v2/oap/site/assets/{name}", "/api/v2/oap/store",

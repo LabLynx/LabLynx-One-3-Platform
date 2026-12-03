@@ -42,3 +42,76 @@ def test_an_unset_zone_is_utc_and_the_end_date_text_says_so():
         assert standing.end_date_text(dt.date(2027, 1, 31)) == "2027-01-31 (UTC)"
     finally:
         timefmt._tz["zone"] = before
+
+
+# ------------------------------------------------------------------------------------------- (4) warnings
+import itertools  # noqa: E402
+
+from test_account_standing import _person, app, browser, cfg, idp  # noqa: E402,F401
+
+_k = itertools.count(1)
+
+
+def _ending_person(pool, cfg, world, days):
+    uid, cookie, key = _person(pool, cfg, world, valid_until=timefmt.today() + dt.timedelta(days=days))
+    return uid, key
+
+
+def _count(pool, uid):
+    with pool.tx() as tx:
+        return tx.all("SELECT days FROM oap.end_date_warnings WHERE user_id = :u ORDER BY days DESC", u=uid)
+
+
+def test_a_warning_is_made_at_30_and_at_7_days_from_the_stored_date_and_each_only_once(pool, cfg, world):
+    far, _ = _ending_person(pool, cfg, world, 45)
+    mid, _ = _ending_person(pool, cfg, world, 30)
+    near, _ = _ending_person(pool, cfg, world, 7)
+    with pool.tx() as tx:
+        standing.warn_due(tx)
+        standing.warn_due(tx)                                   # again: nothing new
+    assert _count(pool, far) == [] and [r["days"] for r in _count(pool, mid)] == [30]
+    assert [r["days"] for r in _count(pool, near)] == [7]
+    with pool.tx() as tx:                                       # the day the mid account is 7 days away: its second warning
+        standing.warn_due(tx, today=timefmt.today() + dt.timedelta(days=23))
+        standing.warn_due(tx, today=timefmt.today() + dt.timedelta(days=24))
+    assert [r["days"] for r in _count(pool, mid)] == [30, 7]
+    rows = _audit(pool, "user.end_date_warning")
+    mine = [r for r in rows if r["detail"]["userid"] in (mid, near)]
+    assert sorted((r["detail"]["userid"], r["detail"]["days"]) for r in mine) == sorted([(mid, 30), (mid, 7), (near, 7)])
+
+
+def test_the_person_sees_one_notice_at_their_next_sign_in_and_marking_it_seen_ends_it(app, pool, cfg, world):
+    uid, key = _ending_person(pool, cfg, world, 20)
+    b = browser(app)
+    h = {"Authorization": key}
+    n = b.get("/api/v2/oap/notices", headers=h).json()["notices"]
+    assert len(n) == 1 and n[0]["days"] == 30 and n[0]["zone"] == standing.zone_label()
+    assert n[0]["valid_until"] in n[0]["message"] and standing.zone_label() in n[0]["message"]
+    r = b.post("/api/v2/oap/notices/seen", headers=h, json={"ids": [n[0]["id"]]})
+    assert r.status_code == 200 and r.json() == {"marked": 1}
+    assert b.get("/api/v2/oap/notices", headers=h).json()["notices"] == []
+
+
+def test_a_changed_end_date_is_a_new_end_date_with_its_own_warning(app, pool, cfg, world):
+    uid, key = _ending_person(pool, cfg, world, 20)
+    with pool.tx() as tx:
+        standing.warn_due(tx)
+        tx.run("UPDATE oap.end_date_warnings SET notice_shown_at = now() WHERE user_id = :u", u=uid)
+        tx.run("UPDATE oap.users SET valid_until = valid_until + 5 WHERE id = :u", u=uid)
+    assert browser(app).get("/api/v2/oap/notices", headers={"Authorization": key}).json()["notices"][0]["days"] == 30
+
+
+def test_the_site_administrators_see_the_warned_accounts_on_overview_and_nobody_else_does(app, client, pool, cfg, world):
+    uid, key = _ending_person(pool, cfg, world, 3)
+    r = client.get("/api/v2/oap/health", headers=world.h("sys"))
+    assert r.status_code == 200
+    mine = [a for a in r.json()["accounts_ending"] if a["userid"] == uid]
+    assert mine and mine[0]["warned_days"] == 7 and mine[0]["days_left"] == 3
+    assert client.get("/api/v2/oap/health", headers={"Authorization": key}).status_code == 403
+
+
+def test_an_ordinary_request_makes_the_warnings_by_itself(app, pool, cfg, world):
+    uid, key = _ending_person(pool, cfg, world, 10)
+    app.state.pool._warned = None
+    assert browser(app).get("/api/v2/users/me", headers={"Authorization": key}).status_code == 200
+    assert [r["days"] for r in _count(pool, uid)] == [30]

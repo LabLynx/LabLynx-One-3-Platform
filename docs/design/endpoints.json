@@ -2722,13 +2722,13 @@
   "summary": "Whether the installation is healthy",
   "params": "",
   "body": "",
-  "response": "{ok, checks: {database, migrations, file_store, api_key_pepper, secret_sealing_key}, audit_copy: {last_result, last_result_at, reason, anchor_note, restore_records, uncopied_checkpoints, last_copy_try_ok, newest_copy_at, update_hold}}, each check \"ok\" or a reason; secret_sealing_key is named but not counted in ok (D.2760); audit_copy is shown and never counted in ok (#103 R88 (5))",
+  "response": "{ok, checks: {database, migrations, file_store, api_key_pepper, secret_sealing_key}, accounts_ending: [{userid, email, valid_until, zone, days_left, warned_days}], audit_copy: {last_result, last_result_at, reason, anchor_note, restore_records, uncopied_checkpoints, last_copy_try_ok, newest_copy_at, update_hold}}, each check \"ok\" or a reason; secret_sealing_key is named but not counted in ok (D.2760); audit_copy is shown and never counted in ok (#103 R88 (5))",
   "codes": "200,401,403",
   "perm": "sysadmin",
   "probes": [
    "oap.site-health"
   ],
-  "notes": "#110 R4. The same four checks as /readyz, answered from anywhere. 200 even when ok is false, because the question was answered.",
+  "notes": "#110 R4. The same four checks as /readyz, answered from anywhere. 200 even when ok is false, because the question was answered. accounts_ending (#103 R113 (4)) lists the accounts warned of an end date, soonest first; the warnings are made from the stored dates by this request if they are due.",
   "caps": [],
   "family": "X",
   "lock": "open",
@@ -4013,6 +4013,41 @@
   "id": "X-54",
   "method": "PUT",
   "path": "/api/v2/oap/installation-write-lock",
+  "lock": "open"
+ },
+ {
+  "id": "X-60",
+  "method": "GET",
+  "path": "/api/v2/oap/notices",
+  "summary": "Your notices not yet shown: a warning that your account's end date is near",
+  "params": "",
+  "body": "",
+  "response": "{notices: [{id, kind, days (30 or 7), valid_until, zone, days_left, message}]}",
+  "codes": "200,401",
+  "perm": "session or key (the person's own notices)",
+  "probes": [],
+  "notes": "#103 R113 (4). Listed as an addition in the 1.x promise (R91 (3)). The warnings 30 days and 7 days before an end date are made from the stored dates by the first request on or after their day, read in the installation's time zone, so no job or mail has to work. A notice is shown until the person marks it seen (X-61). Write lock: a read, open.",
+  "caps": [],
+  "family": "X",
+  "act_for": false,
+  "lock": "open",
+  "access": "none"
+ },
+ {
+  "id": "X-61",
+  "method": "POST",
+  "path": "/api/v2/oap/notices/seen",
+  "summary": "Mark notices as shown, so each is shown once",
+  "params": "",
+  "body": "{ids: [notice numbers]}",
+  "response": "{marked}",
+  "codes": "200,400,401",
+  "perm": "session or key (the person's own notices)",
+  "probes": [],
+  "notes": "#103 R113 (4). Listed as an addition in the 1.x promise (R91 (3)). Changes only the person's notice state, never customer data. Write lock: open.",
+  "caps": [],
+  "family": "X",
+  "act_for": false,
   "lock": "open"
  }
 ]

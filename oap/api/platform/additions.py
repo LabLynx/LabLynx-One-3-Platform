@@ -232,8 +232,11 @@ def health(request: Request, c: Ctx = Depends(ctx)):
     from ... import writelock
     # The installation write lock (#103 R115 (7)): whether it is on, and the time writes end or ended, that no time is set,
     # or that it can't be read. Nothing else about it. Shown, never part of ok.
+    from ...people import standing
+    with c.pool.tx() as tx:
+        accounts_ending = standing.ending(tx)      # #103 R113 (4): the site administrators' list of warned accounts
     return {"ok": ok, "checks": checks, "audit_copy": audit_copy,
-            "write_lock": writelock.health(c.pool, c.settings)}
+            "write_lock": writelock.health(c.pool, c.settings), "accounts_ending": accounts_ending}
 
 
 @router.get("/jobs", summary="The background work: jobs by state, the schedules and the newest jobs (sysadmin)")
@@ -321,6 +324,25 @@ def session_activity(request: Request, c: Ctx = Depends(ctx)):
     with c.pool.tx() as tx:
         accepted, until = sessions.activity(tx, cookie)
     return {"accepted": 1 if accepted else 0, "expires_at": timefmt.out(until), "expires_in": sessions.expires_in(until)}
+
+
+@router.get("/notices", summary="Your notices not yet shown: a warning that your account's end date is near (once each)")
+def notices(c: Ctx = Depends(ctx)):
+    """#103 R113 (4): the person's notice at their next sign-in, made from the stored dates, never from mail or a job."""
+    from ...people import standing
+    with c.pool.tx() as tx:
+        return {"notices": standing.notices(tx, c.principal.user_id)}
+
+
+@router.post("/notices/seen", summary="Mark notices as shown, so each is shown once")
+@lock_open
+def notices_seen(c: Ctx = Depends(ctx), body: Any = Body(None)):
+    from ...people import standing
+    ids = (body or {}).get("ids") if isinstance(body, dict) else None
+    if not isinstance(ids, list) or not all(isinstance(i, int) and not isinstance(i, bool) for i in ids):
+        raise errors.bad("Incorrect value for ids: a list of notice numbers")
+    with c.pool.tx() as tx:
+        return {"marked": standing.notices_seen(tx, c.principal.user_id, ids)}
 
 
 @router.patch("/session", summary="Switch the session's current team")

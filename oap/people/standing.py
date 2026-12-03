@@ -75,3 +75,82 @@ def note_zone(pool, zone_name):
         audit.write(tx, audit.Actor(kind="system"), "config.update", target="installation_timezone", old=old,
                     new=zone_name, detail={"by": "start", "end_dates_moved": False})
         return old, zone_name
+
+
+# WARNINGS BEFORE AN END DATE (R113 (4), (5)). Made from the stored dates by the first request on or after their day, read in
+# the installation's time zone, so no job and no mail server has to work. An account whose end date is 7 days or less away
+# gets the 7-day warning, any other within 30 days the 30-day one; each, for one end date, once (oap.end_date_warnings,
+# migration 0034). Each warning is one audit row (the system, the account, the end date and the distance). The person's
+# notice is shown at their next sign-in (notices, then notices_seen); the site administrators see the account in ending().
+WARN_DAYS = (30, 7)
+WARN_EVERY = 60            # seconds between the sweeps a request starts; a route that shows warnings makes its own
+
+
+def warn_due(tx, today=None):
+    """Make the warnings that are due. Returns the (user, end date, days) made now."""
+    from ..audit import writer as audit
+    today = today or timefmt.today()
+    made = tx.rows(
+        "INSERT INTO oap.end_date_warnings (user_id, valid_until, days) "
+        "SELECT u.id, u.valid_until, CASE WHEN u.valid_until - CAST(:t AS date) <= 7 THEN 7 ELSE 30 END "
+        "FROM oap.users u WHERE u.valid_until BETWEEN CAST(:t AS date) AND CAST(:t AS date) + 30 AND u.validated "
+        "AND u.deleted_at IS NULL AND u.archived_at IS NULL "
+        "ON CONFLICT ON CONSTRAINT end_date_warnings_once DO NOTHING RETURNING user_id, valid_until, days", t=today)
+    for uid, until, days in made:
+        audit.write(tx, audit.Actor(kind="system"), "user.end_date_warning", target="valid_until", new=until.isoformat(),
+                    detail={"userid": uid, "days": days, "zone": zone_label()})
+    return [tuple(r) for r in made]
+
+
+def maybe_warn(pool, now=None):
+    """What a request starts: the sweep, at most once a minute for this pool and again whenever the date changes. Never
+    raises: a request does not fail because a warning could not be made; the next one makes it."""
+    import time
+    today = timefmt.today()
+    last = getattr(pool, "_warned", None)
+    now = time.monotonic() if now is None else now
+    if last is not None and last[1] == today and now - last[0] < WARN_EVERY:
+        return False
+    pool._warned = (now, today)
+    try:
+        with pool.tx() as tx:
+            warn_due(tx, today)
+    except Exception:  # noqa: BLE001
+        pool._warned = None
+        return False
+    return True
+
+
+def _notice(r, today):
+    left = (r["valid_until"] - today).days
+    return {"id": r["id"], "kind": "end_date", "days": r["days"], "valid_until": r["valid_until"].isoformat(),
+            "zone": zone_label(), "days_left": left,
+            "message": "Your account ends on %s. After that you can't sign in. Ask your site administrator if you need "
+                       "more time." % end_date_text(r["valid_until"])}
+
+
+def notices(tx, user_id, today=None):
+    """The person's notices not yet shown. Makes the warnings that are due first."""
+    today = today or timefmt.today()
+    warn_due(tx, today)
+    return [_notice(r, today) for r in tx.all(
+        "SELECT w.id, w.valid_until, w.days FROM oap.end_date_warnings w JOIN oap.users u ON u.id = w.user_id "
+        "WHERE w.user_id = :u AND w.notice_shown_at IS NULL AND u.valid_until = w.valid_until ORDER BY w.id", u=user_id)]
+
+
+def notices_seen(tx, user_id, ids):
+    """The person has seen these notices; each is shown once. Returns how many were marked."""
+    return tx.run("UPDATE oap.end_date_warnings SET notice_shown_at = now() WHERE user_id = :u AND notice_shown_at IS NULL "
+                  "AND id = ANY(CAST(:i AS bigint[]))", u=user_id, i=[int(i) for i in ids])
+
+
+def ending(tx, today=None):
+    """For the site administrators' Overview: every account warned whose end date has not passed, soonest first."""
+    today = today or timefmt.today()
+    warn_due(tx, today)
+    return [{"userid": r["id"], "email": r["email"], "valid_until": r["valid_until"].isoformat(), "zone": zone_label(),
+             "days_left": (r["valid_until"] - today).days, "warned_days": r["days"]}
+            for r in tx.all("SELECT u.id, u.email, u.valid_until, min(w.days) AS days FROM oap.users u "
+                            "JOIN oap.end_date_warnings w ON w.user_id = u.id AND w.valid_until = u.valid_until "
+                            "WHERE u.valid_until >= CAST(:t AS date) AND u.deleted_at IS NULL AND u.archived_at IS NULL "
+                            "GROUP BY u.id, u.email, u.valid_until ORDER BY u.valid_until, u.id", t=today)]

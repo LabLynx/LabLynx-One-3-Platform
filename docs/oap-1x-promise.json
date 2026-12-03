@@ -1666,7 +1666,7 @@
    "params": "",
    "path": "/api/v2/oap/health",
    "reason": null,
-   "response": "{ok, checks: {database, migrations, file_store, api_key_pepper, secret_sealing_key}, audit_copy: {last_result, last_result_at, reason, anchor_note, restore_records, uncopied_checkpoints, last_copy_try_ok, newest_copy_at, update_hold}}, each check \"ok\" or a reason; secret_sealing_key is named but not counted in ok (D.2760); audit_copy is shown and never counted in ok (#103 R88 (5))"
+   "response": "{ok, checks: {database, migrations, file_store, api_key_pepper, secret_sealing_key}, accounts_ending: [{userid, email, valid_until, zone, days_left, warned_days}], audit_copy: {last_result, last_result_at, reason, anchor_note, restore_records, uncopied_checkpoints, last_copy_try_ok, newest_copy_at, update_hold}}, each check \"ok\" or a reason; secret_sealing_key is named but not counted in ok (D.2760); audit_copy is shown and never counted in ok (#103 R88 (5))"
   },
   {
    "body": "",
@@ -2437,6 +2437,28 @@
    "path": "/api/v2/oap/installation-write-lock",
    "reason": null,
    "response": "{writes_until, locked}"
+  },
+  {
+   "body": "",
+   "codes": "200,401",
+   "covered": true,
+   "id": "X-60",
+   "method": "GET",
+   "params": "",
+   "path": "/api/v2/oap/notices",
+   "reason": null,
+   "response": "{notices: [{id, kind, days (30 or 7), valid_until, zone, days_left, message}]}"
+  },
+  {
+   "body": "{ids: [notice numbers]}",
+   "codes": "200,400,401",
+   "covered": true,
+   "id": "X-61",
+   "method": "POST",
+   "params": "",
+   "path": "/api/v2/oap/notices/seen",
+   "reason": null,
+   "response": "{marked}"
   }
  ],
  "rule": "Every covered route keeps its documented inputs and answers in every 1.x release. Later 1.x releases may add optional inputs and answer fields; nothing covered is removed, renamed or given another meaning, except for a serious security problem as the Charter sets out. A name with an end date is never covered. Support for a key made by 2.x is not part of the promise (#103 R42)."
