@@ -44,8 +44,9 @@ def test_a_tbody_is_taken_out_as_2x_takes_it_out():
 
 
 def test_a_semicolon_inside_a_url_or_quotes_is_part_of_its_declaration():
+    # #103 R101: no declaration that loads anything stays, an inline picture included (the product's allow list says the same)
     got = sanitize_body('<p style="Background: url(data:image/png;base64,AA==) ; font-family: \'a;b\', serif">z</p>')
-    assert got == '<p style="background:url(data:image/png;base64,AA==);font-family:\'a;b\', serif;">z</p>'
+    assert got == '<p style="font-family:\'a;b\', serif;">z</p>'
 
 
 def test_an_empty_style_is_dropped():

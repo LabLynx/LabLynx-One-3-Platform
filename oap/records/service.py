@@ -24,7 +24,7 @@ import secrets
 
 import nh3
 
-from .. import errors, timefmt
+from .. import errors, pagepolicy, timefmt
 from ..audit import writer as audit
 from ..auth.principal import fits_a_table
 from ..db import ident, jsonb, sql_fragment
@@ -827,20 +827,13 @@ def _body_attr(tag, attr, value):
     return "".join(parts) or None
 
 
-# WHAT A STYLE IN A RECORD MAY NOT DO. A declaration that lifts an element out of the text and over
-# the page (position fixed, absolute or sticky; a z-index) let an editor lay a page-covering link or a fake prompt over
-# the screen of whoever opened the record; one that loads or runs something (url(), expression(), behavior,
-# -moz-binding, a url() other than an inline picture) has no place in a text. Those declarations are dropped, and the rest of the style is kept, as 2.x's
-# filter (which allows no positioning) keeps it.
-_STYLE_NAMES_OUT = frozenset(("position", "z-index", "behavior", "-moz-binding", "inset", "top", "left", "right",
-                              "bottom"))
-_STYLE_VALUE_OUT = re.compile(r"(?i)url\s*\((?!\s*['\"]?data:image/(png|jpe?g|gif|webp)[;,])|expression\s*\(|javascript:|@import")
-
-
+# WHAT A STYLE IN A RECORD MAY KEEP (#103 R101). Only the declarations on the allow list in pagepolicy.py, with a safe
+# value: nothing on it lifts an element out of the text and over the page (no position, top, z-index, transform or
+# display), and a value that loads or runs something, reads a variable, escapes characters or is negative is dropped.
+# The product's record document and text filter keep the same list, so a text saved from either place is kept the same.
 def _style_ok(name, value):
-    if name in _STYLE_NAMES_OUT:
-        return False
-    return not _STYLE_VALUE_OUT.search(_URL_NOISE.sub("", value))
+    return (pagepolicy.style_declaration_ok(name, value)
+            and not pagepolicy.STYLE_BAD.search(_URL_NOISE.sub("", value)))
 
 
 def _declarations(style):
