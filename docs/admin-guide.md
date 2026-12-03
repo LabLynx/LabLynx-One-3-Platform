@@ -564,7 +564,7 @@ it moves forward by a counter a clock change can't affect. So setting the clock 
 server restart with the clock more than a minute behind, the installation stays locked, keeping its time, until the
 clock is right again or Core sets the time again.
 
-**Not built in this release:** the 48-hour warning on Overview, repairing Core's or the Notebook's application key
+**Not built in this release:** the 48-hour warning on Overview, repairing Core's or another sealed application's key
 while locked, and installing packages while locked. Until they are, the package routes and
 `POST /api/v2/oap/application-keys` are refused while the lock is on.
 
