@@ -164,7 +164,7 @@ class GuardTest(unittest.TestCase):
     def test_a_sqlite_file_outside_a_temporary_folder_is_refused(self):
         import sqlite3
         with self.assertRaises(G.GuardRefusal):
-            sqlite3.connect("/var/lib/shared-notebook.db")
+            sqlite3.connect("/var/lib/shared-app.db")
         with self.assertRaises(G.GuardRefusal):
             sqlite3.connect(os.path.join(os.path.expanduser("~"), "real.db"))
         with tempfile.TemporaryDirectory() as d:
