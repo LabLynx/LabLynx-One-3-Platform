@@ -153,6 +153,17 @@ def end_every_credential(path):
     return ended
 
 
+def lock_before_restore(pool):
+    """The first thing a manual restore's procedure does (R115 (6)): apply the write lock to the running installation
+    itself, before anything is restored. The value is cleared at once and any one-use number with it, and the act is
+    audited (an installation that already had no value has nothing to clear). From then on no write is accepted, whoever
+    asks, until Core sets a new time with a credential made under a grant. Nothing here ever opens the lock."""
+    with pool.tx() as tx:
+        row = tx.one(ROW + " FOR UPDATE")
+        if row is not None:
+            _clear(tx, row, "the installation was locked before a manual restore")
+
+
 # ------------------------------------------------------------------------------------------------- the decision
 def _iso(v):
     return v.astimezone(dt.timezone.utc).isoformat().replace("+00:00", "Z") if v is not None else None

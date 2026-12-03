@@ -173,9 +173,11 @@ credential ends every earlier one and clears the time, so the installation stays
 the new credential. A wrong future issue time is reset with `--reset-issue-time` under a grant that names the reset
 (`details.reset: "issue time"`) and records John Jones's approval (`details.approved_by_john`).
 
-Before a manual restore changes anything, run `oap write-lock-before-restore`. It marks every credential ended in the
+Before a manual restore changes anything, run `oap write-lock-before-restore`. It locks the running installation first
+(the time writes are allowed until is cleared at once and the act is audited), then marks every credential ended in the
 protected record, so the restored installation stays locked until a new credential is made under a grant and Core sets a
-new time. If the protected record is missing or unreadable, or names another credential, the installation is locked.
+new time. It exits 0 only when both were done; it says which one wasn't. Don't start the restore until it has. If the
+protected record is missing or unreadable, or names another credential, the installation is locked.
 
 ### Adding a provider's multi-factor values after setup
 

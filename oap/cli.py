@@ -356,12 +356,30 @@ def audit_account_command(cfg, args):
 
 
 def write_lock_before_restore(cfg):
-    """The first step of a manual restore (#103 R115 (6), #111 R72): before it changes anything, every write-lock
-    credential made until now is marked ended in the protected credential record, which no restore changes."""
+    """The first step of a manual restore (#103 R115 (6), #111 R72): before it changes anything, the running
+    installation is locked (its time cleared, audited) and then every write-lock credential made until now is marked
+    ended in the protected credential record, which no restore changes. The lock comes first, so a record that can't be
+    changed still leaves the installation locked; a database that can't be reached still has every credential ended.
+    Exit 0 only when both were done."""
     from . import writelock
-    ended = writelock.end_every_credential(cfg.write_lock_record_file)
-    print(json.dumps({"ended": ended, "locked": True}))
-    return 0
+    locked = False
+    try:
+        pool = db.Pool(cfg.db_params(), size=1)
+        try:
+            writelock.lock_before_restore(pool)
+            locked = True
+        finally:
+            pool.close()
+    except Exception as ex:  # noqa: BLE001 - said below; the credentials are still ended
+        print("The write lock could not be applied to the running installation (%s)." % type(ex).__name__)
+    try:
+        ended = writelock.end_every_credential(cfg.write_lock_record_file)
+    except Exception as ex:  # noqa: BLE001
+        print(json.dumps({"ended": None, "locked": locked, "locked_in_database": locked,
+                          "why": "the protected credential record could not be changed (%s)" % type(ex).__name__}))
+        return 1
+    print(json.dumps({"ended": ended, "locked": True, "locked_in_database": locked}))
+    return 0 if locked else 1
 
 
 def mint_grant_key(cfg, grant, expect_email, key_file):
