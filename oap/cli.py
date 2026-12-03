@@ -214,7 +214,7 @@ def grant_command(cfg, args):
         pool.close()
 
 
-SETUP_COMMAND = "setup-write-lock-credential"
+from .auth.grants import SETUP_WRITE_LOCK_COMMAND as SETUP_COMMAND
 
 
 def setup_write_lock_credential(cfg, args):
@@ -302,7 +302,7 @@ def provider_mfa_values(cfg, args):
     try:
         record = SR.load(cfg)
         out = PM.run(pool, record, args.grant, args.operator, args.provider,
-                     [{"value": v, "meaning": m} for v, m in zip(values, meanings)], args.confirmation)
+                     [{"value": v, "meaning": m} for v, m in zip(values, meanings)], args.confirmation, cfg)
         print(json.dumps(out, indent=1, default=str))
         return 0
     except (PM.Refused, errors.OAPError) as ex:
@@ -541,6 +541,13 @@ def main(argv=None):
     ge.add_argument("--operator", required=True)
     gl = sub.add_parser("grant-list")
     gl.add_argument("--grant", type=int)
+    pm = sub.add_parser("provider-mfa-values")
+    pm.add_argument("--grant", type=int, required=True)
+    pm.add_argument("--operator", required=True)
+    pm.add_argument("--provider", required=True)
+    pm.add_argument("--value", action="append")
+    pm.add_argument("--meaning", action="append")
+    pm.add_argument("--confirmation", required=True)
     wl = sub.add_parser("setup-write-lock-credential")
     wl.add_argument("--to", required=True)
     wl.add_argument("--operator", required=True)
@@ -644,6 +651,8 @@ def main(argv=None):
                 print(writelock.LOCKED_MESSAGE + " oap sign-in-binding changes nothing while it is on.")
                 return 1
         return sign_in_binding(cfg, args)
+    elif args.cmd == "provider-mfa-values":
+        return provider_mfa_values(cfg, args)       # not a route: works with the write lock on, as R95 (6) says
     elif args.cmd == SETUP_COMMAND:
         return setup_write_lock_credential(cfg, args)
     elif args.cmd == "write-lock-before-restore":

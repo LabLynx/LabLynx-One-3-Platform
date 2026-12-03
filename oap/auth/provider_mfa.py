@@ -47,13 +47,11 @@ class Refused(Exception):
     """The command refused: its words are shown to the operator, and nothing was added."""
 
 
-def write_lock_on(tx):
-    """Whether the installation write lock (#103 R115) is on. The lock isn't built in this version (R115 is step 5.11):
-    until it is, this answers False, and R115's build replaces it with the stored lock state."""
-    return False
-
-
-WRITE_LOCK_ON = write_lock_on      # tests replace this with a stand-in; R115's build replaces the function above
+def write_lock_on(pool, settings):
+    """Whether the installation write lock (#103 R115) is on right now: the real lock state, read the way the routes
+    read it (oap.writelock). An unknown state is locked, never open."""
+    from .. import writelock
+    return writelock.is_locked(pool, settings)
 
 
 # --------------------------------------------------------------------------------------------- the grant's details
@@ -149,9 +147,9 @@ def _check_entry(tx, details, provider, lock_on):
 
 
 # ------------------------------------------------------------------------------------------------------ the command
-def add(tx, record, grant_id, operator, provider, values, confirmation):
+def add(tx, record, grant_id, operator, provider, values, confirmation, locked):
     """Add the checked entry under grant_id, in the caller's transaction. Returns the entry as the operator may see it.
-    Raises Refused; the caller rolls back, so nothing is added."""
+    `locked` is whether the write lock is on (write_lock_on). Raises Refused; the caller rolls back, so nothing is added."""
     if record is None:
         raise Refused("This installation has no setup record, so no multi-factor values can be added beside it.")
     operator = str(operator or "").strip()
@@ -184,7 +182,7 @@ def add(tx, record, grant_id, operator, provider, values, confirmation):
     if differs:
         raise Refused("The %s differ%s from grant %d: nothing was added." % (
             " and ".join(differs), "s" if len(differs) == 1 else "", grant_id))
-    entry_idp = _check_entry(tx, details, provider, WRITE_LOCK_ON(tx))
+    entry_idp = _check_entry(tx, details, provider, locked)
     eid = tx.val("INSERT INTO oap.provider_mfa_entries (provider, mfa_values, confirmation, customer_confirmation, "
                  "provider_entry, grant_id, operator, approved_by, requested_by) VALUES (:p, CAST(:v AS jsonb), :c, "
                  ":cc, :pe, :g, :op, :ab, :rb) RETURNING id",
@@ -200,12 +198,13 @@ def add(tx, record, grant_id, operator, provider, values, confirmation):
     return shown
 
 
-def run(pool, record, grant_id, operator, provider, values, confirmation):
+def run(pool, record, grant_id, operator, provider, values, confirmation, settings):
     """The command: add the entry in one transaction; a refusal adds nothing, and is audited in its own transaction.
     Returns the entry shown to the operator; raises Refused."""
+    locked = write_lock_on(pool, settings)
     try:
         with pool.tx() as tx:
-            return add(tx, record, grant_id, operator, provider, values, confirmation)
+            return add(tx, record, grant_id, operator, provider, values, confirmation, locked)
     except Refused as ex:
         with pool.tx() as tx:
             known = _fits(grant_id) and bool(tx.val("SELECT 1 FROM oap.access_grants WHERE id = :g", g=grant_id))

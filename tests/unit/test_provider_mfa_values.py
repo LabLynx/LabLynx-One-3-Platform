@@ -23,6 +23,7 @@ from oap.audit import writer as audit  # noqa: E402
 from oap.auth import apikeys, grants, provider_mfa, saml, xmldsig  # noqa: E402
 from oap.auth.saml import CODE_REDIRECT  # noqa: E402
 from oap.people import setup_record as SR  # noqa: E402
+from conftest import open_write_lock  # noqa: E402
 from saml_idp_local import LocalIdP, make_keypair, write_keypair  # noqa: E402
 from urllib.parse import parse_qs, urlparse  # noqa: E402
 
@@ -47,6 +48,8 @@ def cfg(scratchdb, tmp_path_factory):
                               files_root=str(t / "files"), base_url=BASE, timezone="America/Chicago", pool_size=4,
                               rate_burst=0, saml_sp_key=kp, saml_sp_crt=cp)
     apikeys.make_pepper_file(c.api_key_pepper_file)
+    c.write_lock_record_file = str(t / "write-lock-record.json")
+    open_write_lock(c)          # the real write lock (#103 R115), open: a test of the lock itself locks it
     return c
 
 
@@ -407,8 +410,19 @@ def test_a_provider_entry_last_changed_with_a_grant_s_key_is_refused(run, mailbo
 
 
 def test_while_the_lock_is_on_the_grant_names_the_entry_and_a_signed_in_administrator_made_its_latest_change(
-        run, mailbox, pool, world, monkeypatch):
-    monkeypatch.setattr(provider_mfa, "WRITE_LOCK_ON", lambda tx: True)
+        run, mailbox, pool, cfg, world):
+    from oap import writelock
+    with pool.tx() as tx:       # the real lock, locked: no time is set, which is how a new installation starts
+        tx.run("UPDATE oap.write_lock SET writes_until = NULL WHERE id = 1")
+    assert writelock.is_locked(pool, cfg)
+    try:
+        _while_locked(run, mailbox, pool, world)
+    finally:
+        open_write_lock(cfg)
+    assert not writelock.is_locked(pool, cfg)
+
+
+def _while_locked(run, mailbox, pool, world):
     p = _idp(pool, "https://idp.locked.invalid/metadata")
     # no provider entry named in the grant
     gid = request_grant(run, mailbox, details(provider=p.entityid))

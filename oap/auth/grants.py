@@ -120,6 +120,9 @@ def served_routes(app):
     return out
 
 
+SETUP_WRITE_LOCK_COMMAND = "setup-write-lock-credential"      # the same name oap.cli uses (#103 R115 (4))
+
+
 def check_access(tx, access, served):
     """The exact access a grant gives, checked and in one form: routes [{method, path}], scope {site: true} or
     {team: N}, and, for a key, account (the person the key is made for). Other details (a command and what it must
@@ -163,13 +166,16 @@ def check_access(tx, access, served):
             raise errors.bad("Incorrect value for access.details: an object of what the use must match")
         if details.get("command") is not None:
             from . import provider_mfa
-            if details["command"] != provider_mfa.COMMAND:
-                raise errors.bad("Incorrect value for access.details.command: the commands a grant can name are: %s"
-                                 % provider_mfa.COMMAND)
-            try:
-                details = provider_mfa.check_details(details, clean, account)
-            except ValueError as ex:
-                raise errors.bad("Incorrect value for access.%s" % ex)
+            # The commands a grant can name: oap provider-mfa-values (its details are checked here) and
+            # setup-write-lock-credential (#103 R115 (4); the command itself checks its grant: reset, approved_by_john).
+            if details["command"] not in (provider_mfa.COMMAND, SETUP_WRITE_LOCK_COMMAND):
+                raise errors.bad("Incorrect value for access.details.command: the commands a grant can name are: %s, %s"
+                                 % (provider_mfa.COMMAND, SETUP_WRITE_LOCK_COMMAND))
+            if details["command"] == provider_mfa.COMMAND:
+                try:
+                    details = provider_mfa.check_details(details, clean, account)
+                except ValueError as ex:
+                    raise errors.bad("Incorrect value for access.%s" % ex)
         out["details"] = details
     if not clean and not details:
         raise errors.bad("A grant names its exact access: routes, or the command and the details it must match")
