@@ -1384,6 +1384,8 @@ def patch(tx, p, actor, kind, rec_id, body, base_url):
     row = _writable(tx, p, kind, rec_id)
     fields = validate_fields(tx, p, kind, row, body)
     apply_fields(tx, p, actor, kind, row, fields)
+    if p.user_id:     # #103 R96 (2): saved, so the person's own draft of it is no longer needed (records/drafts.py)
+        tx.run("DELETE FROM oap.drafts WHERE user_id = :u AND rid = :rid", u=p.user_id, rid=row["rid"])
     if p.acting:
         return {"id": rec_id}       # every read of a record is closed to acting, so a change must not become one
     return read(tx, p, kind, rec_id, base_url)

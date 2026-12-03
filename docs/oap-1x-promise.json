@@ -2334,7 +2334,7 @@
    "response": "200 {ended}"
   },
   {
-   "body": "",
+   "body": "{reason? (at most 500 characters)}",
    "codes": "200,400,401,403,404",
    "covered": true,
    "id": "X-45",
@@ -2475,6 +2475,72 @@
    "path": "/api/v2/oap/users/{user}/refuse",
    "reason": null,
    "response": "{userid, validated: false}"
+  },
+  {
+   "body": "",
+   "codes": "200,400,401,403,404",
+   "covered": true,
+   "id": "X-90",
+   "method": "GET",
+   "params": "",
+   "path": "/api/v2/oap/users/{user}/sessions",
+   "reason": null,
+   "response": "[{handle, current (always false), team, created_at, last_seen_at, expires_at, user_agent}]"
+  },
+  {
+   "body": "{reason? (at most 500 characters)}",
+   "codes": "200,400,401,403,404",
+   "covered": true,
+   "id": "X-91",
+   "method": "DELETE",
+   "params": "",
+   "path": "/api/v2/oap/users/{user}/sessions/{handle}",
+   "reason": null,
+   "response": "{ended}"
+  },
+  {
+   "body": "{content (an object, at most 2,000,000 characters), base_modified_at? (the record's modified_at as the page read it)}",
+   "codes": "200,400,401,403,404",
+   "covered": true,
+   "id": "X-92",
+   "method": "PUT",
+   "params": "",
+   "path": "/api/v2/oap/{kind}/{id}/draft",
+   "reason": null,
+   "response": "{kind, id, saved_at, started_at, base_modified_at, conflict}"
+  },
+  {
+   "body": "",
+   "codes": "200,401,403,404",
+   "covered": true,
+   "id": "X-93",
+   "method": "GET",
+   "params": "",
+   "path": "/api/v2/oap/{kind}/{id}/draft",
+   "reason": null,
+   "response": "{kind, id, saved_at, started_at, base_modified_at, conflict, content}"
+  },
+  {
+   "body": "",
+   "codes": "200,401,403",
+   "covered": true,
+   "id": "X-94",
+   "method": "DELETE",
+   "params": "",
+   "path": "/api/v2/oap/{kind}/{id}/draft",
+   "reason": null,
+   "response": "{discarded (1 or 0)}"
+  },
+  {
+   "body": "",
+   "codes": "200,401,403",
+   "covered": true,
+   "id": "X-95",
+   "method": "GET",
+   "params": "",
+   "path": "/api/v2/oap/drafts",
+   "reason": null,
+   "response": "[{kind, id, saved_at, started_at, base_modified_at, conflict}]"
   }
  ],
  "rule": "Every covered route keeps its documented inputs and answers in every 1.x release. Later 1.x releases may add optional inputs and answer fields; nothing covered is removed, renamed or given another meaning, except for a serious security problem as the Charter sets out. A name with an end date is never covered. Support for a key made by 2.x is not part of the promise (#103 R42)."

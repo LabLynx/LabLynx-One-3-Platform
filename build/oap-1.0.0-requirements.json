@@ -168,7 +168,12 @@
    "still_owed": "(3) is built: a refused sign-in is a refused try in R108's store (tests/unit/test_r108_signin_refusals.py), kept with the other (3) checks as partial until (4)'s part is merged; (4) and R93 (2): the setup record's contents and the handover check that refuses a provider with no listed proof and records the test sign-ins with and without it (5.9); (6): the write lock's state (R115, step 5.11) for the rules that apply only while it is on (built against a stand-in, auth/provider_mfa.WRITE_LOCK_ON); whether LabLynx OpenSocial's values are recorded in a customer's setup record is a fact for each installation (task 1168 q7 answered by Umar, task 1177 #444). Built: (1) and (2) the sign-in counts only the values listed for its own provider in the setup record or its newest checked entry, never the process setting, never a value that never means multi-factor; (3) fresh sign-in; (4) a provider with no listed values signs nobody in; (5) nothing turns it off; (6) oap provider-mfa-values under an approved grant that names the command and every detail, add-only, audited, refused whole on any difference, never with an entry last changed by a grant's key; (7) the read."
   },
   "R96": {
-   "checks": []
+   "checks": [
+    "tests/unit/test_r96_admin_sessions.py::",
+    "tests/unit/test_r96_drafts.py::",
+    "tests/unit/test_review_302_f020_sessions.py::"
+   ],
+   "note": "The platform's side of R96: (1) a person and a site administrator list and end sessions (X-42 to X-45, X-90, X-91), a reason is audited, it works on a read-only installation; (2) the server draft store (X-92 to X-95): private to person and record, no version, not activity, conflict shown, removed on save or discard, retention setting with no automatic end, back only to the same person while they can open the record. The page's side (warnings, the encrypted in-page fallback, no lasting browser storage) is #105 R52 and #105 A56."
   },
   "R97": {
    "checks": [],
