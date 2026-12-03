@@ -349,6 +349,72 @@ def database_problems(tx, record):
     return out
 
 
+# ---------------------------------------------------------------------------------- restores and later updates (R93 (7))
+INSTALLED_NEW = "installed_new_with"          # site_config: the version that made this installation new (migrate writes it)
+OLD_LINES = re.compile(r"^(0\.2\.0|0\.3\.)")
+OLD_WORDS = ("1.0.0 is installed new only. An update from 0.2.0 or 0.3.x to 1.0.0 is refused, and nothing was changed; "
+             "make a new installation instead (#103 R93 (7)).")
+
+
+def _schema(tx):
+    for s in ("oap", "occ"):
+        if tx.val("SELECT to_regclass(:r) IS NOT NULL", r="%s.site_config" % s) and tx.val(
+                "SELECT to_regclass(:r) IS NOT NULL", r="%s.users" % s):
+            return s
+    return None
+
+
+def old_line_problems(tx, from_version=None):
+    """R93 (7): 1.0.0 is installed new only. An installation in use that was not made new by this line, or that is said to
+    come from 0.2.0 or 0.3.x, can't be updated to it. An empty database (a first install) is let through. Reads only."""
+    if from_version is not None and OLD_LINES.match(_s(from_version)):
+        return [("update_from", OLD_WORDS)]
+    s = _schema(tx)
+    if s is None:
+        return []
+    used = tx.val("SELECT 1 FROM %s.users WHERE lower(email) <> :h LIMIT 1" % s, h="host@oap-service.invalid")
+    if not used:
+        return []
+    mark = tx.val("SELECT value FROM %s.site_config WHERE name = :n" % s, n=INSTALLED_NEW)
+    if not mark or OLD_LINES.match(_s(mark)):
+        return [("update_from", OLD_WORDS)]
+    return []
+
+
+def never_used_problems(tx, record):
+    """The record's first administrator account, when it exists and is an active site administrator, has signed in (an
+    account that was never used is a value that was set and never proved). Reads only."""
+    fa = _e(((record or {}).get("first_admin") or {}).get("email"))
+    if not fa or _schema(tx) != "oap":
+        return []
+    u = tx.one("SELECT id, is_sysadmin, archived_at, deleted_at FROM oap.users WHERE lower(email) = :e", e=fa)
+    if u and u["is_sysadmin"] and not u["archived_at"] and not u["deleted_at"] and not tx.val(
+            "SELECT 1 FROM oap.user_identities WHERE user_id = :u LIMIT 1", u=u["id"]):
+        return [("first_admin", "A first administrator account was set and has never been used.")]
+    return []
+
+
+def restore_or_update_problems(pool, cfg, update=False, from_version=None):
+    """`oap restore-check` and `oap update-check` (#103 R93 (7)): before a restore or an update changes anything, (5) is
+    checked against the settings, the record, every provider and every account, and whether each account has signed in.
+    Refused (a non-empty list, each check named, no value shown) if the record is missing, unreadable or fails, or if a
+    built-in value is still set or still active, including a first administrator account that was never used. An
+    update also refuses an installation that is not new to this line (0.2.0, 0.3.x). Reads only."""
+    try:
+        record = SR.load(cfg)
+    except Exception:  # noqa: BLE001
+        return [("record", "The installation's setup record can't be read.")]
+    if record is None:
+        return [("record", "This installation has no setup record, so it can't be restored or updated (#103 R93 (7)).")]
+    out = record_problems(record) + settings_problems(cfg) + builtin_setting_problems(cfg)
+    with pool.tx(readonly=True) as tx:
+        if update:
+            out += old_line_problems(tx, from_version)
+        out += builtin_database_problems(tx)
+        out += never_used_problems(tx, record)
+    return out
+
+
 def handover_check(pool, cfg):
     """`oap handover-check`: returns the list of (check, words). An installation is handed over only when it is empty."""
     try:

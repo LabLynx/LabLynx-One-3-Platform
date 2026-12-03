@@ -335,6 +335,20 @@ def handover_check_command(cfg):
     return 0 if not problems else 1
 
 
+def restore_update_check_command(cfg, update, from_version=None):
+    """`oap restore-check` and `oap update-check [--from VERSION]` (#103 R93 (7)): the checks of (5) against the settings,
+    the record, every provider and account, and whether each account has signed in, run before a restore or an update
+    changes anything. Reads only; names each failed check, never a value; exit 0 only when nothing failed."""
+    from .people import handover
+    pool = db.Pool(cfg.db_params(), size=1)
+    try:
+        problems = handover.restore_or_update_problems(pool, cfg, update=update, from_version=from_version)
+    finally:
+        pool.close()
+    print(json.dumps({"ok": not problems, "failed": [{"check": c, "why": w} for c, w in problems]}, indent=1))
+    return 0 if not problems else 1
+
+
 def audit_account_command(cfg, args):
     """`oap audit-protection-check` and `oap secure-audit` (#103 R103): see oap/db/audit_account.py."""
     from .db import audit_account as AA
@@ -626,6 +640,9 @@ def main(argv=None):
     wl.add_argument("--reset-issue-time", action="store_true")
     sub.add_parser("write-lock-before-restore")
     sub.add_parser("handover-check")
+    sub.add_parser("restore-check")
+    uc = sub.add_parser("update-check")
+    uc.add_argument("--from", dest="from_version")
     sub.add_parser("audit-protection-check")
     sa = sub.add_parser("secure-audit")
     sa.add_argument("--runtime-role", required=True)
@@ -657,6 +674,19 @@ def main(argv=None):
             return 1
 
     if args.cmd == "migrate":
+        from .people import handover as _h
+        if _h.is_release(cfg):
+            # #103 R93 (7): 1.0.0 is installed new only, so an update of an installation from 0.2.0 or 0.3.x is refused
+            # before anything is changed (an installation that is already new to this line is not stopped)
+            _pool = db.Pool(params, size=1)
+            try:
+                with _pool.tx(readonly=True) as _tx:
+                    _old = _h.old_line_problems(_tx)
+            finally:
+                _pool.close()
+            if _old:
+                print(_old[0][1])
+                return 1
         done = migrate.migrate(params)
         print("nothing to apply" if not done else "applied %d migration(s)" % len(done))
     elif args.cmd == "status":
@@ -759,6 +789,10 @@ def main(argv=None):
         return provider_mfa_values(cfg, args)       # not a route: works with the write lock on, as R95 (6) says
     elif args.cmd == SETUP_COMMAND:
         return setup_write_lock_credential(cfg, args)
+    elif args.cmd == "restore-check":
+        return restore_update_check_command(cfg, False)
+    elif args.cmd == "update-check":
+        return restore_update_check_command(cfg, True, args.from_version)
     elif args.cmd == "handover-check":
         return handover_check_command(cfg)
     elif args.cmd in ("audit-protection-check", "secure-audit"):
