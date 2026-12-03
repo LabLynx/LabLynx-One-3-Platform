@@ -1,0 +1,526 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (c) 2026 LabLynx, Inc. -->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{TITLE}}</title>
+<meta name="description" content="{{DESCRIPTION}}">
+<meta name="generator" content="LabLynx OAP guide builder, Manual layout">
+<link rel="icon" href="data:,">
+<!-- TEMPLATE-GUIDANCE - stripped when a guide is built
+  Every {{NAME}} below is filled by manual_layout.py. The navigation and the print contents page are generated from
+  the guide's own headings. Nothing here loads from anywhere: the logo, the icons and any picture are inside the
+  file, so a built guide opens with no network connection. Do not edit a built file by hand: change the Markdown
+  source in docs/ and build again (docs/build/manual/build_guides.py).
+-->
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --navy:      #1F3864;
+  --navy-mid:  #2a4a82;
+  --navy-light:#e8edf6;
+  --orange:    #E8622A;
+  --orange-lt: #fdf1eb;
+  --white:     #ffffff;
+  --gray-100:  #f7f8fa;
+  --gray-200:  #eef0f4;
+  --gray-400:  #9ba3b2;
+  --gray-500:  #6b7280;
+  --gray-700:  #3d4555;
+  --text:      #1e2330;
+  --code-bg:   #1e2330;
+  --code-text: #e2e8f0;
+  --sidebar-w: 288px;
+  --font-sans: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-mono: 'Courier New', monospace;
+}
+html { scroll-behavior: auto; }
+body { font-family: var(--font-sans); color: var(--text); background: var(--white); min-height: 100vh; font-size: 16px; line-height: 1.75; margin: 0; }
+svg.fa { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; display: inline-block; vertical-align: -0.125em; }
+
+#sidebar { width: var(--sidebar-w); min-width: var(--sidebar-w); background: var(--white); border-right: 1px solid var(--gray-200); box-shadow: 2px 0 12px rgba(31,56,100,0.08); position: fixed; top: 0; left: 0; bottom: 0; overflow-y: auto; z-index: 100; display: flex; flex-direction: column; }
+#sidebar::-webkit-scrollbar { width: 4px; }
+#sidebar::-webkit-scrollbar-thumb { background: var(--gray-200); border-radius: 2px; }
+.sidebar-brand { padding: 22px 20px 18px; border-bottom: 1px solid var(--gray-200); flex-shrink: 0; }
+.sidebar-brand .brand-tag { font-size: 9px; letter-spacing: 2px; text-transform: uppercase; color: var(--orange); font-weight: 700; margin-bottom: 5px; }
+.sidebar-brand .brand-title { font-size: 13px; font-weight: 700; color: var(--navy); line-height: 1.4; }
+.sidebar-brand .brand-sub { font-size: 11px; color: var(--gray-400); font-style: italic; margin-top: 3px; }
+
+.sidebar-search { padding: 14px 16px; border-bottom: 1px solid var(--gray-200); flex-shrink: 0; position: relative; }
+.sidebar-search .ss-wrap { position: relative; }
+.sidebar-search input { width: 100%; padding: 7px 32px 7px 32px; font-size: 12.5px; background: var(--white); border: 2px solid var(--orange); border-radius: 6px; color: var(--text); outline: none; }
+.sidebar-search input:focus { border-color: var(--orange); background: var(--white); box-shadow: 0 0 0 3px rgba(232,98,42,0.18); }
+.sidebar-search .ss-icon { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); width: 14px; height: 14px; color: var(--gray-400); pointer-events: none; }
+.sidebar-search .ss-clear { position: absolute; right: 7px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: var(--gray-400); cursor: pointer; display: none; border: none; background: none; padding: 0; }
+.sidebar-search .ss-hint { font-size: 9.5px; color: var(--gray-400); margin-top: 5px; padding-left: 2px; }
+.search-results { position: absolute; left: 16px; right: 16px; top: 100%; background: var(--white); border: 1px solid var(--gray-200); border-radius: 8px; box-shadow: 0 8px 24px rgba(31,56,100,0.14); z-index: 200; max-height: 380px; overflow-y: auto; display: none; margin-top: 4px; }
+.search-results.show { display: block; }
+.sri { display: block; padding: 9px 12px; text-decoration: none; border-bottom: 1px solid var(--gray-200); cursor: pointer; }
+.sri:hover, .sri.sel { background: var(--orange-lt); }
+.sri-chapter { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--orange); }
+.sri-title { font-size: 12.5px; font-weight: 600; color: var(--navy); margin: 2px 0; }
+.sri-snippet { font-size: 11.5px; color: var(--gray-400); line-height: 1.4; }
+.sri-snippet mark { background: #fff0e6; color: var(--orange); font-style: normal; }
+.sri.sri-findall { text-align: center; border-bottom: none; }
+.sri.sri-findall .sri-snippet { color: var(--orange); font-weight: 600; }
+.sri-empty { padding: 14px 12px; font-size: 12px; color: var(--gray-400); text-align: center; }
+
+.toc-nav { padding: 12px 0 20px; flex: 1; }
+.toc-section-label { font-size: 9px; letter-spacing: 2px; text-transform: uppercase; color: var(--gray-400); padding: 10px 20px 3px; font-weight: 700; }
+.toc-nav a { display: block; padding: 6px 20px; color: var(--gray-700); text-decoration: none; font-size: 12.5px; font-weight: 500; line-height: 1.4; }
+.toc-nav a:hover { background: var(--orange-lt); color: var(--orange); }
+.toc-nav a.active { background: var(--orange-lt); color: var(--orange); font-weight: 700; }
+.chapter-row { display: flex; align-items: center; }
+.chapter-row a.chapter { flex: 1; }
+.chapter-chevron { flex-shrink: 0; width: 26px; height: 26px; margin-right: 8px; border: none; background: none; color: var(--gray-400); cursor: pointer; display: flex; align-items: center; justify-content: center; border-radius: 5px; transition: transform 0.15s, background 0.12s; }
+.chapter-chevron svg { width: 12px; height: 12px; }
+.chapter-chevron:hover { background: var(--gray-200); color: var(--navy); }
+.chapter-chevron[aria-expanded="false"] svg { transform: rotate(-90deg); }
+.subchapter-group.collapsed { display: none; }
+.toc-nav a.subchapter { padding: 5px 20px 5px 34px; font-size: 11.5px; font-weight: 400; color: var(--gray-400); }
+.toc-nav a.subchapter::before { content: '–'; margin-right: 6px; color: var(--gray-400); }
+.toc-nav a.subchapter.active { font-weight: 600; color: var(--orange); }
+.sidebar-cta { margin: 0 16px 20px; padding: 14px 16px; background: var(--navy); text-align: center; flex-shrink: 0; }
+.sidebar-cta a, .sidebar-cta button { color: var(--white); text-decoration: none; font-size: 12px; font-weight: 700; letter-spacing: 0.3px; background: none; border: none; cursor: pointer; font-family: inherit; display: inline-flex; align-items: center; gap: 7px; }
+.sidebar-cta button svg { width: 14px; height: 14px; color: var(--orange); }
+.sidebar-cta p { color: rgba(255,255,255,0.75); font-size: 10.5px; margin-top: 3px; }
+
+#logo-banner { position: fixed; top: 0; left: var(--sidebar-w); right: 0; background: var(--gray-100); border-bottom: 1px solid var(--gray-200); padding: 14px 28px; display: flex; align-items: center; justify-content: space-between; gap: 24px; z-index: 90; }
+#logoHomeLink { display: flex; align-items: center; text-decoration: none; }
+.logo-mark { display: flex; align-items: center; gap: 10px; }
+.logo-img { height: 56px; width: auto; display: block; }
+#menuToggle { display: none; width: 36px; height: 36px; border: 1px solid var(--gray-200); background: var(--white); color: var(--navy); border-radius: 6px; cursor: pointer; align-items: center; justify-content: center; }
+#menuToggle svg { width: 16px; height: 16px; }
+#logo-banner .banner-search { padding: 0; border-bottom: none; flex-shrink: 0; width: 320px; }
+#logo-banner .ss-hint { text-align: right; }
+#logo-banner .search-results { left: 0; right: 0; }
+#findWidget { position: absolute; left: 0; right: 0; top: 100%; margin-top: 4px; background: var(--navy); color: var(--white); border-radius: 8px; padding: 6px 8px; display: none; align-items: center; justify-content: flex-end; gap: 8px; font-size: 12px; box-shadow: 0 8px 24px rgba(31,56,100,0.3); z-index: 199; }
+#findWidget.show { display: flex; }
+#findWidgetCount { white-space: nowrap; padding: 0 2px; }
+.fw-btn { width: 22px; height: 22px; border: none; background: rgba(255,255,255,0.12); color: var(--white); border-radius: 4px; display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; }
+.fw-btn svg { width: 11px; height: 11px; }
+.fw-btn:hover { background: rgba(255,255,255,0.24); }
+mark.search-hit { background: #fde68a; color: inherit; border-radius: 2px; padding: 0 1px; }
+mark.search-hit-current { background: var(--orange); color: var(--white); }
+
+#main { margin-left: var(--sidebar-w); min-height: 100vh; padding-top: 63px; }
+
+#cover { background: linear-gradient(135deg, var(--navy) 0%, #16284e 60%, #0d1a35 100%); color: var(--white); padding: 80px 72px 72px; position: relative; overflow: hidden; }
+#cover::before { content: ''; position: absolute; top: -60px; right: -60px; width: 400px; height: 400px; border-radius: 50%; background: radial-gradient(circle, rgba(232,98,42,0.15) 0%, transparent 70%); pointer-events: none; }
+#cover::after { content: ''; position: absolute; bottom: 0; left: 0; right: 0; height: 4px; background: linear-gradient(90deg, var(--orange), #f5a370, var(--orange)); }
+.cover-eyebrow { font-size: 11px; letter-spacing: 3px; text-transform: uppercase; color: var(--orange); font-weight: 700; margin-bottom: 20px; }
+.cover-title { font-size: clamp(26px,3.8vw,42px); font-weight: 800; line-height: 1.18; letter-spacing: -0.5px; color: var(--white); max-width: 780px; margin-bottom: 16px; }
+.cover-title em { font-style: normal; color: var(--orange); }
+.cover-vendor { font-size: 18px; font-weight: 600; color: #c0d0e8; margin-bottom: 20px; }
+.cover-subtitle { font-size: 16px; color: #8aa0c8; max-width: 700px; line-height: 1.65; margin-bottom: 40px; }
+.cover-badges { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 40px; }
+.cover-badge { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15); color: #c0d0e8; font-size: 12px; font-weight: 500; padding: 6px 14px; border-radius: 20px; }
+.cover-meta { display: flex; gap: 40px; flex-wrap: wrap; }
+.cover-meta-item { display: flex; flex-direction: column; }
+.cover-meta-item .label { font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase; color: #5a7090; margin-bottom: 3px; }
+.cover-meta-item .value { font-size: 13px; color: #c0d0e8; font-weight: 500; }
+.cover-meta-item .value.status-draft { color: var(--orange); font-weight: 700; }
+
+.chapter { padding: 60px 72px; background: var(--white); border-bottom: 1px solid var(--gray-200); }
+.chapter-header { margin-bottom: 34px; }
+.chapter-number { font-size: 10px; letter-spacing: 2.5px; text-transform: uppercase; color: var(--orange); font-weight: 700; margin-bottom: 8px; }
+.chapter-title { font-size: clamp(22px,2.6vw,32px); font-weight: 800; color: var(--navy); line-height: 1.15; letter-spacing: -0.3px; margin-bottom: 14px; }
+.chapter-intro { font-size: 16px; color: #4a5568; max-width: 860px; line-height: 1.7; border-left: 3px solid var(--orange); padding-left: 20px; }
+
+h3 { font-size: 20px; font-weight: 700; color: var(--navy); margin: 44px 0 14px; padding-bottom: 8px; border-bottom: 1px solid var(--gray-200); }
+h4 { font-size: 16px; font-weight: 700; color: var(--navy-mid); margin: 28px 0 10px; }
+p { margin-bottom: 16px; color: var(--gray-700); max-width: 880px; }
+
+.callout { border-radius: 8px; padding: 18px 22px; margin: 24px 0; max-width: 900px; }
+.callout-tip { background: var(--orange-lt); border-left: 4px solid var(--orange); }
+.callout-note { background: var(--navy-light); border-left: 4px solid var(--navy); }
+.callout-warn { background: #fdecea; border-left: 4px solid #b71c1c; }
+.callout-example { background: #ebf7ee; border-left: 4px solid #2e7d32; }
+.callout-label { font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase; font-weight: 700; margin-bottom: 6px; }
+.callout-tip .callout-label { color: var(--orange); }
+.callout-note .callout-label { color: var(--navy); }
+.callout-warn .callout-label { color: #b71c1c; }
+.callout-example .callout-label { color: #2e7d32; }
+.callout p { max-width: 100%; margin-bottom: 6px; color: var(--gray-700); }
+.callout p:last-child { margin-bottom: 0; }
+.callout ul { padding-left: 18px; color: var(--gray-700); }
+.callout ul li { margin-bottom: 4px; font-size: 15px; }
+
+ul, ol { padding-left: 22px; margin-bottom: 18px; max-width: 880px; }
+li { margin-bottom: 6px; color: var(--gray-700); line-height: 1.6; }
+li::marker { color: var(--orange); font-weight: 700; }
+
+.table-wrap { overflow-x: auto; margin: 20px 0; border: 1px solid var(--gray-200); border-radius: 8px; }
+table { width: 100%; border-collapse: collapse; font-size: 13.5px; min-width: 480px; }
+thead tr { background: var(--gray-200); }
+thead th { padding: 10px 14px; text-align: left; font-weight: 700; color: var(--navy); font-size: 12.5px; letter-spacing: 0.2px; border-bottom: 2px solid var(--navy); }
+tbody tr { border-bottom: 1px solid var(--gray-200); }
+tbody tr:last-child { border-bottom: none; }
+tbody td { padding: 9px 14px; vertical-align: top; color: var(--gray-700); line-height: 1.5; }
+tbody tr:hover { background: var(--gray-100); }
+tbody td:first-child { font-weight: 600; color: var(--navy); }
+
+code { background: var(--gray-100); border: 1px solid var(--gray-200); border-radius: 4px; padding: 1px 6px; font-family: var(--font-mono); font-size: 13px; color: #1a237e; }
+.code-block { background: var(--code-bg); color: var(--code-text); border-radius: 8px; padding: 22px 24px; font-family: var(--font-mono); font-size: 12.5px; line-height: 1.65; overflow-x: auto; white-space: pre; max-width: 900px; }
+
+figure.shot { margin: 24px 0 30px; max-width: 900px; }
+figure.shot img { display: block; width: 100%; height: auto; border: 1px solid var(--gray-200); border-radius: 8px; box-shadow: 0 4px 16px rgba(31,56,100,0.10); background: var(--gray-100); }
+figure.shot figcaption { font-size: 12.5px; color: var(--gray-500); margin-top: 8px; padding-left: 12px; border-left: 3px solid var(--orange); line-height: 1.5; }
+
+#doc-foot { padding: 28px 72px 40px; font-size: 11.5px; color: var(--gray-400); }
+
+.search-highlight-flash { animation: flashHighlight 1.8s ease-out; border-radius: 6px; }
+@keyframes flashHighlight { 0% { background: var(--orange-lt); outline: 2px solid var(--orange); } 100% { background: transparent; outline: 2px solid transparent; } }
+
+.print-only { display: none; }
+
+@media (max-width: 900px) {
+  #sidebar { transform: translateX(-100%); transition: transform 0.25s; }
+  #sidebar.open { transform: translateX(0); }
+  #logo-banner { left: 0; padding: 12px 16px; gap: 12px; }
+  #menuToggle { display: inline-flex; }
+  .logo-img { height: 40px; }
+  #logo-banner .banner-search { width: auto; flex: 1; min-width: 0; }
+  #logo-banner .ss-hint { display: none; }
+  #main { margin-left: 0; }
+  .chapter { padding: 40px 16px; }
+  #cover { padding: 48px 16px; }
+  #doc-foot { padding: 24px 16px 32px; }
+}
+
+/* ---------------------------------------------------------------- the PDF
+   The PDF is printed from this same page when the document is published: no sidebar, no banner,
+   the cover on a page of its own, a contents page with page numbers, each chapter on a new page. */
+@page { size: Letter; margin: 0.75in 0.75in 0.85in;
+  @bottom-center { content: counter(page); font-family: 'Segoe UI', system-ui, sans-serif; font-size: 9pt; color: #9ba3b2; } }
+@page cover { margin: 0; @bottom-center { content: none; } }
+@media print {
+  html, body { background: var(--white); }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  #sidebar, #logo-banner, #findWidget, .search-results, .no-print { display: none !important; }
+  #main { margin-left: 0; padding-top: 0; }
+  #cover { page: cover; height: 11in; padding: 1.4in 0.9in 1in; break-after: page; display: flex; flex-direction: column; justify-content: center; }
+  .print-only { display: block; }
+  #contents-page { break-after: page; }
+  .chapter { padding: 0; border-bottom: none; break-before: page; }
+  .chapter-title, h3, h4 { break-after: avoid; }
+  figure.shot, .table-wrap, .callout, tr { break-inside: avoid; }
+  figure.shot img { box-shadow: none; }
+  tbody tr:hover { background: none; }
+  .table-wrap { overflow: visible; }
+  table { min-width: 0; }
+  #doc-foot { padding: 24px 0 0; }
+}
+#contents-page .contents-title { font-size: 26px; font-weight: 800; color: var(--navy); margin-bottom: 6px; }
+#contents-page .contents-sub { font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: var(--orange); font-weight: 700; margin-bottom: 26px; }
+#contents-page ol { list-style: none; padding: 0; max-width: none; }
+#contents-page li { margin: 0; }
+#contents-page .ct-row { display: flex; align-items: baseline; gap: 6px; padding: 5px 0; color: var(--gray-700); }
+#contents-page .ct-row.ct-chapter { font-weight: 700; color: var(--navy); font-size: 15px; padding-top: 12px; }
+#contents-page .ct-row.ct-section { padding-left: 22px; font-size: 13.5px; }
+#contents-page .ct-dots { flex: 1; border-bottom: 1px dotted var(--gray-400); transform: translateY(-4px); }
+#contents-page .ct-page { min-width: 2.2em; text-align: right; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+
+<div id="logo-banner">
+  <button type="button" id="menuToggle" aria-label="Show the contents">{{ICON_BARS}}</button>
+  <a href="#cover" id="logoHomeLink" aria-label="Back to the cover">
+    <span class="logo-mark">
+      <img class="logo-img" src="data:image/png;base64,{{LOGO_BASE64}}" alt="LabLynx">
+    </span>
+  </a>
+  <div class="sidebar-search banner-search" data-search>
+    <div class="ss-wrap">
+      <span class="ss-icon">{{ICON_SEARCH}}</span>
+      <input type="text" id="bannerSearch" class="doc-search" placeholder="Search this manual…" autocomplete="off" aria-label="Search this manual">
+      <button type="button" class="ss-clear" aria-label="Clear search">{{ICON_XMARK}}</button>
+    </div>
+    <div class="ss-hint">Ctrl/Cmd+K to search · Shift+Enter to find all in page</div>
+    <div class="search-results" id="bannerResults"></div>
+    <div id="findWidget" role="search" aria-label="Find in page">
+      <button type="button" class="fw-btn" id="fwPrev" aria-label="Previous match">{{ICON_UP}}</button>
+      <button type="button" class="fw-btn" id="fwNext" aria-label="Next match">{{ICON_DOWN}}</button>
+      <span id="findWidgetCount"></span>
+      <button type="button" class="fw-btn" id="fwClose" aria-label="Close find" style="margin-left:6px;">{{ICON_XMARK}}</button>
+    </div>
+  </div>
+</div>
+
+<nav id="sidebar" aria-label="Contents">
+  <div class="sidebar-brand">
+{{BRAND}}
+  </div>
+
+  <div class="sidebar-search" data-search>
+    <div class="ss-wrap">
+      <span class="ss-icon">{{ICON_SEARCH}}</span>
+      <input type="text" id="sidebarSearch" class="doc-search" placeholder="Search…" autocomplete="off" aria-label="Search this manual">
+      <button type="button" class="ss-clear" aria-label="Clear search">{{ICON_XMARK}}</button>
+    </div>
+    <div class="search-results" id="sidebarResults"></div>
+  </div>
+
+  <div class="toc-nav">
+{{NAV}}
+  </div>
+
+  <div class="sidebar-cta" id="pdfCta"{{PDF_CTA_HIDDEN}}>
+    <button type="button" id="downloadPdf">{{ICON_PDF}}<span>Download PDF</span></button>
+    <p>The whole manual, ready to print</p>
+  </div>
+</nav>
+
+<main id="main">
+{{COVER}}
+
+{{CONTENTS}}
+
+{{MAIN}}
+
+<footer id="doc-foot">{{FOOT}}</footer>
+</main>
+
+<script type="application/json" id="doc-pictures">{{PICTURES}}</script>
+<script type="application/pdf;base64" id="doc-pdf" data-filename="{{PDF_NAME}}">{{PDF}}</script>
+<script>
+// Pictures: each is stored ONCE in the table above, however many times it is shown.
+(function() {
+  var table = {};
+  try { table = JSON.parse(document.getElementById('doc-pictures').textContent || '{}'); } catch (e) {}
+  document.querySelectorAll('img[data-pic]').forEach(function(img) {
+    var src = table[img.getAttribute('data-pic')];
+    if (src) img.src = src;
+  });
+})();
+
+// Back matter: a chapter titled "Appendix ..." or "References" is not numbered as a chapter,
+// in its header, the navigation or the PDF's contents page. Chapters keep their numbers.
+(function() {
+  function backMatter(t) {
+    t = (t || '').trim();
+    return /^Appendix\s/i.test(t) || /^References$/i.test(t);
+  }
+  document.querySelectorAll('section.chapter').forEach(function(ch) {
+    var title = ch.querySelector('.chapter-title'), num = ch.querySelector('.chapter-number');
+    if (!title || !num || !backMatter(title.textContent)) return;
+    if (/^Appendix\s/i.test(title.textContent.trim())) num.textContent = 'Appendix';
+    else num.hidden = true;
+  });
+  function unnumber(el) {
+    var m = (el.textContent || '').match(/^\s*\d+\.\s+([\s\S]*)$/);
+    if (m && backMatter(m[1])) el.textContent = m[1];
+  }
+  document.querySelectorAll('a.chapter').forEach(unnumber);
+  document.querySelectorAll('.ct-chapter > span:first-child').forEach(unnumber);
+})();
+
+// Download PDF: the PDF is inside this file. One click, no network.
+(function() {
+  var btn = document.getElementById('downloadPdf');
+  var holder = document.getElementById('doc-pdf');
+  if (!btn || !holder) return;
+  btn.addEventListener('click', function() {
+    var b64 = (holder.textContent || '').trim();
+    if (!b64) return;
+    var bin = atob(b64), bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    var blobHref = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+    var a = document.createElement('a');
+    a.href = blobHref;
+    a.download = holder.getAttribute('data-filename') || 'manual.pdf';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function() { URL.revokeObjectURL.call(URL, blobHref); a.remove(); }, 4000);
+  });
+})();
+
+// In-page links scroll with JavaScript, never by changing the address (works inside frames too).
+(function() {
+  document.addEventListener('click', function(e) {
+    var a = e.target.closest('a[href^="#"]');
+    if (!a) return;
+    var id = a.getAttribute('href').slice(1);
+    var target = id && document.getElementById(id);
+    if (!target) return;
+    e.preventDefault();
+    target.scrollIntoView({ behavior: 'instant', block: 'start' });
+    // a chapter link opens its own sections in the navigation
+    var group = document.getElementById('subgroup-' + id);
+    var chev = document.querySelector('.chapter-chevron[data-toggle="' + id + '"]');
+    if (group && chev) { group.classList.remove('collapsed'); chev.setAttribute('aria-expanded', 'true'); }
+    var side = document.getElementById('sidebar');
+    if (side) side.classList.remove('open');
+  }, true);
+  var toggle = document.getElementById('menuToggle');
+  if (toggle) toggle.addEventListener('click', function() { var side = document.getElementById('sidebar'); if (side) side.classList.toggle('open'); });
+})();
+
+// The navigation follows the reader, and each chapter's sections fold open beneath it.
+(function() {
+  var targets = Array.prototype.slice.call(document.querySelectorAll('#main section[id]'));
+  var links = document.querySelectorAll('.toc-nav a');
+  function update() {
+    var current = '';
+    targets.forEach(function(s) { if (s.getBoundingClientRect().top <= 120) current = s.id; });
+    links.forEach(function(a) { a.classList.toggle('active', a.getAttribute('href') === '#' + current); });
+  }
+  window.addEventListener('scroll', update, { passive: true });
+  update();
+  document.querySelectorAll('.chapter-chevron').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      var group = document.getElementById('subgroup-' + btn.getAttribute('data-toggle'));
+      var open = btn.getAttribute('aria-expanded') === 'true';
+      btn.setAttribute('aria-expanded', String(!open));
+      if (group) group.classList.toggle('collapsed', open);
+    });
+  });
+})();
+
+// Find in page: every match marked, a count, next and previous.
+// A template version may leave out any part of this: with no find box, finding does nothing.
+(function() {
+  var widget = document.getElementById('findWidget');
+  var countEl = document.getElementById('findWidgetCount');
+  var mainEl = document.getElementById('main') || document.body;
+  window.__docFindAll = function() {};
+  window.__docClearFind = function() {};
+  if (!widget || !countEl) return;
+  var marks = [], cur = -1;
+  function clear() {
+    document.querySelectorAll('mark.search-hit').forEach(function(m) {
+      var p = m.parentNode; if (!p) return;
+      p.replaceChild(document.createTextNode(m.textContent), m); p.normalize();
+    });
+    marks = []; cur = -1;
+  }
+  function goTo(i) {
+    if (!marks.length) return;
+    if (marks[cur]) marks[cur].classList.remove('search-hit-current');
+    cur = (i + marks.length) % marks.length;
+    marks[cur].classList.add('search-hit-current');
+    marks[cur].scrollIntoView({ behavior: 'instant', block: 'center' });
+    countEl.textContent = (cur + 1) + ' of ' + marks.length;
+  }
+  function findAll(q) {
+    clear();
+    q = (q || '').trim();
+    if (q.length < 2) { widget.classList.remove('show'); return; }
+    var ql = q.toLowerCase();
+    var walker = document.createTreeWalker(mainEl, NodeFilter.SHOW_TEXT, { acceptNode: function(node) {
+      if (node.nodeValue.toLowerCase().indexOf(ql) === -1) return NodeFilter.FILTER_REJECT;
+      var el = node.parentElement;
+      if (!el || el.closest('script, style, mark, .print-only')) return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_ACCEPT;
+    } });
+    var nodes = [], n;
+    while ((n = walker.nextNode())) nodes.push(n);
+    nodes.forEach(function(node) {
+      var text = node.nodeValue, lower = text.toLowerCase(), idx, last = 0;
+      var frag = document.createDocumentFragment();
+      while ((idx = lower.indexOf(ql, last)) !== -1) {
+        frag.appendChild(document.createTextNode(text.slice(last, idx)));
+        var m = document.createElement('mark');
+        m.className = 'search-hit'; m.textContent = text.slice(idx, idx + q.length);
+        frag.appendChild(m); marks.push(m);
+        last = idx + q.length;
+      }
+      frag.appendChild(document.createTextNode(text.slice(last)));
+      node.parentNode.replaceChild(frag, node);
+    });
+    widget.classList.add('show');
+    if (marks.length) goTo(0); else countEl.textContent = '0 of 0';
+  }
+  function on(id, fn) { var b = document.getElementById(id); if (b) b.addEventListener('click', fn); }
+  on('fwPrev', function() { goTo(cur - 1); });
+  on('fwNext', function() { goTo(cur + 1); });
+  on('fwClose', function() { clear(); widget.classList.remove('show'); });
+  window.__docFindAll = findAll;
+  window.__docClearFind = function() { clear(); widget.classList.remove('show'); };
+})();
+
+// Search, in the sidebar and in the banner: matching sections, and a jump to each.
+(function() {
+  var index = [];
+  document.querySelectorAll('#main section.chapter').forEach(function(ch) {
+    var num = ch.querySelector('.chapter-number'), title = ch.querySelector('.chapter-title');
+    var label = (num ? num.textContent + ' — ' : '') + (title ? title.textContent : '');
+    var intro = '';
+    Array.prototype.forEach.call(ch.children, function(c) { if (!c.matches('section.sect')) intro += ' ' + c.textContent; });
+    index.push({ id: ch.id, chapter: label, title: title ? title.textContent.trim() : ch.id, text: intro.replace(/\s+/g, ' ').trim() });
+    ch.querySelectorAll('section.sect').forEach(function(s) {
+      var h = s.querySelector('h3');
+      index.push({ id: s.id, chapter: label, title: h ? h.textContent.trim() : s.id, text: s.textContent.replace(/\s+/g, ' ').trim() });
+    });
+  });
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function snippet(text, q) {
+    var i = text.toLowerCase().indexOf(q.toLowerCase());
+    if (i === -1) return esc(text.slice(0, 110));
+    var start = Math.max(0, i - 40), end = Math.min(text.length, i + q.length + 70);
+    return (start > 0 ? '…' : '') + esc(text.slice(start, i)) + '<mark>' + esc(text.slice(i, i + q.length)) + '</mark>'
+      + esc(text.slice(i + q.length, end)) + (end < text.length ? '…' : '');
+  }
+  function jumpTo(id, box, input) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'instant', block: 'start' });
+    el.classList.add('search-highlight-flash');
+    setTimeout(function() { el.classList.remove('search-highlight-flash'); }, 1800);
+    box.classList.remove('show'); input.blur();
+    var side = document.getElementById('sidebar');
+    if (side) side.classList.remove('open');
+  }
+  document.querySelectorAll('[data-search]').forEach(function(wrap) {
+    var input = wrap.querySelector('input.doc-search');
+    var clearBtn = wrap.querySelector('.ss-clear');
+    var box = wrap.querySelector('.search-results');
+    if (!input || !box) return;               // a template version may leave either out
+    var results = [], sel = -1;
+    function run(q) {
+      if (q.length < 2) { box.classList.remove('show'); box.innerHTML = ''; results = []; sel = -1; return; }
+      var ql = q.toLowerCase();
+      results = index.filter(function(it) { return it.title.toLowerCase().indexOf(ql) !== -1 || it.text.toLowerCase().indexOf(ql) !== -1; }).slice(0, 18);
+      sel = -1;
+      if (!results.length) box.innerHTML = '<div class="sri-empty">No matches found.</div>';
+      else box.innerHTML = results.map(function(m, i) {
+        return '<a class="sri" data-idx="' + i + '" data-id="' + esc(m.id) + '"><div class="sri-chapter">' + esc(m.chapter) + '</div>'
+          + '<div class="sri-title">' + esc(m.title) + '</div><div class="sri-snippet">' + snippet(m.text, q) + '</div></a>';
+      }).join('') + '<a class="sri sri-findall" data-findall="1"><div class="sri-snippet">Find every match of “' + esc(q) + '” in the page (Shift+Enter)</div></a>';
+      box.classList.add('show');
+    }
+    input.addEventListener('input', function() { if (clearBtn) clearBtn.style.display = input.value ? 'block' : 'none'; run(input.value.trim()); });
+    if (clearBtn) clearBtn.addEventListener('click', function() { input.value = ''; clearBtn.style.display = 'none'; box.classList.remove('show'); window.__docClearFind(); input.focus(); });
+    box.addEventListener('click', function(e) {
+      if (e.target.closest('.sri-findall')) { window.__docFindAll(input.value); box.classList.remove('show'); return; }
+      var a = e.target.closest('.sri');
+      if (a) jumpTo(a.getAttribute('data-id'), box, input);
+    });
+    input.addEventListener('keydown', function(e) {
+      var items = box.querySelectorAll('.sri:not(.sri-findall)');
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        sel = e.key === 'ArrowDown' ? Math.min(sel + 1, items.length - 1) : Math.max(sel - 1, 0);
+        items.forEach(function(it, i) { it.classList.toggle('sel', i === sel); });
+      } else if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); window.__docFindAll(input.value); box.classList.remove('show'); }
+      else if (e.key === 'Enter') { e.preventDefault(); var r = results[sel >= 0 ? sel : 0]; if (r) jumpTo(r.id, box, input); }
+      else if (e.key === 'Escape') { box.classList.remove('show'); window.__docClearFind(); input.blur(); }
+    });
+  });
+  document.addEventListener('click', function(e) {
+    if (!e.target.closest('[data-search]')) document.querySelectorAll('.search-results').forEach(function(b) { b.classList.remove('show'); });
+  });
+  document.addEventListener('keydown', function(e) {
+    if (!((e.ctrlKey || e.metaKey) && (e.key || '').toLowerCase() === 'k')) return;
+    // Ctrl/Cmd+K goes to the banner's search, or to any search box a template version kept; with none, it does nothing
+    var i = document.getElementById('bannerSearch') || document.querySelector('input.doc-search');
+    if (!i) return;
+    e.preventDefault(); i.focus(); i.select();
+  });
+})();
+</script>
+</body>
+</html>

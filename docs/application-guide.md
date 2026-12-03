@@ -321,9 +321,9 @@ page, with `api:identity.read` approved:
 5. Your server makes its own session, and your page carries it in a header of your choosing. A cookie will not reach
    your server, and neither Set-Cookie nor Clear-Site-Data reaches the browser. Images, download links and event streams cannot send that header, so give those one-use addresses.
 
-**On a lablynxone stack's own site** (LabLynx.One's `<site>-teams`), the front serves LabLynx.One's core and the Notebook,
+**On a lablynxone stack's own site** (LabLynx.One's `<site>-teams`), the front serves LabLynx.One's core and its notes application,
 both sealed by LabLynx, and passes them the site's session cookie, `__Host-oap_session`, and nothing else of the browser's
-credentials. No other application is served there. The Notebook has no ticket landing of its own on that site, so its
+credentials. No other application is served there. The notes application has no ticket landing of its own on that site, so its
 server asks for the ticket itself: `GET <OAP_API_BASE>/oap/application-tickets/start?app=<name>&state=<state>` with that
 cookie and no `Authorization`, reads the ticket from the fragment of the address it is sent to, and redeems it as in
 step 4. It keeps the application session in memory, found by a hash of the cookie, and never keeps, logs or forwards the

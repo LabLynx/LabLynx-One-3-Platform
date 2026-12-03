@@ -5,6 +5,12 @@
 How to install LabLynx OAP: the platform first, then the
 LabLynx OAP Admin program in front of it.
 
+**The guides as finished volumes.** Each guide in `docs/` (this one, the admin guide, the application guide, the host guide,
+the glossary, the outside connections list and the release notes) is also built as one self-contained web page with a cover,
+contents on the left and search. Build them with `python3 docs/build/manual/build_guides.py`. The volumes are written to
+`dist/guides/` in the repository, starting at `dist/guides/index.html`; `--out DIR` writes them elsewhere. The Markdown
+files stay the source: edit them, then build again.
+
 ## The platform
 
 Follow **Install** in the repository's `README.md`: the virtual environment, the settings, the database

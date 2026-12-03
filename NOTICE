@@ -26,3 +26,7 @@ The PDF writer's core-font widths (oap/pdf/_corefonts.py) are the Adobe Core 14 
 reproduced under Adobe's notice, which that file retains.
 
 Runtime packages the Platform's server installs, with their licenses: docs/dependencies.json.
+
+Manual layout (docs/build/manual): the layout engine and page template that build the Platform's guides come from LabLynx's
+manual layout, which LabLynx, Inc. licenses here under AGPL-3.0. Copyright stays with LabLynx, Inc. The six icons it draws are
+Lucide glyphs (ISC License; text in admin/vendor/third-party-notices.txt).
