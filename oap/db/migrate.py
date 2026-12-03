@@ -145,6 +145,34 @@ def first_provider_needs_a_choice(con):
     return len(ids) >= 2 and not (value.isdigit() and int(value) in ids)
 
 
+NO_ADMIN_WORDS = ("This installation is in use and has no active site administrator, so nothing was changed. Make one "
+                  "person an active site administrator first, by the lockout procedure in the Administrator's Guide "
+                  "(#103 R92 (2)).")
+
+
+def no_active_administrator(con):
+    """#103 R92 (2): True when this database is in use (it has a person besides the Host's own account) and has no active
+    site administrator: approved, not archived or deleted, not past an end date, with a membership that isn't archived.
+    Read-only. False when the tables are not there yet (a new database). The end date is read leniently (a day's
+    grace in the installation's zone), so an update never stops by mistake."""
+    try:
+        if not con.run("SELECT to_regclass('oap.users') IS NOT NULL AND to_regclass('oap.memberships') IS NOT NULL")[0][0]:
+            return False
+        cols = {r[0] for r in con.run("SELECT column_name FROM information_schema.columns WHERE table_schema = 'oap' "
+                                      "AND table_name = 'users'")}
+        if not {"validated", "valid_until", "archived_at", "deleted_at", "is_sysadmin"} <= cols:
+            return False                   # an older layout: nothing to judge here
+        used = con.run("SELECT 1 FROM oap.users WHERE lower(email) <> 'host@oap-service.invalid' AND deleted_at IS NULL LIMIT 1")
+        if not used:
+            return False
+        active = con.run("SELECT 1 FROM oap.users u WHERE u.is_sysadmin AND u.archived_at IS NULL AND u.deleted_at IS NULL "
+                         "AND u.validated AND (u.valid_until IS NULL OR u.valid_until >= current_date - 1) "
+                         "AND EXISTS (SELECT 1 FROM oap.memberships m WHERE m.user_id = u.id AND NOT m.is_archived) LIMIT 1")
+        return not active
+    except Exception:       # noqa: BLE001 - an older layout: nothing to judge here
+        return False
+
+
 def migrate(params, directory=MIGRATIONS_DIR, log=print):
     """Apply every pending migration. Returns the list of versions applied."""
     con = connect(params)
@@ -154,6 +182,8 @@ def migrate(params, directory=MIGRATIONS_DIR, log=print):
             raise MigrationError("Two or more identity providers are enabled and none is named for first sign-ins, so "
                                  "nothing was changed. A site administrator names one first: `oap sign-in-binding "
                                  "first-provider --idp N` (#103 R94).")
+        if pending and no_active_administrator(con):
+            raise MigrationError(NO_ADMIN_WORDS)
         out = []
         for f in pending:
             t0 = time.monotonic()

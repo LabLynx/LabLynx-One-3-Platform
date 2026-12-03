@@ -144,6 +144,21 @@ def sign_in_provider(pool, url, fetcher=None):
     return enabled
 
 
+class NoAdministrator(Exception):
+    """An installation in use has no active site administrator (#103 R92 (2)); the platform does not start."""
+
+
+def administrator_check(pool):
+    """R92 (2): before any step changes anything, an installation in use must have an active site administrator. A first
+    start (no one but the Host's own account yet) follows R81 and is let through. Reads only."""
+    from .people import lastadmin
+    with pool.tx(readonly=True) as tx:
+        used = tx.val("SELECT 1 FROM oap.users WHERE lower(email) <> :h AND deleted_at IS NULL LIMIT 1", h=HOST_EMAIL)
+        if used and lastadmin.counts(tx)[0] < 1:
+            raise NoAdministrator("This installation is in use and has no active site administrator, so it does not "
+                                  "start and nothing was changed (#103 R92 (2)).")
+
+
 class ChoiceNeeded(Exception):
     """Two or more identity providers are enabled and none is validly named for first sign-ins (#103 R94)."""
 
@@ -166,6 +181,7 @@ def run(cfg, pool, pepper, fetcher=None):
     """Every step, each on its own. Returns what each did, for the log and the tests."""
     done = {}
     first_provider_check(pool)         # raises ChoiceNeeded before any step changes anything
+    administrator_check(pool)          # R92 (2): raises NoAdministrator before any step changes anything
     from .people import setup_record as SR
     try:
         release = SR.load(cfg) is not None

@@ -170,3 +170,54 @@ def test_overview_says_so_when_fewer_than_two_administrators_are_active(client, 
     admin(pool, world)
     st = client.get("/api/v2/oap/health", headers=sysadmin_h(world)).json()
     assert st["administrators"]["ok"] is True and st["ok"] is not None    # never part of the health answer's own ok
+
+
+# ----------------------------------------------------------------------- install and update stop with no administrator
+def _one_person(con, **cols):
+    uid = con.run("INSERT INTO oap.users (email, firstname, lastname, validated, is_sysadmin, valid_until) "
+                  "VALUES (:e, 'A', 'B', :v, :s, :u) RETURNING id", e="r92x%d@example.com" % next(_n),
+                  v=cols.get("validated", True), s=cols.get("sysadmin", False), u=cols.get("until"))[0][0]
+    t = con.run("INSERT INTO oap.teams (name) VALUES (:n) RETURNING id", n="r92 team %d" % next(_n))[0][0]
+    con.run("INSERT INTO oap.memberships (user_id, team_id) VALUES (:u, :t)", u=uid, t=t)
+    return uid
+
+
+def test_an_update_of_an_installation_in_use_with_no_administrator_stops_before_changing_anything(base_params, tmp_path):
+    import shutil
+    from oap.db import connect, migrate, scratch
+    earlier = tmp_path / "earlier"
+    earlier.mkdir()
+    for f in migrate.files():
+        if f["version"] <= 27:
+            shutil.copy(f["path"], str(earlier))
+    with scratch.scratch(base_params, suffix="r92_%d" % os.getpid(), migrated=False) as name:
+        params = scratch.params_for(base_params, name)
+        assert migrate.migrate(params, directory=str(earlier), log=lambda *_: None) is not None
+        con = connect(params)
+        try:
+            top = lambda: con.run("SELECT max(version) FROM oap.schema_migrations")[0][0]  # noqa: E731
+            before = top()
+            assert not migrate.no_active_administrator(con)                 # nobody yet: a first start, let through
+            admin_id = _one_person(con, sysadmin=True)
+            other = _one_person(con)
+            assert not migrate.no_active_administrator(con)
+            con.run("UPDATE oap.users SET is_sysadmin = false WHERE id = :u", u=admin_id)
+            with pytest.raises(migrate.MigrationError, match="no active site administrator"):
+                migrate.migrate(params, log=lambda *_: None)
+            assert top() == before                                          # nothing was changed
+            con.run("UPDATE oap.users SET is_sysadmin = true WHERE id = :u", u=other)
+            assert migrate.migrate(params, log=lambda *_: None)             # an administrator: it updates
+            assert top() > before
+        finally:
+            con.close()
+
+
+def test_the_start_stops_when_an_installation_in_use_has_no_active_administrator(pool, world):
+    from oap import settings as settings_mod, start
+    with pool.tx() as tx:
+        tx.run("UPDATE oap.users SET is_sysadmin = false WHERE is_sysadmin")
+    with pytest.raises(start.NoAdministrator):
+        start.run(settings_mod.Settings(), pool, lambda: b"x" * 32)
+    with pool.tx() as tx:
+        tx.run("UPDATE oap.users SET is_sysadmin = true WHERE id = :u", u=world.users["sys"])
+    start.administrator_check(pool)              # one is active again: it goes on
