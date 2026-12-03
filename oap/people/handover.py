@@ -284,12 +284,17 @@ def database_problems(tx, record):
         _req, approvers = grants.people(record)
     except Exception:  # noqa: BLE001 - already named by record_problems
         approvers = []
+    # R114 (8) (b), R93 (2): each approver's test code reached the way the record now names for them (the same way and
+    # contact), and was entered correctly. A changed way needs a new test. Each approver who lacks one is named.
     for ap in approvers:
+        to = ap.get("code_to") if isinstance(ap.get("code_to"), dict) else {}
         got = tx.val("SELECT 1 FROM oap.audit_events WHERE category = 'access_grant.code_test' AND "
-                     "detail->>'approver' = :a AND (detail->>'matched')::boolean LIMIT 1", a=_e(ap.get("email")))
+                     "detail->>'approver' = :a AND (detail->>'matched')::boolean AND "
+                     "lower(detail->>'sent_to') = :to AND coalesce(detail->>'method', 'mail') = :m LIMIT 1",
+                     a=_e(ap.get("email")), to=_e(to.get("address")), m=_s(to.get("method")) or "mail")
         if not got:
-            out.append(("approver_test_code", "An approver's test code hasn't been received (`oap grant-test-code`)."))
-            break
+            out.append(("approver_test_code", "The test code for %s hasn't been received by the way the record names "
+                                              "(`oap grant-test-code`)." % (_s(ap.get("name")) or _s(ap.get("email")))))
     ts = {s.get("entityid"): s for s in record.get("test_sign_ins") or [] if isinstance(s, dict)}
     for r in enabled:
         s = ts.get(r["entityid"])

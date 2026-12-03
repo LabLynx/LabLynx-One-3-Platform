@@ -265,3 +265,28 @@ def test_the_handover_command_reads_only_and_says_ready_only_when_nothing_failed
     assert cli.handover_check_command(c) == 1
     out = json.loads(capsys.readouterr().out)
     assert out["ready"] is False and [f["check"] for f in out["failed"]] == ["told_email_rules"]
+
+
+def test_each_approvers_test_code_must_have_reached_the_way_the_record_now_names(pool, installed):
+    """R114 (8) (b), R93 (2): the check names the approver who lacks a received test code, and a changed way or contact
+    needs a new test; another way the customer names counts the same as the installation's mail."""
+    rec, _iid, _uid = installed
+    rec = copy.deepcopy(rec)
+    a1 = rec["access"]["approvers"][0]
+    a1["code_to"] = {"method": "other", "via": "the customer's chat service", "address": "@a1"}
+
+    def missing():
+        with pool.tx(readonly=True) as tx:
+            return [w for c, w in H.database_problems(tx, rec) if c == "approver_test_code"]
+    with pool.tx() as tx:
+        for who, to, m in (("a1@customer.example", "a1@customer.example", "mail"), ("a2@customer.example", "a2@customer.example", "mail")):
+            audit.write(tx, audit.Actor(kind="system"), "access_grant.code_test", target="access_grant",
+                        detail={"approver": who, "matched": True, "sent_to": to, "method": m})
+    out = missing()
+    assert len(out) == 1 and "A1" in out[0] and "A2" not in out[0]     # a1's test went by mail, the record says another way
+    with pool.tx() as tx:
+        audit.write(tx, audit.Actor(kind="system"), "access_grant.code_test", target="access_grant",
+                    detail={"approver": "a1@customer.example", "matched": True, "sent_to": "@a1", "method": "other"})
+    assert missing() == []
+    a1["code_to"]["address"] = "@a1-new"                               # the contact changed: tested again
+    assert len(missing()) == 1
