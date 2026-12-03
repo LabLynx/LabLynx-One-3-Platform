@@ -35,6 +35,7 @@
     oap sweep-files [--dry-run] [--grace-hours N]
                                    remove stored blobs no file_blobs row names, older than the grace
                                    period (the weekly worker job does the same)
+    oap handover-check             reads the setup record and the database and names each check that failed; changes nothing
     oap worker [--once] [--seconds N]
                                    the background worker: schedules and jobs, one at a time;
                                    stops cleanly on SIGTERM; --once runs what is due and stops
