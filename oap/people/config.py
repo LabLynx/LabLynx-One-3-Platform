@@ -56,14 +56,14 @@ ELAB_NAMES = frozenset((
 # master switch and the teams it is off for (#9 R2, R53: on everywhere unless a sysadmin turns it off; records/calculated.py).
 OAP_NAMES = frozenset(("read_only", "allow_purge", "write_policy_note", "s3_access_key", "s3_secret_key",
                        "upload_max_size", "mail_subject_prefix", "api_key_max_days", "calculated_fields",
-                       "calculated_fields_off_teams", "draft_retention_days", "ts_require_trusted"))
+                       "calculated_fields_off_teams", "draft_retention_days", "ts_require_trusted", "correction_approvers"))
 WHOLE_NUMBERS = frozenset(("api_key_max_days", "draft_retention_days"))
 NAMES = ELAB_NAMES | OAP_NAMES
 SECRETS = frozenset(("smtp_password", "ldap_password", "dspace_password", "ts_password", "saml_privatekey",
                      "s3_access_key", "s3_secret_key"))
 # Not settable through the API: the schema version is LabLynx OAP's own (only migrations change it).
 READ_ONLY_NAMES = frozenset(("schema",))
-DEFAULTS = {"ts_require_trusted": "0", "draft_retention_days": "0", "calculated_fields": "1", "calculated_fields_off_teams": "", "read_only": "0", "autologout_time": "15", "cookie_validity_time": "720", "allow_purge": "0", "api_key_max_days": "365", "min_delta_revisions": "100", "max_revisions": "10",
+DEFAULTS = {"correction_approvers": "sysadmin", "ts_require_trusted": "0", "draft_retention_days": "0", "calculated_fields": "1", "calculated_fields_off_teams": "", "read_only": "0", "autologout_time": "15", "cookie_validity_time": "720", "allow_purge": "0", "api_key_max_days": "365", "min_delta_revisions": "100", "max_revisions": "10",
             "min_days_revisions": "23", "upload_max_size": str(100 * 1024 * 1024),
             "inventory_require_edit_rights": "0", "compounds_require_edit_rights": "0", "ts_hash": "sha256",  # Compatibility API setting names
             "smtp_port": "25", "min_password_length": "12", "admins_create_users_remote_dir": "0",
@@ -226,6 +226,19 @@ def _text(name, v):
     raise errors.bad("Incorrect value for %s" % name)
 
 
+CORRECTION_APPROVERS = ("sysadmin", "team_admin")
+
+
+def _check_correction_approvers(values):
+    """#103 R104 (4): who approves a correction of a wrong-patient record, and so who may open the wrong copy afterwards:
+    sysadmin (site administrators only, the starting value) or team_admin (also the administrators of the record's team)."""
+    if "correction_approvers" in values:
+        v = str(values["correction_approvers"] if values["correction_approvers"] is not None else "sysadmin").strip().lower()
+        if v not in CORRECTION_APPROVERS:
+            raise errors.bad("Incorrect value for correction_approvers: sysadmin or team_admin")
+        values["correction_approvers"] = v
+
+
 def _check_calculated_fields(tx, values):
     """#9 R2: calculated_fields is 1 (on) or 0 (off); calculated_fields_off_teams lists the ids of existing teams it is
     off for, separated by commas, and is written back in order with no repeats. Anything else is refused."""
@@ -386,6 +399,7 @@ def patch_config(tx, p, actor, cfg, body):
             raise errors.bad("Incorrect value for %s: give a whole number of days, 0 or more" % k)
     _check_required(cfg, values)
     _check_calculated_fields(tx, values)
+    _check_correction_approvers(values)
     _check_session_limits(tx, values)
     _confirm_session_limits(tx, values, confirmed)
     sealed = {}

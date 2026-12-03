@@ -83,6 +83,7 @@ def params(p):
            "p_groups": sorted(p.group_ids)}
     if p.only_team is not None:
         out["p_only_team"] = p.only_team
+    out["p_reviews"] = sorted(p.review_teams)
     return out
 
 
@@ -91,11 +92,22 @@ def out_of_reach(p, rec):
     return p.only_team is not None and rec["team_id"] != p.only_team
 
 
+def reviews(p, rec):
+    """Whether this person may open a wrong copy (#103 R104 (2)): a site administrator, or, when the lab's setting
+    correction_approvers is team_admin, an administrator of the record's team. Never an application acting for
+    someone, a job or a key limited to an application: a wrong copy is for the people the lab approved."""
+    if p.acting or p.job or p.limit:
+        return False
+    return p.is_sysadmin or rec["team_id"] in p.review_teams
+
+
 def check(p, rec, right=READ):
     """May principal p use `right` on this record? rec needs owner_id, team_id, the base columns,
     state, and access: a collection of (right, principal kind, principal id)."""
     if out_of_reach(p, rec):
         return False
+    if rec.get("wrong_copy") and not reviews(p, rec):
+        return False        # R104 (2): a corrected (wrong) copy is closed to all but the lab's reviewers
     if right == READ and p.site_scope:
         return True
     if right != READ and rec.get("state") == 3:
@@ -120,10 +132,26 @@ def list_filter(p, right=READ, alias="r"):
 
 
 @sql_fragment
+def _right_copy(p, alias):
+    """reviews()'s condition in sql (R104 (2)): the records that are not a wrong copy (no approved correction), and a wrong
+    copy too for a reviewer. The alias comes through db.ident."""
+    a = ident(alias, ALIASES)
+    plain = "NOT EXISTS (SELECT 1 FROM oap.corrections wc WHERE wc.rid = " + a + ".rid AND wc.status = 'approved')"
+    if p.acting or p.job or p.limit:
+        return plain
+    if p.is_sysadmin:
+        return "TRUE"
+    if p.review_teams:
+        return "(" + plain + " OR " + a + ".team_id = ANY(CAST(:p_reviews AS int[])))"
+    return plain
+
+
+@sql_fragment
 def _any_of(p, rules, alias, right):
     """The sql renderings of these rules, ORed, inside the one team when p is confined to one. Its callers pass the alias
     and the right through db.ident."""
     rendered = "(" + " OR ".join(rule.sql(alias, right) for rule in rules) + ")"
+    rendered = "(" + _right_copy(p, alias) + " AND " + rendered + ")"
     if p.only_team is None:
         return rendered
     return "(" + alias + ".team_id = :p_only_team AND " + rendered + ")"
@@ -150,15 +178,15 @@ JOB_BASE = 20
 
 def job_reach(p, rec):
     """May this job change this record? Its team is already known to be one the job serves: see out_of_reach."""
-    return rec["canwrite_base"] >= JOB_BASE and rec["state"] != 3
+    return rec["canwrite_base"] >= JOB_BASE and rec["state"] != 3 and not rec.get("wrong_copy")
 
 
 @sql_fragment
 def job_filter(p):
     """(SQL condition, params) selecting exactly the records job_reach() allows, on the alias r."""
     if p.only_team is None:
-        return "(r.canwrite_base >= %d AND r.state <> 3)" % JOB_BASE, {}
-    return "(r.team_id = :p_only_team AND r.canwrite_base >= %d AND r.state <> 3)" % JOB_BASE, {"p_only_team": p.only_team}
+        return "(r.canwrite_base >= %d AND r.state <> 3 AND NOT EXISTS (SELECT 1 FROM oap.corrections wc WHERE wc.rid = r.rid AND wc.status = 'approved'))" % JOB_BASE, {}
+    return "(r.team_id = :p_only_team AND r.canwrite_base >= %d AND r.state <> 3 AND NOT EXISTS (SELECT 1 FROM oap.corrections wc WHERE wc.rid = r.rid AND wc.status = 'approved'))" % JOB_BASE, {"p_only_team": p.only_team}
 
 
 def write_block(p, rec, unlocking=False):

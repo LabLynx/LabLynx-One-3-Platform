@@ -563,6 +563,42 @@ def drafts_list(c: Ctx = Depends(ctx)):
         return drafts.list_own(tx, c.principal)
 
 
+# ------------------------------------------------------------------------------ correcting a wrong-patient record (#103 R104)
+@router.post("/{kind:ownkind}/{rec_id}/corrections", status_code=201, summary="Ask for a record to be corrected (entered on the wrong patient, subject or sample)")
+def correction_ask(kind: str, rec_id: int, c: Ctx = Depends(ctx), body: Any = Body(None)):
+    from ...records import corrections
+    with c.pool.tx() as tx:
+        return corrections.ask(tx, c.principal, c.actor, K.own(kind), rec_id, body)
+
+
+@router.get("/corrections", summary="Corrections you decide and corrections you asked for")
+def corrections_list(status: str = None, c: Ctx = Depends(ctx)):
+    from ...records import corrections
+    with c.pool.tx(readonly=True) as tx:
+        return corrections.listing(tx, c.principal, status)
+
+
+@router.get("/corrections/{cid}", summary="One correction")
+def correction_read(cid: int, c: Ctx = Depends(ctx)):
+    from ...records import corrections
+    with c.pool.tx(readonly=True) as tx:
+        return corrections.one(tx, c.principal, cid)
+
+
+@router.post("/corrections/{cid}/approve", summary="Approve a correction: the record becomes a wrong copy, kept for review")
+def correction_approve(cid: int, c: Ctx = Depends(ctx), body: Any = Body(None)):
+    from ...records import corrections
+    with c.pool.tx() as tx:
+        return corrections.decide(tx, c.principal, c.actor, cid, True, body)
+
+
+@router.post("/corrections/{cid}/refuse", summary="Refuse a correction")
+def correction_refuse(cid: int, c: Ctx = Depends(ctx), body: Any = Body(None)):
+    from ...records import corrections
+    with c.pool.tx() as tx:
+        return corrections.decide(tx, c.principal, c.actor, cid, False, body)
+
+
 # ------------------------------------------------------------------------------ history notes
 @router.post("/{kind:ownkind}/{rec_id}/notes", status_code=201, summary="Add a note to a record's history")
 def history_note(kind: str, rec_id: int, c: Ctx = Depends(ctx), body: Any = Body(None)):

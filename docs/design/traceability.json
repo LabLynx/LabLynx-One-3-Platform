@@ -303,8 +303,10 @@
   },
   {
    "requirement": "#103 R104",
-   "state": "no checks yet",
-   "checks": [],
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_r104_corrections.py::"
+   ],
    "partial": [],
    "owed": [],
    "still_owed": ""

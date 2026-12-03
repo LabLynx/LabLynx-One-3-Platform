@@ -29,6 +29,7 @@ class Principal:
     job: bool = False                  # an application's key doing a job's work: no person, and only what the job rule opens
     held: frozenset = field(default_factory=frozenset)   # acting, a job or a key alone: the permissions in force for the application
     stands_in: frozenset = field(default_factory=frozenset)   # a key alone: the permission standing in for a site administrator on this route
+    review_teams: frozenset = field(default_factory=frozenset)   # teams whose corrections (and wrong copies) this person reviews as a team administrator, when the lab's setting says so (R104)
     grant: object = None               # a key made under an access grant: {id, routes} (auth/grants.py, #103 R114)
 
     def stands_in_for(self, permission):
@@ -70,7 +71,8 @@ def load(tx, user_id, team_id, **extra):
                "AND m.is_admin) AS admin_teams, "
                "ARRAY(SELECT gm.group_id FROM oap.team_group_members gm JOIN oap.team_groups g ON g.id = gm.group_id "
                "JOIN oap.memberships m ON m.team_id = g.team_id AND m.user_id = gm.user_id AND NOT m.is_archived "
-               "WHERE gm.user_id = u.id) AS group_ids "
+               "WHERE gm.user_id = u.id) AS group_ids, "
+               "(SELECT value FROM oap.site_config WHERE name = 'correction_approvers' AND NOT is_secret) AS correction_approvers "
                "FROM oap.users u WHERE u.id = :id", id=user_id)
     if u is None or u["deleted_at"] is not None or u["archived_at"] is not None:
         return None
@@ -78,7 +80,9 @@ def load(tx, user_id, team_id, **extra):
     from ..people.standing import in_standing
     if not in_standing(u["validated"], u["valid_until"]):
         return None
-    return Principal(user_id=u["id"], team_id=team_id, is_sysadmin=bool(u["is_sysadmin"]),
+    # #103 R104 (4): the lab says who approves corrections; with team_admin, a team's administrators review its corrections
+    review = frozenset(u["admin_teams"] or ()) if u["correction_approvers"] == "team_admin" else frozenset()
+    return Principal(user_id=u["id"], team_id=team_id, is_sysadmin=bool(u["is_sysadmin"]), review_teams=review,
                      write_exempt=bool(u["write_exempt"]),
                      member_teams=frozenset(u["member_teams"] or ()),
                      admin_teams=frozenset(u["admin_teams"] or ()),
