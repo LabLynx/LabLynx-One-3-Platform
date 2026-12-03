@@ -12,7 +12,8 @@ from ...records import lookups as L
 from ...records import subs
 from .. import convertors  # noqa: F401  (registers {lookup})
 from ...records import request_numbers as RN
-from ..deps import Ctx, acts_for, acts_for_when, ctx, for_jobs
+from ..deps import Ctx, acts_for, acts_for_when, ctx, for_jobs, lock_3a
+from .. import lockgate
 
 router = APIRouter(prefix="/api/v2", tags=["teams and people"])
 
@@ -90,6 +91,7 @@ def list_users(request: Request, c: Ctx = Depends(ctx)):
 
 
 @router.post("/users", status_code=201, summary="Create a user")
+@lock_3a(lockgate.usr03)
 def create_user(c: Ctx = Depends(ctx), body: Any = Body(None)):
     body = body or {}
     with c.pool.tx() as tx:

@@ -24,6 +24,7 @@ What was assumed, because the rule leaves it to the build. Each is a line to cha
   * AN APPLICATION'S KEY NAMING NOBODY IS REFUSED WITH THE 403 ITS PERMISSIONS GET TODAY.
 
 Scratch databases only: one for this file from conftest, dropped when it finishes, and one for each chain test."""
+import os
 import re
 
 import pytest
@@ -39,6 +40,7 @@ from oap.query import structured
 from test_acting_reads import ENTRIES, ITEMS, QUERY, SESSION, WHOLE_DAY, _next, _read_only, _rows_since, _top, sealed  # noqa: F401
 from test_audit_chain import _tamper
 from test_charter_v12_gaps import _fingerprint
+from conftest import open_write_lock
 from test_review_mediums import _FOUND, _NOTHING_FOUND, chain  # noqa: F401
 
 NOT_BUILT = pytest.mark.xfail(strict=True, reason="not built yet")
@@ -230,6 +232,9 @@ def _change_authority(chain):
         uid = tx.val("SELECT id FROM oap.users WHERE is_sysadmin ORDER BY id LIMIT 1")
         team = tx.val("SELECT team_id FROM oap.memberships WHERE user_id = :u", u=uid)
         _kid, key = apikeys.create(tx, apikeys.read_pepper(chain.cfg.api_key_pepper_file), uid, team, "the settings", can_write=True)
+    if not chain.cfg.write_lock_record_file.startswith(os.path.dirname(chain.cfg.files_root)):   # #103 R115: open it
+        chain.cfg.write_lock_record_file = os.path.join(os.path.dirname(chain.cfg.files_root), "write-lock-record.json")
+        open_write_lock(chain.cfg)
     with TestClient(create_app(chain.cfg)) as client:
         r = client.patch("/api/v2/config", json={"ts_url": chain.stranger.url, "ts_cert": chain.stranger.ca_pem}, headers={"Authorization": key})
     assert r.status_code < 300, r.text

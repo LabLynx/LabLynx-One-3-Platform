@@ -104,6 +104,19 @@ def fail(tx, job, text):
     return "queued"
 
 
+# #103 R115 (3): the jobs that run while the installation write lock is on. The export job creates and updates only the
+# export job and its file; the audit's own checks and copies, ending sessions and ending access grants are not covered;
+# checking stored files and sending mail already queued change no record. Every other kind waits until the lock ends.
+OPEN_UNDER_LOCK = frozenset(("export", "audit-verify", "audit-copy", "sessions-cleanup", "access-grant-ends",
+                             "blob-verify", "outbox"))
+LOCKED_WAIT_S = 300
+
+
+def _write_locked(ctx):
+    from .. import writelock
+    return writelock.is_locked(ctx.pool, ctx.settings)
+
+
 def run_one(ctx, worker_id, kinds=None):
     """Claim one job and run it. Returns (job id, outcome) or None when nothing is due."""
     with ctx.pool.tx() as tx:
@@ -112,6 +125,14 @@ def run_one(ctx, worker_id, kinds=None):
     if job is None:
         return None
     handler = HANDLERS.get(job["kind"])
+    if job["kind"] not in OPEN_UNDER_LOCK and _write_locked(ctx):
+        # #103 R115 (2): background jobs and the worker are bound by the installation write lock. The job changes
+        # nothing and waits; the attempt it was given is handed back.
+        with ctx.pool.tx() as tx:
+            tx.run("UPDATE oap.jobs SET state = 'queued', locked_by = NULL, locked_at = NULL, "
+                   "attempts = GREATEST(attempts - 1, 0), run_at = now() + make_interval(secs => :s) WHERE id = :id",
+                   id=job["id"], s=float(LOCKED_WAIT_S))
+        return job["id"], "locked"
     try:
         if handler is None:
             raise LookupError("no handler for job kind %r in this worker" % job["kind"])

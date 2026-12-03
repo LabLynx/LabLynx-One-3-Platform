@@ -15,6 +15,22 @@ function auditTile(a) {
   return tile('Audit log', 'Not proved', 'bad');
 }
 
+// #103 R115 (7): the installation write lock. A display of the time only: no license, credential or note.
+const WARN_HOURS = 48;
+function lockTile(w) {
+  if (!w || w.time === 'unreadable') return tile('Changes', 'Locked (time unreadable)', 'bad');
+  if (w.locked) return tile('Changes', w.writes_until ? 'Locked' : 'Locked (no time set)', 'bad');
+  return tile('Changes', 'Allowed', 'good');
+}
+
+function lockWarning(w) {
+  if (!w || w.locked || !w.writes_until) return null;
+  const hours = (Date.parse(w.writes_until) - Date.now()) / 3600000;
+  if (!(hours <= WARN_HOURS)) return null;
+  return h('section', { class: 'panel', role: 'status' }, h('h2', null, 'Changes end soon'),
+    h('p', null, `Writes end at ${w.writes_until}, and the time hasn't been renewed. After that, records can be read and exported but not changed.`));
+}
+
 export async function overview(el) {
   const [info, health] = await Promise.all([call('GET', '/info'), call('GET', '/oap/health')]);
   el.append(
@@ -25,7 +41,9 @@ export async function overview(el) {
       tile('Read-only', info.read_only ? 'On' : 'Off'),
       tile('People', info.all_users_count),
       tile('Teams', info.teams_count),
-      auditTile(health.audit_copy)),
+      auditTile(health.audit_copy),
+      lockTile(health.write_lock)),
+    ...[lockWarning(health.write_lock)].filter(Boolean),
     h('section', { class: 'panel' }, h('h2', null, 'Health checks'),
       h('ul', { class: 'checks' }, Object.keys(CHECKS).filter((k) => k in health.checks).map((k) => h('li', null, `${CHECKS[k]}: ${health.checks[k]}`)))),
     h('p', { class: 'lead' }, `API revision ${info.oap_api_revision}. Server time ${info.server_time} (${info.timezone}).`),

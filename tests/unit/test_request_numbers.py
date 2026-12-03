@@ -349,6 +349,9 @@ def test_numbers_come_back_with_their_items_from_a_backup(base_params, tmp_path)
         apikeys.make_pepper_file(f.cfg.api_key_pepper_file)
         f.cfg.secret_key_file = str(tmp_path / "secret.key")
         CFG.make_secret_key(f.cfg.secret_key_file)
+        from conftest import open_write_lock
+        f.cfg.write_lock_record_file = str(tmp_path / "write-lock-record.json")
+        open_write_lock(f.cfg)                                  # #103 R115: the installation is open for this test
         with f.pool.tx() as tx:
             uid = tx.val("INSERT INTO oap.users (email, firstname, lastname, validated) VALUES ('k@example.com', 'K', 'K', "
                          "true) RETURNING id")

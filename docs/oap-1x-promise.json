@@ -55,12 +55,12 @@
    "what": "the answer for a missing value, and 'not started', 'no numbers' and 'unavailable'"
   },
   {
-   "built": false,
+   "built": true,
    "requirement": "#103 R115",
    "what": "the installation write lock route"
   },
   {
-   "built": false,
+   "built": true,
    "requirement": "#103 R115",
    "what": "the lock state and end time in X-25"
   },
@@ -2404,6 +2404,28 @@
    "path": "/api/v2/oap/access-grants/{id}",
    "reason": null,
    "response": "{id, state (requested | approved | in force | ended), requested_by, requested_name, requested_via (api | command), request_operator, identity_check, reason, access {routes [{method, path}], scope {site: true} | {team}, account?, details?}, starts_at, ends_at, created_at, approved_by, approval (the proof of R114 (9)), approved_at, api_key_id, ended_at, ended_by, uses [{at, category (access_grant.use | access_grant.refused), route, status, api_key_id, audit_id}]}"
+  },
+  {
+   "body": "",
+   "codes": "200,403",
+   "covered": true,
+   "id": "X-53",
+   "method": "GET",
+   "params": "",
+   "path": "/api/v2/oap/installation-write-lock",
+   "reason": null,
+   "response": "{writes_until (ISO 8601, or null: locked), locked, number (one use; ends the one before it)}"
+  },
+  {
+   "body": "writes_until (ISO 8601 with zone, or \"now\"), number (the newest from GET), issued_at? (the signed answer's issue time), note? (at most 200 characters)",
+   "codes": "200,400,403,503",
+   "covered": true,
+   "id": "X-54",
+   "method": "PUT",
+   "params": "",
+   "path": "/api/v2/oap/installation-write-lock",
+   "reason": null,
+   "response": "{writes_until, locked}"
   }
  ],
  "rule": "Every covered route keeps its documented inputs and answers in every 1.x release. Later 1.x releases may add optional inputs and answer fields; nothing covered is removed, renamed or given another meaning, except for a serious security problem as the Charter sets out. A name with an end date is never covered. Support for a key made by 2.x is not part of the promise (#103 R42)."

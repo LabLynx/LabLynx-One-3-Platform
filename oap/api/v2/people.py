@@ -14,7 +14,8 @@ from ...people import me as M
 from ...people import site as S
 from ...people import setup_record as SR
 from ...records import request_numbers as RN
-from ..deps import Ctx, acts_for, ctx
+from ..deps import Ctx, acts_for, ctx, lock_3a
+from .. import lockgate
 
 router = APIRouter(prefix="/api/v2", tags=["administration and the person's own lists"])
 
@@ -136,6 +137,7 @@ def create_sig_key(c: Ctx = Depends(ctx), body: Any = Body(None)):
 
 
 @router.patch("/users/{user}", summary="Change a user, or a membership action")
+@lock_3a(lockgate.usr04)
 def patch_user(user: str, request: Request, c: Ctx = Depends(ctx), body: Any = Body(None)):
     with c.pool.tx() as tx:
         if isinstance(body, dict) and "email" in body:
@@ -192,6 +194,7 @@ def create_key(request: Request, c: Ctx = Depends(ctx), body: Any = Body(None)):
 
 
 @router.delete("/apikeys/{key_id}", status_code=204, summary="Revoke an API key")
+@lock_3a(lockgate.key03)
 def delete_key(key_id: int, c: Ctx = Depends(ctx)):
     with c.pool.tx() as tx:
         M.delete_key(tx, c.principal, c.actor, key_id)

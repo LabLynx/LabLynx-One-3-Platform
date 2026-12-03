@@ -148,6 +148,29 @@ Without this part, no access grant can be requested. Before handover, test each 
 --approver <address>` sends a test code; the approver reads it to the operator, who enters it with `oap
 grant-test-code --approver <address> --enter`. It makes no grant, and the result is in the audit log.
 
+### The write-lock credential
+
+LabLynx Core sets the installation write lock's time (#103 R115) with its own credential, and nothing else can. Make it
+once, on a new installation, before the first start, with no customer records yet:
+
+    oap setup-write-lock-credential --to <protected file> --operator <name> --approved-by <name>
+
+`--approved-by` is the person who checks the setup record, who can't be the operator. The command writes the credential
+only to `--to` (mode 600), prints only its number, and names it as the current one in the protected credential record,
+`OAP_WRITE_LOCK_RECORD_FILE` (default `/etc/oap/write-lock/record.json`). Keep both outside the database, its backups and
+images; give Core's service account, and no other, read access to the credential. Core sends it as `Authorization:
+Bearer <credential>` to `GET` and `PUT /api/v2/oap/installation-write-lock`.
+
+Every later use (a replacement, or a lost credential) needs `--grant <number>`, an approved access grant in force whose
+`access.details.command` is `setup-write-lock-credential`, approved by someone other than the operator. Making a
+credential ends every earlier one and clears the time, so the installation stays locked until Core sets a new time with
+the new credential. A wrong future issue time is reset with `--reset-issue-time` under a grant that names the reset
+(`details.reset: "issue time"`) and records John Jones's approval (`details.approved_by_john`).
+
+Before a manual restore changes anything, run `oap write-lock-before-restore`. It marks every credential ended in the
+protected record, so the restored installation stays locked until a new credential is made under a grant and Core sets a
+new time. If the protected record is missing or unreadable, or names another credential, the installation is locked.
+
 ## Where applications answer
 
 Each application answers at a host of its own, never at the platform's. That comes from one file, root-owned, at

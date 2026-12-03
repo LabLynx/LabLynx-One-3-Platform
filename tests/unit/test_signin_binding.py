@@ -239,8 +239,9 @@ def test_binding_state_is_not_a_site_setting(client, on):
     assert r.status_code == 400
 
 
-def test_the_terminal_acts_name_who_and_refuse_as_the_module_does(scratchdb, fresh, capsys):
+def test_the_terminal_acts_name_who_and_refuse_as_the_module_does(scratchdb, fresh, capsys, cfg, monkeypatch):
     from oap import cli
+    monkeypatch.setenv("OAP_WRITE_LOCK_RECORD_FILE", cfg.write_lock_record_file)     # #103 R115: the open installation
     assert cli.main(["--database", scratchdb, "sign-in-binding", "on", "--by", "sys@example.com"]) == 1
     assert "without a recorded preflight" in capsys.readouterr().out
     assert cli.main(["--database", scratchdb, "sign-in-binding", "off", "--by", "alice@example.com"]) == 1

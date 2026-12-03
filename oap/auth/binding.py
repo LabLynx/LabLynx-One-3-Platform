@@ -185,7 +185,7 @@ def _active(tx, user_id):
 
 
 # ------------------------------------------------------------------------------------- sign-in
-def admit(tx, login, request_id=None):
+def admit(tx, login, request_id=None, locked=False):
     """The account this provider answer signs in as. Raises Refused or signup.Refused. Records the
     identifier. An address no live account holds gets a new account when the site allows it (signup.create),
     and the new account records or binds its identifier exactly as an existing account's first sign-in does."""
@@ -200,7 +200,7 @@ def admit(tx, login, request_id=None):
         if by_email is not None and _first_sign_in_refused(tx, by_email, login.idp_id):
             raise Refused(REFUSED_FIRST, "first sign-in at a provider not named for it", by_email, login.idp_id, ident)
         if by_email is None:
-            by_email = signup.create(tx, login, request_id)
+            by_email = signup.create(tx, login, request_id, locked)
         if ident:
             _record(tx, by_email, login, ident)
         return by_email
@@ -215,7 +215,7 @@ def admit(tx, login, request_id=None):
     if by_email is not None and _first_sign_in_refused(tx, by_email, login.idp_id):
         raise Refused(REFUSED_FIRST, "first sign-in at a provider not named for it", by_email, login.idp_id, ident)
     if by_email is None:
-        by_email = signup.create(tx, login, request_id)
+        by_email = signup.create(tx, login, request_id, locked)
     tx.val("SELECT id FROM oap.users WHERE id = :u FOR UPDATE", u=by_email)   # two first sign-ins must not both bind
     if bound(tx, by_email, login.idp_id):
         raise Refused(REFUSED_DIFFERENT, "a different identifier for a bound account", by_email, login.idp_id, ident)

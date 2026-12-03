@@ -344,18 +344,21 @@
    "state": "partial",
    "checks": [],
    "partial": [
-    "tests/unit/test_access_grants.py::"
+    "tests/unit/test_access_grants.py::",
+    "tests/unit/test_write_lock.py::test_3a_e_a_grants_key_makes_only_the_changes_its_grant_names"
    ],
    "owed": [],
-   "still_owed": "R114 (1): matching a use against a grant's details for oap provider-mfa-values (the command is R95 (6), not built) and for USR-03 and USR-04 under the write lock (R115 (3a), step 5.11); (4): each use recorded as R107 says (step 5.10; today every use and refused try is an audit row); (8) (b): a way of sending codes other than the installation's own mail; the handover check that each approver's test code was received (R93 (2), A131); (8): the R115 (9) marks (step 5.11). Built: the record, the five routes, the six commands, mint-key --grant, the end at the end time decided on every request, the proof of (9), the setup test code."
+   "still_owed": "R114 (1): matching a use against a grant's details for oap provider-mfa-values (the command is R95 (6), not built) and for the provider routes under the write lock (R115 (3a) (e), C55); (4): each use recorded as R107 says (step 5.10; today every use and refused try is an audit row); (8) (b): a way of sending codes other than the installation's own mail; the handover check that each approver's test code was received (R93 (2), A131). Built: the record, the five routes, the six commands, mint-key --grant, the end at the end time decided on every request, the proof of (9), the setup test code, USR-03 and USR-04 matched against the grant's details under the write lock, and the R115 (9) marks (step 5.11)."
   },
   {
    "requirement": "#103 R115",
-   "state": "no checks yet",
+   "state": "partial",
    "checks": [],
-   "partial": [],
+   "partial": [
+    "tests/unit/test_write_lock.py::"
+   ],
    "owed": [],
-   "still_owed": ""
+   "still_owed": "R115 (3): the package routes work under the lock only for sealed packages of the 3 stack and of LabLynx OAP at a version the two sealed records list (#111 R67 (1)); those records aren't held yet, so the package routes stay closed while locked (PKG-10, the Host's reports, is open); X-28's key replacement of the two application keys (3) names ((i), (ii)) and its answer with no key aren't built, so every use of X-28 is refused while locked; (iii) R82's start-up step under the lock; the access-recording route (R107 (10), step 5.10) is marked open when it lands. (3a) (a): the route that refuses an account (R113), which the catalog doesn't name yet; (e): replacing a failed provider with a grant's key (C55), so a grant's key is refused on the provider routes. (4): Core's service account alone reading the credential's protected place (#111 R72, the install's setup); the first use's approver is taken as entered, not checked against the setup record (R93 (2)). (5): an earlier set whose audit entry can't be saved, and the refused tries, go to R108's add-only store with an alarm (R108 isn't built; today each is an audit row, and an earlier set without its entry is refused). (6): an automatic rollback (#111 R11, R68) keeping the time; the manual restore procedure running write-lock-before-restore first; refusing the first start until the first credential is complete (#111 R72 (5)). (7): Overview's 48-hour warning and each site administrator's one notice at sign-in. (11): the demo's step (C52), which conflicts with the Charter and isn't built until that's cleared. Built: the one time and its row (0028), a new installation locked, every write route refused for every credential (sessions, keys, site-scope keys, acting keys, jobs, write_exempt, site administrators), reads and (3)'s routes open, (3a) (a) to (e) checked whole for USR-03, USR-04, CFG-02, the provider routes and KEY-03, no account at sign-in (R78), sign-in-binding refused, background jobs wait, GET and PUT for Core's credential with the one-use number and the 25-second rule, the issue time, the protected credential record and its clear, the clock rule (counter, restart, a minute with no save), each set, refusal, clear and end audited, X-25's lock state, read_only kept for when the lock ends, the setup command (first use and a later use under a grant, and the issue-time reset), every catalog entry marked and the code agreeing (9)."
   },
   {
    "requirement": "#103 R116",
@@ -385,7 +388,7 @@
   },
   {
    "requirement": "#103 R119",
-   "state": "owes",
+   "state": "checked",
    "checks": [
     "tests/unit/test_r119_r120_rights.py::test_r119_only_a_site_administrator_changes_a_right_and_a_new_account_has_neither",
     "tests/unit/test_r119_r120_rights.py::test_r119_read_only_refuses_a_rights_change_for_everyone_write_exempt_included",
@@ -393,29 +396,29 @@
     "tests/unit/test_r119_r120_rights.py::test_r119_the_rights_show_only_to_who_reads_the_accounts_administration_fields",
     "tests/unit/test_r119_r120_rights.py::test_r119_each_change_is_audited_with_who_whose_which_and_old_and_new",
     "tests/unit/test_r119_r120_rights.py::test_r119_with_the_setting_on_the_routes_check_the_saved_right",
-    "tests/unit/test_charter_v12_gaps.py::test_a64_every_route_not_marked_refuses_an_acting_request_including_one_added_now"
+    "tests/unit/test_charter_v12_gaps.py::test_a64_every_route_not_marked_refuses_an_acting_request_including_one_added_now",
+    "tests/unit/test_write_lock.py::test_r119_r120_rights_and_switches_are_refused_while_locked_for_everyone",
+    "tests/unit/test_write_lock.py::test_every_catalog_entry_is_marked_and_the_code_agrees"
    ],
    "partial": [],
-   "owed": [
-    "5.11: refused while the write lock is on, and marked locked (R115 (9))"
-   ],
+   "owed": [],
    "still_owed": ""
   },
   {
    "requirement": "#103 R120",
-   "state": "owes",
+   "state": "checked",
    "checks": [
     "tests/unit/test_r119_r120_rights.py::test_r120_a_team_admin_changes_the_switch_others_cant_and_read_only_refuses_everyone",
     "tests/unit/test_r119_r120_rights.py::test_r120_both_switches_are_on_for_a_new_team",
     "tests/unit/test_charter_v12_gaps.py::test_a64_every_route_not_marked_refuses_an_acting_request_including_one_added_now",
     "tests/unit/test_r119_r120_rights.py::test_r120_with_the_switch_off_a_member_creates_nothing_by_any_route_and_a_team_admin_still_can",
     "tests/unit/test_r119_r120_rights.py::test_r120_records_are_made_only_where_the_switch_is_checked",
-    "tests/unit/test_r119_r120_rights.py::test_r120_a_site_administrator_who_is_a_regular_member_follows_the_members_rule"
+    "tests/unit/test_r119_r120_rights.py::test_r120_a_site_administrator_who_is_a_regular_member_follows_the_members_rule",
+    "tests/unit/test_write_lock.py::test_r119_r120_rights_and_switches_are_refused_while_locked_for_everyone",
+    "tests/unit/test_write_lock.py::test_every_catalog_entry_is_marked_and_the_code_agrees"
    ],
    "partial": [],
-   "owed": [
-    "5.11: refused while the write lock is on, and marked locked (R115 (9))"
-   ],
+   "owed": [],
    "still_owed": ""
   },
   {

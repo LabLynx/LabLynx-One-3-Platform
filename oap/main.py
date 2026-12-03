@@ -281,7 +281,7 @@ def create_app(cfg=None):
         return PlainTextResponse(text)
 
     from .api import sso
-    from .api.platform import additions, applications, ops, store
+    from .api.platform import additions, applications, ops, store, write_lock
     from .api.platform import identifiers   # lxnum-123: Entry Numbering's record identifiers (held from a Platform release)
     from .api.v2 import events, files, grants, people, records, site_admin, teams
     app.include_router(sso.router)
@@ -295,6 +295,7 @@ def create_app(cfg=None):
     app.include_router(events.router)
     app.include_router(site_admin.router)
     app.include_router(grants.router)
+    app.include_router(write_lock.router)
     app.include_router(files.router)
     app.include_router(records.router)
 

@@ -4,6 +4,7 @@
 """The security code review of released 3.0.2: the Platform findings fixed for Platform 0.3.x,
 one test (or a few) per finding, each failing on Platform 0.2.0's code. Single sign-on is driven end to end through
 HTTP against the local test identity provider (tests/saml_idp_local.py), as tests/unit/test_sso.py does."""
+from conftest import open_write_lock  # noqa: E402
 from oap.auth.saml import CODE_REDIRECT
 import os
 import sys
@@ -33,6 +34,8 @@ def cfg(scratchdb, tmp_path_factory):
                               files_root=str(t / "files"), base_url=BASE, timezone="America/Chicago", pool_size=4,
                               rate_burst=0, saml_sp_key=kp, saml_sp_crt=cp)
     apikeys.make_pepper_file(c.api_key_pepper_file)
+    c.write_lock_record_file = str(t / "write-lock-record.json")      # #103 R115: the tests' installation is open
+    open_write_lock(c)
     c.sp_cert = cert
     return c
 
