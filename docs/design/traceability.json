@@ -39,6 +39,22 @@
    "still_owed": ""
   },
   {
+   "requirement": "#103 R72",
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_audit_outside_copy.py::test_the_database_owner_removing_the_newest_checkpoint_is_found",
+    "tests/unit/test_audit_outside_copy.py::test_the_database_owner_changing_a_checkpoint_is_found",
+    "tests/unit/test_audit_outside_copy.py::test_cutting_rows_a_copied_checkpoint_covers_is_found",
+    "tests/unit/test_audit_outside_copy.py::test_a_clean_copied_chain_passes_and_says_nothing_anchors_it_without_ts_cert",
+    "tests/unit/test_review_mediums.py::test_every_way_of_asking_states_the_id_it_reaches",
+    "tests/unit/test_review_mediums.py::test_a_token_from_another_authority_is_found",
+    "tests/unit/test_review_mediums.py::test_a_checkpoint_cannot_be_changed_or_removed"
+   ],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
    "requirement": "#103 R86",
    "state": "checked",
    "checks": [
