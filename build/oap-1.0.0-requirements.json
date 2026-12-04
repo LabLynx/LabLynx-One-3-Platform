@@ -1123,14 +1123,14 @@
     "tests/unit/test_r119_r120_rights.py::test_r120_a_team_admin_changes_the_switch_others_cant_and_read_only_refuses_everyone",
     "tests/unit/test_review_mediums.py::test_an_exempt_person_is_refused_under_read_only_when_acted_for",
     "tests/unit/test_review_mediums.py::test_the_same_person_still_writes_in_person_under_read_only",
-    "tests/unit/test_admin_api_gaps.py::test_revoking_is_refused_on_a_read_only_installation"
+    "tests/unit/test_admin_api_gaps.py::test_revoking_is_refused_on_a_read_only_installation",
+    "tests/unit/test_access_grants.py::test_the_grant_routes_work_on_a_read_only_installation_and_other_writes_do_not"
    ],
    "owed_to_steps": [
-    "R44 and R114 (8): the access-grant routes (POST /api/v2/oap/access-grants, /{id}/approval and /{id}/end) are among R44's exceptions, but today read-only refuses them for an account that isn't write_exempt (oap/api/deps.py _read_only_refusal has no exception for them); the code and a test that they work under read-only are owed",
     "R44 and R115 (3): on a new LabLynx OAP that is both locked and read-only, Core, the product's application packages and the two sealed records are installed and approved through the routes R115 (3) marks open, X-28 replaces only Core's or the product's applications' own keys, and another package, an unlisted version and an unlisted permission are refused (needs the two sealed records, which aren't held yet; R115 owes the same)",
     "#137 R73 (3): the return on isolated copies with read-only already on, turned on by the stop, and turned on with no decision by name (the migration's step, on the demo's rehearsal copies)"
    ],
-   "note": "Ruled not to compare (John Jones, 2026-12-03, Home task 1211, question 563): a full requirement with every test. Proved here: every write route refused with R44's message for an account that isn't write_exempt and nothing written, a write_exempt account not refused, the POST reads, the session, activity and session-ending routes, ticket redemption, the access-recording route, a sysadmin turning read-only off, the banner texts and the note, and the requirements that refuse even a write_exempt account (R119, R120). The banner texts on screen name 'the LabLynx.One Platform' where R44's words say 'LabLynx OAP'."
+   "note": "Ruled not to compare (John Jones, 2026-12-03, Home task 1211, question 563): a full requirement with every test. Proved here: every write route refused with R44's message for an account that isn't write_exempt and nothing written, a write_exempt account not refused, the POST reads, the session, activity and session-ending routes, ticket redemption, the access-recording route, the access-grant routes (R114 (8)), a sysadmin turning read-only off, the banner texts and the note, and the requirements that refuse even a write_exempt account (R119, R120). R44's 'LabLynx OAP' in the banner texts means the product, the LabLynx.One Platform, which is what the screen says (John Jones, 2026-12-04, confirming the product names of 2026-11-06; editorial, no revision of the specification). 'LabLynx OAP' stays the name of the open-source project and repository."
   },
   "R49": {
    "checks": [
