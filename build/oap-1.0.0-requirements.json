@@ -102,7 +102,7 @@
    "approved_by": "John Jones",
    "approved_at": "2026-12-03",
    "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
-   "replacement": "a 3-only test, to be written (DECISIONS.md)"
+   "replacement": "Replaced by a 3-only test run on a stand-in identity provider: no password is held or taken, a person is matched by email address in any case, an unknown address and an untrusted issuer make no account or session, and no provider is built in. The full sign-in tests and the provider checks of R93 and R95 run on the same stand-in and are listed with it."
   },
   "R24": {
    "state": "moved",
@@ -1019,11 +1019,12 @@
    "note": "Approved 3-only replacement; the test is still to be written."
   },
   "R22": {
-   "checks": [],
-   "still_owed": [
-    "its approved 3-only test is not written yet"
+   "checks": [
+    "tests/unit/test_r111_r22_signin.py::",
+    "tests/unit/test_sso.py::",
+    "tests/unit/test_r93_r95_provider_check.py::"
    ],
-   "note": "Approved 3-only replacement; the test is still to be written."
+   "note": "Replaced by a 3-only test run on a stand-in identity provider: no password is held or taken, a person is matched by email address in any case, an unknown address and an untrusted issuer make no account or session, and no provider is built in. The full sign-in tests and the provider checks of R93 and R95 run on the same stand-in and are listed with it."
   },
   "A37": {
    "checks": [],

@@ -798,13 +798,15 @@
   },
   {
    "requirement": "#103 R22",
-   "state": "no checks yet",
-   "checks": [],
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_r111_r22_signin.py::",
+    "tests/unit/test_sso.py::",
+    "tests/unit/test_r93_r95_provider_check.py::"
+   ],
    "partial": [],
    "owed": [],
-   "still_owed": [
-    "its approved 3-only test is not written yet"
-   ]
+   "still_owed": ""
   },
   {
    "requirement": "#103 A37",
