@@ -69,7 +69,6 @@ def carried(world, pool):
         tx.run("DELETE FROM oap.api_keys WHERE id = 4343")
 
 
-@pytest.mark.xfail(strict=True, reason="A36: John's ruling pending on carried keys; the platform still accepts a carried key at first use (oap/auth/apikeys.py, legacy-bcrypt)")
 def test_a_key_carried_in_the_earlier_form_is_refused_and_the_row_stays_as_it_was(client, world, pool, carried):
     key, stored = carried
     r = client.get("/api/v2/users/me", headers={"Authorization": key})
@@ -80,14 +79,21 @@ def test_a_key_carried_in_the_earlier_form_is_refused_and_the_row_stays_as_it_wa
     assert (row["hash"], row["hash_scheme"], row["migrated_hash"]) == (stored, "legacy-bcrypt", None)
 
 
-@pytest.mark.xfail(strict=True, reason="A36: John's ruling pending on carried keys; the platform still accepts a carried key at first use (oap/auth/apikeys.py, legacy-bcrypt)")
 def test_the_refusal_of_a_carried_key_is_recorded_without_the_key(client, world, pool, carried, logs):
     key, _stored = carried
+    secret = key.split("-", 1)[1]
+    with pool.tx(readonly=True) as tx:
+        top = tx.val("SELECT coalesce(max(id), 0) FROM oap.refused_tries")
     with logs.at_level("WARNING", "oap.security"):
         assert client.get("/api/v2/users/me", headers={"Authorization": key}).status_code == 401
     lines = [r for r in logs.records if getattr(r, "oap", {}).get("event") == "auth.apikey.refused"]
     assert lines
-    assert key.split("-", 1)[1] not in logs.text and key.split("-", 1)[1] not in _audit_text(pool)
+    # recorded as every refused key is: a refused try in R108's store, an unknown credential at the route's template
+    with pool.tx(readonly=True) as tx:
+        tries = [dict(r) for r in tx.all("SELECT * FROM oap.refused_tries WHERE id > :t ORDER BY id", t=top)]
+    assert [(t["kind"], t["route"]) for t in tries] == [("unknown_credential", "GET /api/v2/users/{user}")], tries
+    assert secret not in json.dumps(tries, default=str)
+    assert secret not in logs.text and secret not in _audit_text(pool)
 
 
 def test_nothing_is_accepted_through_the_migrated_hash(client, world, pool, cfg):

@@ -194,8 +194,8 @@ Every key a person makes through the API has an end date, shown as `valid_until`
 days after it is made. The person may choose an earlier day (`valid_until`, YYYY-MM-DD; the key works to the end of that
 day). The site setting `api_key_max_days` sets the longest a key may last, in whole days; 0 lets keys run with no end, as
 before 0.3.x. A key past its end is refused like a revoked one: make a new key before it runs out. Keys that existed
-before 0.3.x, keys carried from 2.x, the Host's key, application and unit keys, and keys made with the `oap` command
-line have no end date.
+before 0.3.x, the Host's key, application and unit keys, and keys made with the `oap` command line have no end date. A
+key made by an earlier product is refused, and the refusal is recorded like any refused key: make a new key here instead.
 
 **People.** List and find people, add them, and change them. **Archive** stops a person signing in and
 deletes nothing, and **Restore** brings them back. **Teams** opens a person's memberships: add one, make the

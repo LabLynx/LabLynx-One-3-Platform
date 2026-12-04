@@ -23,6 +23,9 @@ NOT_DATA_WRITES = {"/api/v2/oap/session", "/api/v2/oap/session/activity",   # th
                    # record; tests/unit/test_sealed_records.py proves each works under read_only and refuses everyone else
                    "/api/v2/oap/sealed-records", "/api/v2/oap/sealed-records/{record_id}/approval",
                    "/api/v2/oap/sealed-records/{record_id}/check"}
+# the access-grant routes work on a read-only installation (#103 R44, R114 (8)); tests/unit/test_access_grants.py proves it
+NOT_DATA_WRITES = NOT_DATA_WRITES | {"/api/v2/oap/access-grants", "/api/v2/oap/access-grants/{grant_id}/approval",
+                                     "/api/v2/oap/access-grants/{grant_id}/end"}
 SAMPLE = {"kind": "experiments", "lookup": "experiments_status", "links": "experiments_links",
           "ownkind": "entries", "ownlookup": "entries_status"}     # by convertor, else by name
 

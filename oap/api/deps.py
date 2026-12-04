@@ -292,6 +292,9 @@ def _csrf(tx, request, cookie):
 
 SESSION_ENDING_ROUTES = frozenset("/api/v2/oap" + x for x in (
     "/sessions", "/sessions/{handle}", "/users/{user}/sessions", "/users/{user}/sessions/{handle}"))
+# #103 R44, R114 (8): the access-grant routes work on a read-only installation; each checks its own permission and changes
+# no customer record. Only these exact routes, only by POST.
+GRANT_ROUTES = frozenset("/api/v2/oap/access-grants" + x for x in ("", "/{grant_id}/approval", "/{grant_id}/end"))
 
 
 def _read_only_refusal(request, p):
@@ -314,6 +317,8 @@ def _read_only_refusal(request, p):
         return     # #103 R44: the two sealed records' route (R115 (3)) works on a read-only installation, with its own checks
     if path.endswith("/api/v2/oap/write-policy") and p.is_sysadmin:
         return     # a sysadmin can always turn read-only off again, or the site could lock itself out
+    if request.method == "POST" and getattr(request.scope.get("route"), "path", None) in GRANT_ROUTES:
+        return     # #103 R44, R114 (8): asking for, approving and ending an access grant work on a read-only installation
     with request.app.state.pool.tx(readonly=True) as tx:
         on = tx.val("SELECT value FROM oap.site_config WHERE name = 'read_only' AND NOT is_secret")
     if str(on or "0") in ("1", "true", "yes"):

@@ -128,6 +128,32 @@ def test_a_named_requester_asks_and_a_different_named_approver_approves(client, 
     assert _post(client, bob, "/api/v2/oap/access-grants/%d/approval" % g["id"]).status_code == 409
 
 
+def test_the_grant_routes_work_on_a_read_only_installation_and_other_writes_do_not(client, pool, cfg, world, record):
+    """#103 R44, R114 (8): with read_only on, a named requester asks, a named approver approves and a site administrator
+    ends a grant, none of them write_exempt; every other write is still refused with R44's message."""
+    with pool.tx() as tx:
+        assert not tx.val("SELECT bool_or(write_exempt) FROM oap.users WHERE id = ANY(:u)",
+                          u=[world.users[w] for w in ("alice", "bob", "sys")])
+        tx.run("UPDATE oap.site_config SET value = '1' WHERE name = 'read_only'")
+    try:
+        alice = _session(client, pool, cfg, world, "alice", "A")
+        r = _post(client, alice, "/api/v2/oap/access-grants", {"reason": "read-only audit", "access": {
+            "routes": [{"method": "GET", "path": "/api/v2/users/{id}"}], "scope": {"team": world.teams["A"]}},
+            "ends_at": _ends()})
+        assert r.status_code == 201, r.text
+        gid = r.json()["id"]
+        bob = _session(client, pool, cfg, world, "bob", "A")
+        a = _post(client, bob, "/api/v2/oap/access-grants/%d/approval" % gid)
+        assert a.status_code == 200 and a.json()["state"] == "in force", a.text
+        e = client.post("/api/v2/oap/access-grants/%d/end" % gid, headers=world.h("sys"))
+        assert e.status_code == 200 and e.json()["state"] == "ended", e.text
+        refused = _post(client, alice, "/api/v2/todolist", {"content": "x"})
+        assert refused.status_code == 403 and refused.json()["message"] == "This is a read-only preview of LabLynx.One 3.x."
+    finally:
+        with pool.tx() as tx:
+            tx.run("UPDATE oap.site_config SET value = '0' WHERE name = 'read_only'")
+
+
 def test_only_a_named_requester_in_their_own_session_can_ask(client, pool, cfg, world, record):
     body = {"reason": "x", "access": {"routes": [{"method": "GET", "path": "/api/v2/users/{id}"}],
                                       "scope": {"site": True}}, "ends_at": _ends()}

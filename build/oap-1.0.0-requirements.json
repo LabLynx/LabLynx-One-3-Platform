@@ -19,8 +19,10 @@
    "item_text_spec": "#103 v37",
    "replacement": {
     "spec": "#103 v38",
-    "status": "filed, not yet approved",
-    "filed_note": "Filed as #103 v38 after Home task 1222, question 573; John Jones approves the filed version on Home."
+    "status": "approved",
+    "approved_by": "John Jones",
+    "approved_at": "2026-12-03T18:51:45-06:00",
+    "source": "Projects store: #103 specification v38 approved by jhjones@lablynx.com (John Jones) at 2026-12-04 00:51:45 UTC; Home task 1222, question 573 (\"Approve every recommendation in the #94 list and #103 v38\")"
    }
   },
   "R42": {
@@ -51,8 +53,10 @@
    "item_text_spec": "#103 v37",
    "replacement": {
     "spec": "#103 v38",
-    "status": "filed, not yet approved",
-    "filed_note": "Filed as #103 v38 after Home task 1222, question 573; John Jones approves the filed version on Home."
+    "status": "approved",
+    "approved_by": "John Jones",
+    "approved_at": "2026-12-03T18:51:45-06:00",
+    "source": "Projects store: #103 specification v38 approved by jhjones@lablynx.com (John Jones) at 2026-12-04 00:51:45 UTC; Home task 1222, question 573 (\"Approve every recommendation in the #94 list and #103 v38\")"
    }
   }
  },
@@ -335,7 +339,7 @@
    "approved_by": "John Jones",
    "approved_at": "2026-12-03",
    "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
-   "replacement": "a 3-only test, to be written (DECISIONS.md)"
+   "replacement": "its approved 3-only test, written: see 'checks' of A36"
   },
   "A37": {
    "state": "replaced",
@@ -461,17 +465,25 @@
    "note": "Every OAP route that makes something and would make it again takes the number: records, copies, steps, comments, uploads and new versions, imports, bookings, request actions, to-dos, groups, compounds, storage units, teams, users, history notes and queued mail. Tags and links never make a second (ON CONFLICT DO NOTHING); procurement requests have no create route; application data is files, not a route; keys, sessions, tickets, exports, packages, the Host, sign-in providers and #123's held routes are the rule's exceptions. The product built on LabLynx OAP sending one with every create is #105 R12."
   },
   "R42": {
-   "checks": [],
-   "partial": [
-    "tests/unit/test_session_idle.py::test_only_the_activity_signal_moves_the_idle_end_on",
-    "tests/unit/test_session_idle.py::test_the_activity_signal_needs_the_persons_own_session_and_its_csrf_token",
-    "tests/unit/test_session_idle.py::test_the_signal_never_moves_the_total_limit",
-    "tests/unit/test_session_idle.py::test_an_ended_session_gets_one_distinct_answer_and_is_never_served",
-    "tests/unit/test_session_idle.py::test_a_limit_change_is_confirmed_in_a_second_step_that_says_how_many_open_sessions_it_affects",
-    "tests/unit/test_session_idle.py::test_the_starting_settings_are_fifteen_minutes_idle_and_twelve_hours_in_total",
-    "tests/unit/test_signin_rules.py::"
+   "checks": [
+    "tests/unit/test_sso.py::",
+    "tests/unit/test_signin_rules.py::",
+    "tests/unit/test_signin_binding.py::",
+    "tests/unit/test_signin_one_provider.py::",
+    "tests/unit/test_r111_r22_signin.py::",
+    "tests/unit/test_session_idle.py::",
+    "tests/unit/test_r111_a36_keys_and_cookies.py::",
+    "tests/unit/test_admin_api.py::test_a_key_carried_from_an_earlier_product_is_refused_and_never_moves_to_the_oap_form",
+    "tests/unit/test_rate_limit.py::",
+    "tests/unit/test_sso_stack_handoff.py::"
    ],
-   "still_owed": "the rest of R42 (sign-in, keys, rate limits and the other parts this map hasn't traced yet); the product's own pages send the activity signal (#105 R26). Done here: the activity route and the idle clock, session limits and their two-step change, the distinct 'session ended' answer, multi-factor class and fresh sign-in (step 5.9's first pass)."
+   "owed_to_steps": [
+    "a live sign-in at each supported identity provider, LabLynx OpenSocial included: the fresh-sign-in run (ForceAuthn and never IsPassive; after each limit, after the hourly cleanup, with every cookie deleted and on a first visit, each with the provider's own session still open; the AuthnInstant bounds) passes against the real provider on a live installation, and no provider is recorded as passed before its own run passes. The tests here use only the stand-in provider (tests/saml_idp_local.py)",
+    "#105 R26: the platform's, Core's and the product's applications' pages send the activity signal only on real input and at most once a minute; steady work in each kind of page and in each tab stays signed in, an idle or polling page is signed out at the idle limit, and the page warns before the end. A browser run on a live installation with Core and the product's applications; the server's side (the signal route, the idle and total clocks, the distinct 'session ended' answer) is proved here",
+    "the sign-in moving between the platform's and Core's addresses (#114 R45) on a release installation with and without a stack and on the demo's closed rehearsal copy (#137 R67): one registration at the provider, each address's cookie removed in turn while the other session is live, and both sessions ending together at either limit and on sign-out. A live installation; the stack hand-over against the stand-in provider is proved here (tests/unit/test_sso_stack_handoff.py)",
+    "the lablynxone stack's front counts the published API per credential at 40 a second with a burst of 120 and keeps the per-address flood guard of 200 a second with a burst of 1,000; the front's configuration is the stack's, not this repository's"
+   ],
+   "note": "Ruled not to compare (John Jones, 2026-12-03, Home task 1211, question 563): a full requirement with every test. Proved here, on the platform alone: SAML sign-in against the stand-in provider and the cookie's flags; forged, expired, passive and early or late answers refused and ForceAuthn sent; binding and one provider per account; no passwords; the idle and total limits, their floors, the two-step change and its audit row, the activity signal and the distinct 'session ended' answer; keys in raw and Bearer form stored only as HMAC, a key made by an earlier product refused and recorded, nothing accepted through migrated_hash; the browser-write token, Origin and Sec-Fetch-Site refusals and the __Host- form; the platform's own rate limits; the stack hand-over. What only a live installation or another repository can show is in owed_to_steps, so the release still refuses until it is moved in."
   },
   "R72": {
    "checks": [
@@ -734,11 +746,7 @@
     "tests/unit/test_oap_release_check.py::test_before_the_test_seal_only_r111_is_checked_and_a_refusal_stops_it",
     "tests/unit/test_oap_release_check.py::test_the_real_map_lists_every_comparison_r111_names_and_blocks_each_undecided_one"
    ],
-   "owed_to_steps": [
-    "John Jones's approval of #103 v38 (the 3-only replacements for R28 and R49)",
-    "John Jones's decision by name on each of the 43 comparisons R111 lists (now 'undecided' in 'comparisons'): an approved 3-only replacement or an approved move"
-   ],
-   "note": "Built and proved: (1) the four unsettled items: the map must list R111's own four, each with John Jones's recorded ruling (2026-12-03, Home task 1211, question 563); a comparison needs an approved 3-only replacement with checks, and an item ruled not to compare stays a full requirement with every test and can't be left out. (2) every comparison R111 names is listed in 'comparisons'; an undecided one stays required and blocks; a replacement or move needs John Jones's approval by name, and a comparison never enters this release's in_release or left_out without it. (3) no test is dropped into a manual check or marked not required: every check is a pytest node id under tests/, a map entry carries only the known fields, and the release check already refuses a skipped, failed or missing case. (4) no check reaches the earlier product (its database or API settings, the workspace commands that read it, its demonstration site or its database driver). (5) oap_release_check.py --before-test-seal runs only these conditions with no test runs and exits non-zero on any refusal. Outside this repository: the step that builds the first test-sealed copy (#114) must run --before-test-seal and stop on a refusal; each comparison's 3-only replacement is built and passes in the release it belongs to (#114 R52 (6) (v)); the protected record of exact words is #114 R52 (6)'s."
+   "note": "Built and proved: (1) the four unsettled items: the map must list R111's own four, each with John Jones's recorded ruling (2026-12-03, Home task 1211, question 563); a comparison needs an approved 3-only replacement with checks, and an item ruled not to compare stays a full requirement with every test and can't be left out. (2) every comparison R111 names is listed in 'comparisons'; an undecided one stays required and blocks; a replacement or move needs John Jones's approval by name, and a comparison never enters this release's in_release or left_out without it. (3) no test is dropped into a manual check or marked not required: every check is a pytest node id under tests/, a map entry carries only the known fields, and the release check already refuses a skipped, failed or missing case. (4) no check reaches the earlier product (its database or API settings, the workspace commands that read it, its demonstration site or its database driver). (5) oap_release_check.py --before-test-seal runs only these conditions with no test runs and exits non-zero on any refusal. Outside this repository: the step that builds the first test-sealed copy (#114) must run --before-test-seal and stop on a refusal; each comparison's 3-only replacement is built and passes in the release it belongs to (#114 R52 (6) (v)); the protected record of exact words is #114 R52 (6)'s. Done since: John Jones approved #103 v38 (2026-12-03, recorded in the rulings on R28 and R49), and every one of the 43 comparisons has his decision by name (30 replaced, 13 moved)."
   },
   "R112": {
    "checks": [
@@ -1063,12 +1071,7 @@
    "note": "Replaced by a 3-only test: scratch databases built from every migration and dropped; every kind of caller against every catalog endpoint (signed-out refused, read-only key refused on writes); a failed, skipped or missing unit test or run refuses the release; no image carries a test. The sentence naming a parity suite is dropped; the unit tests stay."
   },
   "A36": {
-   "checks": [],
-   "still_owed": [
-    "the platform still accepts a key carried in the earlier form at first use (oap/auth/apikeys.py, legacy-bcrypt), so 3's own refusal tests (test_a_key_carried_in_the_earlier_form_is_refused_and_the_row_stays_as_it_was and test_the_refusal_of_a_carried_key_is_recorded_without_the_key in tests/unit/test_r111_a36_keys_and_cookies.py) fail; the code must change to refuse it, and test_admin_api.py::test_a_key_carried_from_2x_works_and_moves_to_the_oap_form must go with it"
-   ],
-   "note": "Partial 3-only replacement (R111, task 1222 q573): the key forms, the table holding no key text, nothing accepted through migrated_hash, the cookie-write refusals (no token, cross-site and same-site, Origin not exact), the __Host- form (Secure, Path=/, no Domain, plain name ignored, refusal to start), forged and expired assertions, the cookie's flags and the 61st request are proved on the platform alone. The reconciliation comparison moves to #118.",
-   "partial": [
+   "checks": [
     "tests/unit/test_r111_a36_keys_and_cookies.py::test_a_key_works_raw_and_as_bearer",
     "tests/unit/test_r111_a36_keys_and_cookies.py::test_the_table_holds_no_key_text",
     "tests/unit/test_r111_a36_keys_and_cookies.py::test_nothing_is_accepted_through_the_migrated_hash",
@@ -1081,7 +1084,19 @@
     "tests/unit/test_sso.py::test_signed_assertion_signs_the_person_in",
     "tests/unit/test_sso.py::test_forged_signature_is_refused",
     "tests/unit/test_sso.py::test_expired_assertion_is_refused",
-    "tests/unit/test_rate_limit.py::test_the_61st_request_in_a_second_answers_429"
+    "tests/unit/test_rate_limit.py::test_the_61st_request_in_a_second_answers_429",
+    "tests/unit/test_r111_a36_keys_and_cookies.py::test_a_key_carried_in_the_earlier_form_is_refused_and_the_row_stays_as_it_was",
+    "tests/unit/test_r111_a36_keys_and_cookies.py::test_the_refusal_of_a_carried_key_is_recorded_without_the_key",
+    "tests/unit/test_admin_api.py::test_a_key_carried_from_an_earlier_product_is_refused_and_never_moves_to_the_oap_form",
+    "tests/unit/test_session_idle.py::",
+    "tests/unit/test_signin_rules.py::",
+    "tests/unit/test_sso_stack_handoff.py::"
+   ],
+   "note": "3-only replacement (R111, John Jones, Home task 1222, question 573). Proved on the platform alone: the key forms, the table holding no key text, a key made by an earlier product refused with its row left as it was and the refusal recorded (security log and R108's store), nothing accepted through migrated_hash, the cookie-write refusals (no token, cross-site and same-site, Origin not exact), the __Host- form (Secure, Path=/, no Domain, plain name ignored, refusal to start), forged and expired assertions, the cookie's flags, the 61st request, the session limits with a controllable clock, the fresh-sign-in rules against the stand-in provider and the stack hand-over. The reconciliation comparison moves to #118. The parts only a live installation can show are in owed_to_steps.",
+   "owed_to_steps": [
+    "a live sign-in at each supported identity provider, LabLynx OpenSocial included: the fresh-sign-in run (ForceAuthn and never IsPassive; after each limit, after the hourly cleanup, with every cookie deleted and on a first visit, each with the provider's own session still open; the AuthnInstant bounds) passes against the real provider on a live installation, and no provider is recorded as passed before its own run passes. The tests here use only the stand-in provider (tests/saml_idp_local.py)",
+    "#105 R26: the platform's, Core's and the product's applications' pages send the activity signal only on real input and at most once a minute; steady work in each kind of page and in each tab stays signed in, an idle or polling page is signed out at the idle limit, and the page warns before the end. A browser run on a live installation with Core and the product's applications; the server's side (the signal route, the idle and total clocks, the distinct 'session ended' answer) is proved here",
+    "the sign-in moving between the platform's and Core's addresses (#114 R45) on a release installation with and without a stack and on the demo's closed rehearsal copy (#137 R67): one registration at the provider, each address's cookie removed in turn while the other session is live, and both sessions ending together at either limit and on sign-out. A live installation; the stack hand-over against the stand-in provider is proved here (tests/unit/test_sso_stack_handoff.py)"
    ]
   },
   "A81": {
@@ -1090,6 +1105,58 @@
     "tests/unit/test_r111_a81_home_team.py::"
    ],
    "note": "3-only replacement (R111, task 1222 q573): a first sign-in at the local test identity provider makes one minimal account in the named team only (not a team admin or owner, not a site administrator, not write-exempt, no key), audited; a second sign-in makes nothing; read-only on changes nothing; saml_user_default 0, a team setting naming no team and an archived or deleted account's address make nothing; a site whose settings are 1 and a team called Home team puts the newcomer there. The replication clause (another number, memberships, reconciliation) moves to #118 with the migration tool."
+  },
+  "R44": {
+   "checks": [
+    "tests/unit/test_read_only_every_write_route.py::",
+    "tests/unit/test_read_only_reads.py::",
+    "tests/unit/test_admin_api.py::test_write_policy_switch_and_read_only_refusal",
+    "tests/unit/test_admin_api.py::test_a_banner_sent_to_the_write_policy_is_kept_as_a_note_and_the_banner_texts_do_not_change",
+    "tests/unit/test_smoke_api.py::test_read_only_mode",
+    "tests/unit/test_team_archive.py::test_read_only_refuses_a_sysadmin_who_is_not_write_exempt_and_not_one_who_is",
+    "tests/unit/test_r96_admin_sessions.py::test_ending_sessions_works_on_a_read_only_installation_and_other_writes_do_not",
+    "tests/unit/test_v17_review_findings.py::test_a_ticket_is_redeemed_in_read_only_mode_and_opens_a_session",
+    "tests/unit/test_v17_review_findings.py::test_redeeming_in_read_only_mode_writes_only_the_spending_the_session_and_its_audit_row",
+    "tests/unit/test_v17_review_findings.py::test_read_only_mode_still_refuses_the_same_keys_other_writes",
+    "tests/unit/test_access_recording.py::test_the_route_works_in_read_only_mode",
+    "tests/unit/test_access_recording.py::test_read_only_mode_still_records_and_still_refuses_when_it_cant",
+    "tests/unit/test_write_lock.py::test_read_only_asked_for_under_the_lock_is_turned_on_when_it_ends",
+    "tests/unit/test_r119_r120_rights.py::test_r119_read_only_refuses_a_rights_change_for_everyone_write_exempt_included",
+    "tests/unit/test_r119_r120_rights.py::test_r119_read_only_refuses_the_require_setting_for_everyone",
+    "tests/unit/test_r119_r120_rights.py::test_r120_a_team_admin_changes_the_switch_others_cant_and_read_only_refuses_everyone",
+    "tests/unit/test_review_mediums.py::test_an_exempt_person_is_refused_under_read_only_when_acted_for",
+    "tests/unit/test_review_mediums.py::test_the_same_person_still_writes_in_person_under_read_only",
+    "tests/unit/test_admin_api_gaps.py::test_revoking_is_refused_on_a_read_only_installation",
+    "tests/unit/test_access_grants.py::test_the_grant_routes_work_on_a_read_only_installation_and_other_writes_do_not"
+   ],
+   "owed_to_steps": [
+    "R44 and R115 (3): on a new LabLynx OAP that is both locked and read-only, Core, the product's application packages and the two sealed records are installed and approved through the routes R115 (3) marks open, X-28 replaces only Core's or the product's applications' own keys, and another package, an unlisted version and an unlisted permission are refused (needs the two sealed records, which aren't held yet; R115 owes the same)",
+    "#137 R73 (3): the return on isolated copies with read-only already on, turned on by the stop, and turned on with no decision by name (the migration's step, on the demo's rehearsal copies)"
+   ],
+   "note": "Ruled not to compare (John Jones, 2026-12-03, Home task 1211, question 563): a full requirement with every test. Proved here: every write route refused with R44's message for an account that isn't write_exempt and nothing written, a write_exempt account not refused, the POST reads, the session, activity and session-ending routes, ticket redemption, the access-recording route, the access-grant routes (R114 (8)), a sysadmin turning read-only off, the banner texts and the note, and the requirements that refuse even a write_exempt account (R119, R120). R44's 'LabLynx OAP' in the banner texts means the product, the LabLynx.One Platform, which is what the screen says (John Jones, 2026-12-04, confirming the product names of 2026-11-06; editorial, no revision of the specification). 'LabLynx OAP' stays the name of the open-source project and repository."
+  },
+  "R49": {
+   "checks": [
+    "tests/unit/test_files_exports.py::test_record_exports_csv_json_pdf_zip_eln",
+    "tests/unit/test_files_exports.py::test_list_export_and_sync_limit",
+    "tests/unit/test_files_exports.py::test_export_roundtrips_through_import",
+    "tests/unit/test_files_exports.py::test_csv_import_and_refusals",
+    "tests/unit/test_files_exports.py::test_export_queue_renders_through_the_worker",
+    "tests/unit/test_r111_a43_pdf_content.py::",
+    "tests/unit/test_pdf_writer.py::",
+    "tests/unit/test_pdfa.py::"
+   ],
+   "note": "#103 v38 (approved by John Jones, 2026-12-03): the PDF is checked against the record's own JSON export, never another product's. A43: every format of R49 for a test record; the .eln file's RO-Crate structure and its re-import into another team; the PDF's and PDF/A's text read back and compared with the JSON export, and a PDF with one item missing found; the PDF writer needs no runtime package."
+  },
+  "R28": {
+   "checks": [
+    "tests/unit/test_catalog_answers.py::",
+    "tests/unit/test_r111_a8_added_entries.py::"
+   ],
+   "owed_to_steps": [
+    "the product's share of R28, proved in the product's repository: its front end reaches data only through its one data layer; the routing table (core/docs/new-ui/oap-routing.json there) lists every contract entry it uses with the platform endpoint that serves it, every target is the platform, and a planted entry with any other target is found; each entry's probe passes against the platform's own catalog; the four capability entries open the front end's own screens; and it has no link to a page outside 3 and no switch to the earlier screens. No test there proves this yet (the product's repository at 4778be7 has the table but no check of it), so one is owed"
+   ],
+   "note": "#103 v38 (approved by John Jones, 2026-12-03): R28 is judged on 3 alone. The platform's share is proved here: every catalog entry answers as the platform's own catalog says (status code, fields and shape, with planted faults found), and the four capability entries (sign-out X-06, team switch X-05, reordering statuses and categories X-01) are in the contract and the catalog, served, and pass their probes. The routing itself is the product's, outside this repository."
   }
  },
  "left_out": {}

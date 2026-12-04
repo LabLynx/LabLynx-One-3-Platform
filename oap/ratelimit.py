@@ -14,7 +14,7 @@ routes are not limited.
 
 A request an application's key makes for a named person counts against that key and that person, so one busy person
 cannot use up everyone else's allowance. Such a request is first held to its credential's own allowance, without using
-any of it, before the key is even checked, because checking a key from 2.x is bcrypt: past that allowance it answers 429
+any of it, before the key is even checked, so a flood of keys costs no key checks: past that allowance it answers 429
 and costs nothing. Only a request that has passed every check then counts against the key and the person (api/deps.py),
 before its route runs, and uses none of the credential's own. The middleware counts every other request that names
 someone as its credential's own, after the answer is made: the number in a header is the caller's to choose, so it can
