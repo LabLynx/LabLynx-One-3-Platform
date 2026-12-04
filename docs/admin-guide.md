@@ -173,7 +173,8 @@ provider's confirmation that an address cannot be claimed again, closes that.
 ## The screens
 
 **Overview.** The version, whether the installation is healthy, whether it is read-only, and how many
-people and teams it has. If it is not healthy, the health checks say which part failed and why.
+people and teams it has. If it is not healthy, the health checks say which part failed and why. **Accounts ending
+soon** lists each account warned of its end date (30 and 7 days before), soonest first, with the zone the date ends in.
 
 **Site settings.** Messages, how many revisions of an entry or item are kept, and whether a team's entries
 and items may be purged. **Save settings** sends only what you changed, and each
@@ -205,6 +206,14 @@ It is 0 unless set, and it is set on **Security**. A site administrator can alwa
 email address is only ever a site administrator's to change. Signing in never changes either. Two settings are left
 out, because the platform never reads them: letting admins import people (`admins_import_users`) and marking account
 end dates as managed elsewhere (`users_validity_is_externally_managed`).
+
+Each person's **Status** says Active, Waiting for approval or Archived, and **End date** shows the end of that day in
+the installation's time zone, named (UTC when none is set). **Approve** lets a waiting account sign in. **Refuse**
+stops an account signing in and ends its open sessions; the reason you give, if any, goes in the audit log. **Edit**
+sets, changes or clears another person's end date. Nobody's own row offers Approve, Refuse or an end date. **Sessions**
+lists a person's open sessions: **End** ends one and **End all sessions** ends every one, each at its next request,
+with an optional reason kept in the audit log. Ending sessions needs no new sign-in and works on a read-only
+installation.
 
 **Teams.** List and find teams, add and rename them, and choose whether they are visible. **Archive**
 archives a team's entries, items and memberships and hides it, and **Restore** puts back exactly what the
@@ -241,7 +250,11 @@ the metadata document itself is signed with, in PEM or base64 (a federation publ
 The Signature column says which applies, and names the certificate by the start of its SHA-256 fingerprint.
 **Edit** sets, replaces or (with **Stop verifying the signature**) clears it.
 
-**Security.** Two settings under the heading Compatibility API, because they govern that API's inventory
+**Security.** **Account approval** (`admin_validate`): while it is on, new accounts wait for a site administrator's
+approval. It affects only accounts made after the change; turning it off approves nobody, and turning it on makes no
+approved account wait. **Session limits**: the idle limit and the total limit in minutes, with no maximum. **Save
+session limits** first says how many open sessions the change affects; confirm to apply it. The platform's own message
+explains a value it refuses. Then two settings under the heading Compatibility API, because they govern that API's inventory
 routes. When one is on, only a person with the matching right may change those records. Under
 **Permissions**, six more:
 

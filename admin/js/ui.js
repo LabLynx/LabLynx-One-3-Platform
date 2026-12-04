@@ -97,16 +97,19 @@ export function table(caption, columns, rows) {
     h('caption', { class: 'sr-only' }, caption), h('thead', null, head), h('tbody', null, body)));
 }
 
-// A question that must be answered before something happens. typed: the exact text to type first.
-export function confirm({ title, text, action, typed, danger = true }) {
+// A question that must be answered before something happens. typed: the exact text to type first. reason: a label for an
+// optional reason box; then a yes answers { reason } (the text typed, trimmed) instead of true.
+export function confirm({ title, text, action, typed, danger = true, reason }) {
   return new Promise((resolve) => {
     const dialog = h('dialog', { 'aria-labelledby': 'confirm-title' });
     const close = (answer) => { dialog.close(); dialog.remove(); resolve(answer); };
     const go = h('button', { type: 'submit', class: danger ? 'danger' : 'primary', disabled: Boolean(typed) }, action);
     const box = typed ? h('input', { type: 'text', autocomplete: 'off', oninput: (e) => { go.disabled = e.target.value !== typed; } }) : null;
-    dialog.append(h('form', { onsubmit: (e) => { e.preventDefault(); if (!go.disabled) close(true); } },
+    const why = reason ? h('input', { type: 'text', autocomplete: 'off', maxlength: '500' }) : null;
+    dialog.append(h('form', { onsubmit: (e) => { e.preventDefault(); if (!go.disabled) close(why ? { reason: why.value.trim() } : true); } },
       h('h2', { id: 'confirm-title' }, title), h('p', null, text),
       typed && field(`Type ${typed} to confirm`, box),
+      why && field(reason, why, 'Optional. Kept in the audit log.'),
       h('div', { class: 'actions' }, button('Cancel', () => close(false)), go)));
     dialog.addEventListener('cancel', (e) => { e.preventDefault(); close(false); });
     document.body.append(dialog);

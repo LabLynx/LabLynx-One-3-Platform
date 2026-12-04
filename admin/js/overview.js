@@ -62,6 +62,21 @@ function adminWarning(a) {
   return h('section', { class: 'panel', role: 'status' }, h('h2', null, 'Site administrators'), h('p', null, a.words));
 }
 
+// #103 R113 (4), #110 R25 (2): the accounts warned of an end date (30 and 7 days before), soonest first, each as the
+// end of that day in the installation's zone.
+export function endingLines(list) {
+  return (list || []).map((a) => `${a.email}: ends at the end of ${a.valid_until} (${a.zone || 'UTC'}), `
+    + `${a.days_left === 1 ? '1 day' : `${a.days_left} days`} left`);
+}
+
+function endingPanel(list) {
+  const lines = endingLines(list);
+  if (!lines.length) return null;
+  return h('section', { class: 'panel', role: 'status' }, h('h2', null, 'Accounts ending soon'),
+    h('ul', { class: 'checks' }, lines.map((line) => h('li', null, line))),
+    h('p', { class: 'hint' }, 'Change or clear an end date on People.'));
+}
+
 export async function overview(el) {
   const [info, health] = await Promise.all([call('GET', '/info'), call('GET', '/oap/health')]);
   el.append(
@@ -75,7 +90,7 @@ export async function overview(el) {
       auditTile(health.audit_copy),
       lockTile(health.write_lock),
       adminTile(health.administrators)),
-    ...[lockWarning(health.write_lock, info.timezone), adminWarning(health.administrators)].filter(Boolean),
+    ...[lockWarning(health.write_lock, info.timezone), adminWarning(health.administrators), endingPanel(health.accounts_ending)].filter(Boolean),
     h('section', { class: 'panel' }, h('h2', null, 'Health checks'),
       h('ul', { class: 'checks' }, Object.keys(CHECKS).filter((k) => k in health.checks).map((k) => h('li', null, `${CHECKS[k]}: ${health.checks[k]}`)))),
     h('p', { class: 'lead' }, `API revision ${info.oap_api_revision}. Server time ${info.server_time} (${info.timezone}).`),
