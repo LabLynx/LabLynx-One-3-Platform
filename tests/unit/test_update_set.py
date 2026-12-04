@@ -244,6 +244,6 @@ def test_an_update_step_reaches_the_database_as_the_owner_only_from_the_owners_s
     monkeypatch.setenv("OAP_STEP_OWNER_PASSWORD_FILE", str(pw))
     tcp = {"database": "lablynx_one", "user": "oap_rt", "host": "db", "port": 5432, "password": "rt", "_sslmode": "verify-full"}
     got = cli.owner_params(tcp)
-    assert got == dict(tcp, user="oap", password="s3cret")
+    assert got == dict(tcp, user="oap", password=pw.read_text().strip())
     with pytest.raises(SystemExit):
         cli.owner_params({"database": "x", "user": "u", "unix_sock": "/tmp/s/.s.PGSQL.5432"})
