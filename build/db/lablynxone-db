@@ -1,0 +1,130 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
+#
+# lablynxone-db: the db image's own start program (#103 R99, R103; work list D.3164). Three commands:
+#
+#   lablynxone-db serve [postgres options]
+#       The image's entry point. PostgreSQL serves TLS only: it starts the official image's entry point with ssl=on, the
+#       server certificate and key the stack mounts, TLS 1.3 at least, and this image's pg_hba.conf, which lets a TCP
+#       connection in only over TLS with a password (hostssl, scram-sha-256) and refuses every other one (hostnossl
+#       reject). The local socket stays as the official image has it, for the image's own initialization and health check
+#       inside the container. Without a readable certificate and key it refuses to start, so the database is never
+#       served in clear. On a first start (an empty data folder) it also refuses without the runtime role's password
+#       file, so an initialization can never stop half way and leave a database with no runtime role.
+#         LABLYNXONE_DB_TLS_CRT   the server certificate   (default /etc/lablynxone-db/tls/server.crt, a Swarm config)
+#         LABLYNXONE_DB_TLS_KEY   its private key          (default /run/secrets/db_tls_key, a Swarm secret, mode 0400)
+#         LABLYNXONE_DB_HBA       the access rules         (default /usr/local/share/lablynxone-db/pg_hba.conf, in the image)
+#
+#   lablynxone-db runtime-role
+#       Run once by the official entry point while it initializes a new database (/docker-entrypoint-initdb.d). Makes the
+#       platform's runtime role, a normal account (not a superuser; no CREATEDB, CREATEROLE, REPLICATION or BYPASSRLS),
+#       with the password from its own file, and makes it the owner of the database, so `oap migrate` runs as it.
+#       POSTGRES_USER stays the database's owner role (the superuser that runs `oap secure-audit` once at setup and
+#       owns the audit log's objects from then on). The password is read by psql itself from the file: it is never on
+#       a command line, and the statement is never logged.
+#         LABLYNXONE_RUNTIME_ROLE           default oap_rt
+#         LABLYNXONE_RUNTIME_PASSWORD_FILE  default /run/secrets/db_runtime_password
+#
+#   lablynxone-db make-tls OUTDIR [NAME ...]
+#       Run once at setup, by the root job that makes the stack's Swarm objects (on the server or in a one-off container
+#       of this image). Makes a private certificate authority, a server certificate for NAME (default: db, the stack's
+#       service name, which the clients check with sslmode=verify-full) signed by it, and the server's key. Writes
+#       OUTDIR/ca.crt, OUTDIR/server.crt and OUTDIR/server.key (mode 0600); the authority's key is deleted before it
+#       returns, so no further certificate can ever be signed by it. It prints names, dates and fingerprints, never a
+#       key. It refuses to overwrite anything already in OUTDIR. From the three files the root job makes the secret
+#       <stack>_db_tls_key and the configs <stack>_db_tls_crt and <stack>_db_tls_ca, then deletes server.key.
+#
+# No key is ever in the image: the key arrives at run time as a Swarm secret.
+set -eu
+
+say() { printf 'lablynxone-db: %s\n' "$*" >&2; }
+refuse() { say "$*"; exit 2; }
+
+readable() {   # $1 = what it is, $2 = path
+    [ -n "$2" ] && [ -f "$2" ] && [ -r "$2" ] && [ -s "$2" ] || refuse "$1 ($2) is missing, empty or unreadable; the database is never served without it"
+}
+
+serve() {
+    crt=${LABLYNXONE_DB_TLS_CRT:-/etc/lablynxone-db/tls/server.crt}
+    key=${LABLYNXONE_DB_TLS_KEY:-/run/secrets/db_tls_key}
+    hba=${LABLYNXONE_DB_HBA:-/usr/local/share/lablynxone-db/pg_hba.conf}
+    readable "the server certificate" "$crt"
+    readable "the server's private key" "$key"
+    readable "the access rules" "$hba"
+    pgdata=${PGDATA:-/var/lib/postgresql/18/docker}
+    if [ ! -s "$pgdata/PG_VERSION" ]; then
+        readable "the runtime role's password file (needed on a first start)" "${LABLYNXONE_RUNTIME_PASSWORD_FILE:-/run/secrets/db_runtime_password}"
+    fi
+    [ "${1:-}" = postgres ] && shift
+    exec docker-entrypoint.sh postgres -c ssl=on -c "ssl_cert_file=$crt" -c "ssl_key_file=$key" \
+        -c ssl_min_protocol_version=TLSv1.3 -c "hba_file=$hba" "$@"
+}
+
+runtime_role() {
+    role=${LABLYNXONE_RUNTIME_ROLE:-oap_rt}
+    pwf=${LABLYNXONE_RUNTIME_PASSWORD_FILE:-/run/secrets/db_runtime_password}
+    owner=${POSTGRES_USER:?POSTGRES_USER is the owner role}
+    db=${POSTGRES_DB:-$owner}
+    printf '%s' "$role" | grep -Eqx '[a-z_][a-z0-9_]{0,62}' || refuse "LABLYNXONE_RUNTIME_ROLE must be a plain lower-case role name"
+    [ "$role" != "$owner" ] || refuse "the runtime role can't be the owner role ($owner)"
+    readable "the runtime role's password file" "$pwf"
+    psql -X -q -v ON_ERROR_STOP=1 -v "role=$role" -v "pwf=$pwf" -v "db=$db" --username "$owner" --dbname "$db" <<'SQL'
+SET log_statement = 'none';
+SET log_min_error_statement = 'panic';
+\set pw `cat :'pwf'`
+CREATE ROLE :"role" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'pw';
+\unset pw
+ALTER DATABASE :"db" OWNER TO :"role";
+SQL
+    say "runtime role $role made; it owns database $db"
+}
+
+make_tls() {
+    out=${1:-}
+    [ -n "$out" ] || refuse "usage: lablynxone-db make-tls OUTDIR [NAME ...]"
+    shift
+    [ "$#" -gt 0 ] || set -- db
+    san=""
+    for n in "$@"; do
+        printf '%s' "$n" | grep -Eqx '[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?' || refuse "not a host name: $n"
+        san="${san:+$san,}DNS:$n"
+    done
+    umask 077
+    mkdir -p "$out"
+    for f in ca.crt server.crt server.key; do
+        [ ! -e "$out/$f" ] || refuse "$out/$f already exists; nothing was changed"
+    done
+    work=$(mktemp -d "$out/.make-tls.XXXXXX")
+    trap 'rm -rf "$work"' EXIT INT TERM
+    days=3650
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -sha256 -days "$days" \
+        -keyout "$work/ca.key" -out "$work/ca.crt" -subj "/CN=LabLynx.One database authority $(openssl rand -hex 8)" \
+        -addext "basicConstraints=critical,CA:TRUE,pathlen:0" -addext "keyUsage=critical,keyCertSign,cRLSign" \
+        -addext "subjectKeyIdentifier=hash" 2>/dev/null
+    openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -sha256 \
+        -keyout "$work/server.key" -out "$work/server.csr" -subj "/CN=$1" 2>/dev/null
+    printf '%s\n' "basicConstraints=critical,CA:FALSE" "keyUsage=critical,digitalSignature" \
+        "extendedKeyUsage=serverAuth" "subjectAltName=$san" "subjectKeyIdentifier=hash" \
+        "authorityKeyIdentifier=keyid:always" > "$work/ext.cnf"
+    openssl x509 -req -sha256 -days "$days" -in "$work/server.csr" -CA "$work/ca.crt" -CAkey "$work/ca.key" \
+        -set_serial "0x$(openssl rand -hex 16)" -extfile "$work/ext.cnf" -out "$work/server.crt" 2>/dev/null
+    openssl verify -x509_strict -CAfile "$work/ca.crt" "$work/server.crt" >/dev/null || refuse "the new certificate does not verify"
+    rm -f "$work/ca.key"
+    chmod 0644 "$work/ca.crt" "$work/server.crt"
+    chmod 0600 "$work/server.key"
+    mv "$work/server.key" "$out/server.key"
+    mv "$work/server.crt" "$out/server.crt"
+    mv "$work/ca.crt" "$out/ca.crt"
+    say "made $out/ca.crt and $out/server.crt for $san, valid $days days; $out/server.key (mode 0600) is the only key kept; the authority's key is deleted"
+    openssl x509 -in "$out/server.crt" -noout -enddate -fingerprint -sha256 >&2
+}
+
+cmd=${1:-serve}
+[ "$#" -eq 0 ] || shift
+case "$cmd" in
+    serve|postgres) [ "$cmd" = postgres ] && set -- postgres "$@"; serve "$@" ;;
+    runtime-role) runtime_role ;;
+    make-tls) make_tls "$@" ;;
+    *) refuse "unknown command $cmd (serve, runtime-role, make-tls)" ;;
+esac

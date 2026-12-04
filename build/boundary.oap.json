@@ -679,11 +679,22 @@
    "bases": [
     "postgres"
    ],
-   "why": "The pinned official PostgreSQL with Debian's security updates; no repository file goes into it.",
+   "why": "The pinned official PostgreSQL with Debian's security updates, and its TLS-only start program and access rules (#103 R99, R103).",
    "files": [
-    "build/db/Dockerfile"
+    "build/db/Dockerfile",
+    "build/db/lablynxone-db",
+    "build/db/pg_hba.conf"
    ],
-   "copies": [],
+   "copies": [
+    {
+     "from": "build/db/lablynxone-db",
+     "to": "/usr/local/bin/lablynxone-db"
+    },
+    {
+     "from": "build/db/pg_hba.conf",
+     "to": "/usr/local/share/lablynxone-db/pg_hba.conf"
+    }
+   ],
    "made": [],
    "known_base_keys": [
     {

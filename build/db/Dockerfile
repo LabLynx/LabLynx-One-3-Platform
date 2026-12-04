@@ -13,7 +13,13 @@
 #   2. gosu is removed. The image's entry point uses it only to drop from root to postgres, and the stack starts db and backup
 #      as postgres already (user: postgres), so it never ran; its Go standard library carried 26 findings, 1 critical.
 #   3. No setuid or setgid file is left (#118 v2 R2, as the api image), and the image runs as postgres unless told otherwise.
-# Nothing else: the entry point, the initialization, the settings and the data layout are the official image's.
+#   4. (Platform 1.0.0; #103 R99, R103; work list D.3164) PostgreSQL serves TLS only. The entry point is build/db/lablynxone-db
+#      serve, which starts the official entry point with ssl=on, the certificate and key the stack mounts (a Swarm config
+#      and a Swarm secret, made at setup by `lablynxone-db make-tls`), TLS 1.3 at least, and build/db/pg_hba.conf (over
+#      the network: TLS and a password only). Without a certificate and key it refuses to start. A new database also gets
+#      the platform's runtime role, a normal account that owns the database (lablynxone-db runtime-role, run by the
+#      official initialization), so the platform never runs as the superuser. No key is in the image.
+# Nothing else: the initialization, the settings and the data layout are the official image's.
 # A Platform release builds it (it declares ARG PLATFORM_RELEASE: sales-deploy/lablynxone-build/lablynxone-build.py), so
 # every Platform release carries its own patched database image beside the api and the worker.
 FROM postgres:18.7-trixie@sha256:c699303802144847d238196173655dbbecf7a96aeca1565f2b02eb671a1f0b6b
@@ -38,9 +44,9 @@ RUN set -eu; \
       dpkg --compare-versions "$(dpkg-query -W -f='${Version}' "$p")" ge "1.21.3-5+deb13u2" || { echo "$p is older than 1.21.3-5+deb13u2"; exit 1; }; done; \
     postgres -V | grep -E "\(PostgreSQL\) 18\.7( |$)"
 # The ssl-cert package's placeholder key and certificate, made once when the official image was built, so the same for
-# everyone who pulls it (third dry run, 2026-12-03, task 1177). PostgreSQL here never uses them: the image starts with its
-# stock settings and TLS off. They are deleted, the build is refused if either is still there or if the stock settings
-# turn TLS on, and the release's layer check refuses the final image if the key is still in it (known_base_keys).
+# everyone who pulls it (third dry run, 2026-12-03, task 1177). PostgreSQL here never uses them: its TLS uses only the
+# certificate and key the stack mounts (4, above). They are deleted, the build is refused if either is still there or if
+# the stock settings turn TLS on (it is turned on only by the start program, with the stack's certificate), and the release's layer check refuses the final image if the key is still in it (known_base_keys).
 RUN rm -f /etc/ssl/private/ssl-cert-snakeoil.key /etc/ssl/certs/ssl-cert-snakeoil.pem \
  && ! test -e /etc/ssl/private/ssl-cert-snakeoil.key && ! test -e /etc/ssl/certs/ssl-cert-snakeoil.pem \
  && ! grep -Eq '^[[:space:]]*ssl[[:space:]]*=[[:space:]]*on' /usr/share/postgresql/postgresql.conf.sample
@@ -48,5 +54,12 @@ RUN rm -f /usr/local/bin/gosu \
  && ! command -v gosu \
  && find / -xdev -type f \( -perm -4000 -o -perm -2000 \) -exec chmod u-s,g-s {} +
 
+COPY --chmod=0755 build/db/lablynxone-db /usr/local/bin/lablynxone-db
+COPY --chmod=0644 build/db/pg_hba.conf /usr/local/share/lablynxone-db/pg_hba.conf
+RUN printf '#!/bin/sh\nexec /usr/local/bin/lablynxone-db runtime-role\n' > /docker-entrypoint-initdb.d/10-lablynxone-runtime-role.sh \
+ && chmod 0755 /docker-entrypoint-initdb.d/10-lablynxone-runtime-role.sh \
+ && mkdir -p /etc/lablynxone-db/tls
+
 USER postgres
+ENTRYPOINT ["/usr/local/bin/lablynxone-db", "serve"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=5 CMD ["pg_isready", "-q"]

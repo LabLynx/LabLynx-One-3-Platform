@@ -1,2 +1,4 @@
-# Only what the db image copies: nothing. Its release context is staged by tools/release/image_context.py.
+# Only what the db image copies. Its release context is staged by tools/release/image_context.py.
 *
+!build/db/lablynxone-db
+!build/db/pg_hba.conf
