@@ -19,10 +19,11 @@ import time
 
 import pytest
 
-REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+HERE = os.path.dirname(os.path.abspath(__file__))
+# The Platform root is three folders up; a checkout that nests it one level deeper is also read.
+_ROOTS = [os.path.dirname(os.path.dirname(HERE)), os.path.dirname(os.path.dirname(os.path.dirname(HERE)))]
+REPO = next((r for r in _ROOTS if os.path.exists(os.path.join(r, "build", "gateway", "gateway.py"))), _ROOTS[0])
 GATEWAY = os.path.join(REPO, "build", "gateway", "gateway.py")
-if not os.path.exists(GATEWAY):
-    pytest.skip("a published copy: the gateway's build files are not part of it", allow_module_level=True)
 _spec = importlib.util.spec_from_file_location("lablynx_gateway", GATEWAY)
 G = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(G)

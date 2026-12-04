@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
+# Exact false positives only; each entry names one path and one rule.
+title = "LabLynx OAP gitleaks allowlist"
+
+[extend]
+useDefault = true
+
+# Test fixture: a fake private-key header written inside a test of the key detector.
+[[allowlists]]
+description = "fake private-key header in the key detector's test"
+targetRules = ["private-key"]
+paths = ['''^tools/release/test_images\.py$''']
+
+# The sample publisher's PUBLIC key (field public_key), not a secret.
+[[allowlists]]
+description = "sample publisher public key"
+targetRules = ["generic-api-key"]
+paths = ['''^host/sample/sample-publisher\.json$''']
