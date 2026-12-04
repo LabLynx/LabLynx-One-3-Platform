@@ -724,13 +724,13 @@
   },
   {
    "requirement": "#103 R10",
-   "state": "no checks yet",
-   "checks": [],
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_r111_r10_contract.py::"
+   ],
    "partial": [],
    "owed": [],
-   "still_owed": [
-    "its approved 3-only test is not written yet"
-   ]
+   "still_owed": ""
   },
   {
    "requirement": "#103 R41",
