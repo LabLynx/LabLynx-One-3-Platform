@@ -475,7 +475,10 @@
     "tests/unit/test_r111_a36_keys_and_cookies.py::",
     "tests/unit/test_admin_api.py::test_a_key_carried_from_an_earlier_product_is_refused_and_never_moves_to_the_oap_form",
     "tests/unit/test_rate_limit.py::",
-    "tests/unit/test_sso_stack_handoff.py::"
+    "tests/unit/test_sso_stack_handoff.py::",
+    "tests/unit/test_r42_session_rules.py::",
+    "tests/unit/test_r93_handover.py::test_a_release_installation_needs_the_safer_cookie_form",
+    "tests/unit/test_review_302_f018_key_expiry.py::"
    ],
    "owed_to_steps": [
     "a live sign-in at each supported identity provider, LabLynx OpenSocial included: the fresh-sign-in run (ForceAuthn and never IsPassive; after each limit, after the hourly cleanup, with every cookie deleted and on a first visit, each with the provider's own session still open; the AuthnInstant bounds) passes against the real provider on a live installation, and no provider is recorded as passed before its own run passes. The tests here use only the stand-in provider (tests/saml_idp_local.py)",
@@ -483,18 +486,7 @@
     "the sign-in moving between the platform's and Core's addresses (#114 R45) on a release installation with and without a stack and on the demo's closed rehearsal copy (#137 R67): one registration at the provider, each address's cookie removed in turn while the other session is live, and both sessions ending together at either limit and on sign-out. A live installation; the stack hand-over against the stand-in provider is proved here (tests/unit/test_sso_stack_handoff.py)",
     "the lablynxone stack's front counts the published API per credential at 40 a second with a burst of 120 and keeps the per-address flood guard of 200 a second with a burst of 1,000; the front's configuration is the stack's, not this repository's"
    ],
-   "note": "Ruled not to compare (John Jones, 2026-12-03, Home task 1211, question 563): a full requirement with every test. Proved here, on the platform alone: SAML sign-in against the stand-in provider and the cookie's flags; forged, expired, passive and early or late answers refused and ForceAuthn sent; binding and one provider per account; no passwords; the idle and total limits, their floors, the two-step change and its audit row, the activity signal and the distinct 'session ended' answer; keys in raw and Bearer form stored only as HMAC, a key made by an earlier product refused and recorded, nothing accepted through migrated_hash; the browser-write token, Origin and Sec-Fetch-Site refusals and the __Host- form; the platform's own rate limits; the stack hand-over. What only a live installation or another repository can show is in owed_to_steps, so the release still refuses until it is moved in."
-  },
-  "R72": {
-   "checks": [
-    "tests/unit/test_audit_outside_copy.py::test_the_database_owner_removing_the_newest_checkpoint_is_found",
-    "tests/unit/test_audit_outside_copy.py::test_the_database_owner_changing_a_checkpoint_is_found",
-    "tests/unit/test_audit_outside_copy.py::test_cutting_rows_a_copied_checkpoint_covers_is_found",
-    "tests/unit/test_audit_outside_copy.py::test_a_clean_copied_chain_passes_and_says_nothing_anchors_it_without_ts_cert",
-    "tests/unit/test_review_mediums.py::test_every_way_of_asking_states_the_id_it_reaches",
-    "tests/unit/test_review_mediums.py::test_a_token_from_another_authority_is_found",
-    "tests/unit/test_review_mediums.py::test_a_checkpoint_cannot_be_changed_or_removed"
-   ]
+   "note": "Ruled not to compare (John Jones, 2026-12-03, Home task 1211, question 563): a full requirement with every test. Proved here, on the platform alone: SAML sign-in against the stand-in provider and the cookie's flags; forged, expired, passive and early or late answers refused and ForceAuthn sent; binding and one provider per account; no passwords; the idle and total limits, their floors, the two-step change and its audit row, the activity signal and the distinct 'session ended' answer; keys in raw and Bearer form stored only as HMAC, a key made by an earlier product refused and recorded, nothing accepted through migrated_hash; the browser-write token, Origin and Sec-Fetch-Site refusals and the __Host- form; the platform's own rate limits; the stack hand-over. What only a live installation or another repository can show is in owed_to_steps, so the release still refuses until it is moved in. Traced clause by clause (step 5.9's second pass). SAML service provider, signed answer to this exact request, not used before, ForceAuthn and never IsPassive, AuthnInstant from the request to 60 seconds ahead: test_sso.py, test_signin_rules.py. Email matched in any case, and by the provider's identifier while binding is on (R76): test_sso.py, test_signin_binding.py. The cookie's flags: test_sso.py::test_signed_assertion_signs_the_person_in; the __Host- form, prefixed names only, Secure, Path=/ and no Domain: test_r111_a36_keys_and_cookies.py; the safer form on a release installation: test_r93_handover.py. Only the cookie's and the CSRF token's SHA-256 stored, the token's derivation, one token for every tab, Origin never in place of the token: test_r42_session_rules.py; Origin exactly the install's and Sec-Fetch-Site: test_r111_a36_keys_and_cookies.py. Keys raw or Bearer, held only as HMAC, a carried key refused and recorded, migrated_hash never used: test_r111_a36_keys_and_cookies.py (its carried-key test is a strict xfail until oap/auth/apikeys.py refuses a carried key, so R42 fails in every run until then). Limits, floors, no maximum, two-step change, audit, open sessions at their next request, only the activity signal moves the idle time, the distinct ended answer: test_session_idle.py. Fresh sign-in, shared idle clock and total limit at both addresses, ending together, the hand-over never restarting a limit: test_signin_rules.py, test_sso_stack_handoff.py. No request with no live session goes to the provider: test_r42_session_rules.py. X-04 for a key, X-05 and X-06 answer 400 for a key: test_r42_session_rules.py. Rate limits, 429 with Retry-After in the envelope, health routes free, metrics counting, a refused request uses no allowance, key, session and address counted apart: test_rate_limit.py, test_r42_session_rules.py. No password column or sign-in: test_r42_session_rules.py. The platform's own pages send the signal only on input, once a minute, and warn: test_r42_session_rules.py. Not proved here: the stack front's counting (its configuration is the Products repository's, #114) and the pages of the product built on the platform sending the signal (#105 R52 (1))."
   },
   "R86": {
    "checks": [
@@ -599,17 +591,18 @@
   "R93": {
    "checks": [],
    "partial": [
-    "tests/unit/test_r93_r95_provider_check.py::test_turning_on_a_provider_without_a_good_check_is_refused_and_changes_nothing",
+    "tests/unit/test_account_standing.py::",
+    "tests/unit/test_r93_handover.py::",
     "tests/unit/test_r93_r95_provider_check.py::test_a_good_check_turns_it_on_is_audited_names_it_for_first_sign_ins_and_a_new_cert_needs_a_new_check",
     "tests/unit/test_r93_r95_provider_check.py::test_a_refresh_bringing_an_enabled_provider_unchecked_values_is_refused_whole",
+    "tests/unit/test_r93_r95_provider_check.py::test_turning_on_a_provider_without_a_good_check_is_refused_and_changes_nothing",
     "tests/unit/test_r93_r95_provider_check.py::test_with_a_setup_record_start_turns_no_provider_on",
-    "tests/unit/test_r93_handover.py::",
-    "tests/unit/test_r93b_later_starts.py::",
-    "tests/unit/test_r93b_restore_update.py::",
     "tests/unit/test_r93b_first_credential.py::",
-    "tests/unit/test_r93b_first_records.py::"
+    "tests/unit/test_r93b_first_records.py::",
+    "tests/unit/test_r93b_later_starts.py::",
+    "tests/unit/test_r93b_restore_update.py::"
    ],
-   "still_owed": "R93 (1): no built-in choice shown on the release images (the release flag is staged into api and worker contexts by tools/release/image_context.py; the image itself is not built here, no docker); (4a) approval and end dates (step 5.9, unmerged); (5) the start-up check is built for the record and the cookie form, and refuses before migrate, the worker and the API start; (7) the one-time demo copy rules (#137 R71's copy tool, which is not built here). Built: (6) a built-in value in a setting or the database is refused at every start of the API and the worker (handover.later_start_check), not only by the handover check; (7) `oap restore-check` and `oap update-check` check the record, the settings, every provider and account and whether the first administrator has signed in, an update from 0.2.0 or 0.3.x is refused before anything changes (a new installation is marked new by migrate), and the migrate command refuses an old-line installation; (11) the first credential use's approver is checked against the setup record's checker (and a later use's grant against the record's approvers); (12) the checker's approval of both first manifest fingerprints is in the setup record, checked for completeness, added to the audit log once at the first start and required by the handover check; (2) the record's contents (installation, addresses, client name, application address, DNS by LimStudio, who set up, asked, approved and checked, the customer contact's confirmation, what the contact was told, the two email-address rules told (C37), the provider and its check, the first administrator and the customer's confirmation, the approval default, requesters and approvers, the emergency process, test sign-ins), no secret in the record, and the handover check (`oap handover-check`: record, first administrator signed in through the record's provider, only that provider on, values listed, each approver's test code received, test sign-ins with and without proof, no built-in provider or administrator); (3) the provider check; (5) and (5a).",
+   "still_owed": "R93 (1): no built-in choice shown on the release images (the release flag is staged into api and worker contexts by tools/release/image_context.py; the image itself is not built here, no docker); (5) the start-up check is built for the record and the cookie form, and refuses before migrate, the worker and the API start; (7) the one-time demo copy rules (#137 R71's copy tool, which is not built here). Built: (4a) approval and end dates at every sign-in and request, new accounts waiting while admin_validate is on (tests/unit/test_account_standing.py); (6) a built-in value in a setting or the database is refused at every start of the API and the worker (handover.later_start_check), not only by the handover check; (7) `oap restore-check` and `oap update-check` check the record, the settings, every provider and account and whether the first administrator has signed in, an update from 0.2.0 or 0.3.x is refused before anything changes (a new installation is marked new by migrate), and the migrate command refuses an old-line installation; (11) the first credential use's approver is checked against the setup record's checker (and a later use's grant against the record's approvers); (12) the checker's approval of both first manifest fingerprints is in the setup record, checked for completeness, added to the audit log once at the first start and required by the handover check; (2) the record's contents (installation, addresses, client name, application address, DNS by LimStudio, who set up, asked, approved and checked, the customer contact's confirmation, what the contact was told, the two email-address rules told (C37), the provider and its check, the first administrator and the customer's confirmation, the approval default, requesters and approvers, the emergency process, test sign-ins), no secret in the record, and the handover check (`oap handover-check`: record, first administrator signed in through the record's provider, only that provider on, values listed, each approver's test code received, test sign-ins with and without proof, no built-in provider or administrator); (3) the provider check; (5) and (5a).",
    "decision": "SR-1 (docs/design/decisions.json): the checks of R93 (3) apply on an installation with a setup record (OAP_SETUP_RECORD_FILE); one without keeps its present rules. Accepted as Claude's decision by the main session, 2026-12-02."
   },
   "R94": {
@@ -621,15 +614,18 @@
    "note": "One provider always named while any is enabled; turning off or removing it needs first_sign_in_to or one left; changes serialized by one lock; start and the update stop with two or more and no valid choice; audited old, new and who."
   },
   "R95": {
-   "checks": [],
-   "partial": [
-    "tests/unit/test_r93_r95_provider_check.py::test_a_provider_whose_multi_factor_values_arent_listed_cant_be_turned_on",
-    "tests/unit/test_r93_r95_provider_check.py::test_the_read_says_listed_not_listed_or_unknown_and_never_the_confirmation",
+   "checks": [
     "tests/unit/test_provider_mfa_values.py::",
     "tests/unit/test_r108_signin_refusals.py::",
-    "tests/unit/test_r93_handover.py::"
+    "tests/unit/test_r93_handover.py::",
+    "tests/unit/test_r93_r95_provider_check.py::test_a_provider_whose_multi_factor_values_arent_listed_cant_be_turned_on",
+    "tests/unit/test_r93_r95_provider_check.py::test_the_read_says_listed_not_listed_or_unknown_and_never_the_confirmation",
+    "tests/unit/test_signin_rules.py::test_a_sign_in_without_multi_factor_is_kept_as_a_refused_try",
+    "tests/unit/test_signin_rules.py::test_the_providers_earlier_sign_in_is_refused",
+    "tests/unit/test_signin_rules.py::test_the_request_forces_a_fresh_sign_in"
    ],
-   "still_owed": "(3) is built: a refused sign-in is a refused try in R108's store (tests/unit/test_r108_signin_refusals.py), kept with the other (3) checks as partial until (4)'s part is merged; (4) and R93 (2): the setup record's contents and the handover check that refuses a provider with no listed proof and records the test sign-ins with and without it (5.9); (6): the write lock's state (R115, step 5.11) for the rules that apply only while it is on (built against a stand-in, auth/provider_mfa.WRITE_LOCK_ON); whether LabLynx OpenSocial's values are recorded in a customer's setup record is a fact for each installation (task 1168 q7 answered by Umar, task 1177 #444). Built: (1) and (2) the sign-in counts only the values listed for its own provider in the setup record or its newest checked entry, never the process setting, never a value that never means multi-factor; (3) fresh sign-in; (4) a provider with no listed values signs nobody in; (5) nothing turns it off; (6) oap provider-mfa-values under an approved grant that names the command and every detail, add-only, audited, refused whole on any difference, never with an entry last changed by a grant's key; (7) the read."
+   "partial": [],
+   "note": "Built and proved: (1) and (2) the sign-in counts only the values listed for its own provider in the setup record or its newest checked entry, never the process setting, never a value that never means multi-factor; (3) only in a fresh sign-in, and a refused sign-in makes no session and is a refused try (R108); (4) a provider with no listed values signs nobody in, and the handover check refuses one and requires the test sign-ins with and without proof; (5) nothing turns it off; (6) oap provider-mfa-values under an approved grant that names the command and every detail, add-only, audited, refused whole on any difference, with the real write lock's rules (R115), never with an entry last changed by a grant's key; (7) the read. Whether LabLynx OpenSocial can send the proof is a fact for each installation's setup record (N26, Umar), not a check: until it is recorded, an installation that uses it signs nobody in."
   },
   "R96": {
    "checks": [

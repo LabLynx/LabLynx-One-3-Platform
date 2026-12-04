@@ -6,9 +6,10 @@ const API = '../api/v2';
 let token = '';
 
 export class ApiError extends Error {
-  constructor(status, message) {
+  constructor(status, message, headers) {
     super(message);
     this.status = status;
+    this.headers = headers || null;     // the answer's headers, where a screen needs one (a limit change's count)
   }
 }
 
@@ -36,7 +37,7 @@ export async function call(method, path, body) {
   if (!r.ok) {
     const said = data && typeof data === 'object' ? data.message : '';
     const more = data && typeof data === 'object' && data.description && data.description !== said ? ` ${data.description}` : '';
-    throw new ApiError(r.status, (said || `The platform answered ${r.status}.`) + more);
+    throw new ApiError(r.status, (said || `The platform answered ${r.status}.`) + more, r.headers);
   }
   return data;
 }

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 LabLynx, Inc.
 // Every screen here is one route, GET and PATCH /config. A save sends only what changed.
-import { call } from './api.js';
-import { attempt, button, field, h, save, say, tile } from './ui.js';
+import { ApiError, call } from './api.js';
+import { attempt, button, confirm, field, h, save, say, tile } from './ui.js';
 
 const GROUPS = [
   ['Messages', [
@@ -39,6 +39,10 @@ const MAIL_GROUPS = [
 
 const BASE_HINT = 'Off, no entry or item can be given this access. One that already has it keeps it.';
 
+// #110 R25 (1) asks for the admin_validate switch here. John Jones's decision of 2026-12-03 (task 1214, question 568):
+// accounts on 3 are approved at their first sign-in, with no administrator approval, so the switch is not offered and
+// the setting keeps the setup record's value. An account that waits (refused on People, or made while the setup record
+// turned approval on) is still shown and can be approved on People.
 const SECURITY_GROUPS = [
   ['Compatibility API', [
     { name: 'inventory_require_edit_rights', label: 'Only a person with the matching right may change location records', kind: 'check' },
@@ -182,10 +186,54 @@ export async function mail(el) {
     form, test);
 }
 
+// #110 R25 (4), #103 R42: a limit change in its two steps. The platform answers the first with 409 and how many open
+// sessions the change affects, and changes nothing; ask() shows that number and the same change is sent again with it.
+// Floors and whole minutes are the platform's to check: its plain message is shown, and there is no maximum.
+export async function changeLimits(send, ask, patch = (body) => call('PATCH', '/config', body)) {
+  try {
+    return await patch(send);
+  } catch (err) {
+    if (!(err instanceof ApiError) || err.status !== 409 || !err.headers) throw err;
+    const n = Number(err.headers.get('x-oap-open-sessions'));
+    if (!Number.isInteger(n) || n < 0) throw err;
+    if (!(await ask(n, err.message))) return null;
+    return patch({ ...send, confirm_open_sessions: n });
+  }
+}
+
+export const openSessionsWords = (n) => (n === 1 ? 'It applies to 1 open session at its next request.'
+  : `It applies to ${n} open sessions at their next request.`);
+
+function limitsForm(conf) {
+  const idle = h('input', { type: 'number', step: '1', name: 'autologout_time', value: text(conf.autologout_time), inputmode: 'numeric' });
+  const total = h('input', { type: 'number', step: '1', name: 'cookie_validity_time', value: text(conf.cookie_validity_time), inputmode: 'numeric' });
+  let now = { autologout_time: text(conf.autologout_time), cookie_validity_time: text(conf.cookie_validity_time) };
+  const form = h('form', { class: 'panel', onsubmit: (e) => {
+    e.preventDefault();
+    attempt(async () => {
+      const send = {};
+      if (idle.value !== now.autologout_time) send.autologout_time = idle.value;
+      if (total.value !== now.cookie_validity_time) send.cookie_validity_time = total.value;
+      if (!Object.keys(send).length) { say('Nothing has changed.'); return; }
+      const done = await changeLimits(send, (n) => confirm({ title: 'Change the session limits?', text: openSessionsWords(n),
+        action: 'Change limits', danger: false }));
+      if (!done) { say('Nothing has changed.'); return; }
+      now = { autologout_time: text(done.autologout_time), cookie_validity_time: text(done.cookie_validity_time) };
+      say('Session limits saved.');
+    });
+  } }, h('fieldset', null, h('legend', null, 'Session limits'),
+    field('Idle limit, in minutes', idle, 'A session ends after this long with no typing, clicking, tapping or scrolling. The starting setting is 15. At least 5.'),
+    field('Total limit, in minutes', total, 'A session ends this long after sign-in, however much it is used. The starting setting is 720 (12 hours). At least 30, and not less than the idle limit.')),
+  h('p', { class: 'hint' }, 'Set these under your own policies: shorter or longer, with no maximum. A change applies to sessions already open, at their next request, and you are told how many first. Each change is in the audit log.'),
+  h('div', { class: 'actions' }, save('Save session limits')));
+  return form;
+}
+
 export async function security(el) {
   const conf = await call('GET', '/config');
   el.append(h('h1', { tabindex: '-1' }, 'Security'),
     h('p', { class: 'lead' }, 'People sign in through identity providers, so password, lockout and two-factor rules are the provider\'s and are left out here.'),
+    limitsForm(conf),
     configForm(conf, SECURITY_GROUPS, 'Save security settings'));
 }
 
