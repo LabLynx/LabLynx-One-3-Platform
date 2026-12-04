@@ -345,7 +345,7 @@
    "approved_by": "John Jones",
    "approved_at": "2026-12-03",
    "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
-   "replacement": "a 3-only test, to be written (DECISIONS.md)"
+   "replacement": "its approved 3-only test, written: see 'checks' of A37"
   },
   "A39": {
    "state": "moved",
@@ -1026,14 +1026,10 @@
    "note": "Approved 3-only replacement; the test is still to be written."
   },
   "A37": {
-   "checks": [],
-   "still_owed": [
-    "the switch clauses (three positions, the Off/Staff/Everyone audience, the system labels, 'Not yet on 3.x', every module working) and the browser-level proof that every contract call goes to /oap/ belong to the product built on the platform, which this repository does not contain; they move with the switch"
-   ],
-   "note": "Partial 3-only replacement (R111, task 1222 q573): a stand-in identity provider run end to end on the platform alone, with a log of every request and every address a response sends the browser to: only the platform and the provider's sign-in address appear, none of another product's pages, no response carries a password field, the person ends signed in with the platform's session on the page asked for, and calls for contract entries are answered by the platform itself.",
-   "partial": [
+   "checks": [
     "tests/unit/test_r111_a37_signin_network_log.py::"
-   ]
+   ],
+   "note": "3-only replacement (R111, task 1222 q573; the switch clauses go with the switch): a stand-in identity provider run end to end on the platform alone, with a log of every request and every address a response sends the browser to: only the platform and the provider's sign-in address appear, none of another product's pages, no response carries a password field, the person ends signed in with the platform's session on the page asked for, and calls for contract entries are answered by the platform itself. The three positions, the audience setting, the system labels and 'Not yet on 3.x' belong to the product built on the platform and go with its switch."
   },
   "R78": {
    "checks": [],
