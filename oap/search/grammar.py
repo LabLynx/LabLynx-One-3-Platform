@@ -63,8 +63,9 @@ def like_escape(text):
 
 
 class Compiler:
-    def __init__(self, private=False):
+    def __init__(self, private=False, prefix="s"):
         self.params = {}
+        self.prefix = prefix            # the parameter names' start, so two compiled conditions can share one statement
         # #103 R117: with private, a word never matches a value the reader can't see (on records where something is
         # hidden from them, words match the title, body and identifiers only), and extrafield.<name> reads NULL where
         # that field's value is hidden. The caller fills :l_r117_any and each name's list (hidden_names).
@@ -72,7 +73,7 @@ class Compiler:
         self.hidden_names = []
 
     def p(self, value):
-        name = "s%d" % len(self.params)
+        name = "%s%d" % (self.prefix, len(self.params))
         self.params[name] = value
         return ":" + name
 
@@ -231,3 +232,13 @@ def compile_extended(text, private=False):
     fills in :l_r117_any and each name's hidden rids (#103 R117); without, the list is empty."""
     c = Compiler(private)
     return c.parse(text), c.params, c.hidden_names
+
+
+@sql_fragment
+def compile_word(text, private=False):
+    """(SQL condition, params) for the list search q (#103 R48): the whole text as ONE word, exactly as a bare token in
+    `extended` matches it, so the two agree. It is a case-insensitive substring of search_text (title, plain body,
+    extra-field values, tags, custom id, elabid and identifier), which the trigram index records_trgm_ix serves. With
+    private, the caller fills in :l_r117_any (#103 R117). Its parameters are named :qN, apart from extended's :sN."""
+    c = Compiler(private, prefix="q")
+    return c.word(text), c.params

@@ -188,10 +188,15 @@ def shown_links(tx, p, pairs, cache=None):
     return out
 
 
-def hidden_rids(tx, p, kind_id, names=()):
+def hidden_rids(tx, p, kind_id, names=(), like=None):
     """(rids of this kind where the reader can't see some value, {name: rids where that field's value is hidden}),
-    over the records the reader may read that have a link field. For the structured query and the extended search."""
+    over the records the reader may read that have a link field. For the structured query and the extended search.
+    like: only records whose search_text holds this ILIKE pattern, for a search that can find no other (the list
+    search q, #103 R48), so the trigram index narrows the records read here to the ones the search can find."""
     cond, perm = engine.list_filter(p, engine.READ)
+    if like is not None:
+        cond += " AND r.search_text ILIKE :r117_like"
+        perm = dict(perm, r117_like=like)
     rows = tx.all("SELECT r.rid, r.metadata FROM oap.records r WHERE r.kind_id = :r117_k AND r.state <> 3 AND " + cond +
                   " AND EXISTS (SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(r.metadata->'extra_fields') = 'object' "
                   "THEN r.metadata->'extra_fields' ELSE '{}'::jsonb END) e "
