@@ -7,7 +7,8 @@ CSV: the first row names the columns; 'title' is required (case does not matter)
 'body', 'date' and 'tags' (separated by | or ,) fill those fields; every other column becomes a text
 extra field of that name. A 'category' column is used only when the form gives no category.
 .eln: each Dataset the crate's root lists becomes one record (name, text, temporal or dateCreated,
-keywords, variableMeasured as extra fields) with its files attached. Everything is created in one
+keywords, and its metadata from the export.json beside it, else variableMeasured as extra fields) with its files
+attached. Everything is created in one
 transaction: one bad row and nothing is imported.
 """
 import csv
@@ -157,7 +158,11 @@ def run(tx, cfg, p, actor, filename, fileobj, size, opts, made=None):
                         pass
                 if r["tags"]:
                     body["tags"] = r["tags"]
-                if r["extra_fields"]:
+                if r.get("metadata"):
+                    # every field's whole definition, its formula included (#9 R45, D.3901); a formula still arrives
+                    # only through a system administrator's import (#103 R102 (3), records/formulas.py)
+                    body["metadata"] = r["metadata"]
+                elif r["extra_fields"]:
                     body["metadata"] = {"extra_fields": r["extra_fields"]}
                 _create(tx, cfg, p, actor, kind, body, owner, r["files"], zf, budget, made=made)
                 n += 1

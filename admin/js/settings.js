@@ -56,7 +56,7 @@ const SECURITY_GROUPS = [
     { name: 'allow_permission_team', label: 'Allow access for the members of the team', kind: 'check', hint: BASE_HINT },
     { name: 'allow_permission_user', label: 'Allow access for the owner and team administrators', kind: 'check', hint: BASE_HINT },
     { name: 'allow_permission_useronly', label: 'Allow access for the owner only', kind: 'check', hint: BASE_HINT },
-    { name: 'allow_users_change_identity', label: 'People may change their own name and email address', kind: 'check', hint: 'Off, only a site administrator can change them.' },
+    { name: 'allow_users_change_identity', label: 'People may change their own first and last name', kind: 'check', hint: 'Off, only a site administrator can change them. An email address is always a site administrator\'s change.' },
   ]],
 ];
 

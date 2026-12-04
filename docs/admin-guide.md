@@ -263,9 +263,9 @@ routes. When one is on, only a person with the matching right may change those r
   only (`allow_permission_useronly`). Each is on unless set to 0. With one off, the platform refuses to give
   that access to an entry or item, whether it is being created or changed. A record that already has it
   keeps it.
-* **People may change their own name and email address** (`allow_users_change_identity`). Off, a person
-  cannot change their own first name, last name or email address, and a site administrator still can. It is
-  off unless set (see *People*).
+* **People may change their own first and last name** (`allow_users_change_identity`). Off, a person
+  cannot change their own first or last name, and a site administrator still can. An email address is a site
+  administrator's change either way. It is off unless set (see *People*).
 
 People sign in through identity providers, so password, lockout and two-factor rules are the provider's and
 are not here.
