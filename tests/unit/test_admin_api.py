@@ -293,6 +293,25 @@ def test_write_policy_switch_and_read_only_refusal(client, world, pool):
     assert [r["new_value"] for r in _audit(pool, "config.update", target="read_only")][-2:] == ["1", "0"]
 
 
+def test_a_banner_sent_to_the_write_policy_is_kept_as_a_note_and_the_banner_texts_do_not_change(client, world):
+    """#103 R44: a banner sent to X-22 is kept as a note of at most 500 characters that X-21 returns as 'note', the two
+    banner texts stay as they are, and '' removes the note."""
+    sys_h, alice = world.h("sys"), world.h("alice")
+    before = client.get("/api/v2/oap/write-policy", headers=alice).json()["banner"]
+    try:
+        assert client.patch("/api/v2/oap/write-policy", json={"banner": "Back at noon"}, headers=sys_h).status_code == 200
+        got = client.get("/api/v2/oap/write-policy", headers=alice).json()
+        assert got["note"] == "Back at noon" and got["banner"] == before
+        assert client.patch("/api/v2/oap/write-policy", json={"banner": "n" * 700}, headers=sys_h).status_code == 200
+        assert client.get("/api/v2/oap/write-policy", headers=alice).json()["note"] == "n" * 500
+        assert client.patch("/api/v2/oap/write-policy", json={"banner": "x"}, headers=alice).status_code == 403
+        assert client.get("/api/v2/oap/write-policy", headers=alice).json()["note"] == "n" * 500
+    finally:
+        assert client.patch("/api/v2/oap/write-policy", json={"banner": ""}, headers=sys_h).status_code == 200
+    got = client.get("/api/v2/oap/write-policy", headers=alice).json()
+    assert got["note"] is None and got["banner"] == before
+
+
 # ----------------------------------------------------------------------------- history notes
 def test_history_note_lands_in_the_changelog(client, world):
     h = world.h("alice")
