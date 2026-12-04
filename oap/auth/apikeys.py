@@ -8,11 +8,11 @@ keeps only HMAC-SHA256(pepper, key) in oap.api_keys.hash: the key text is never 
 returned again. The pepper is a file readable only by the service user (OAP_API_KEY_PEPPER_FILE).
 A key is bound to a team (where it creates) and is read-only unless can_write.
 
-Keys carried from 2.x keep working. Such a key is '<id>-<secret>' and arrives as 2.x's bcrypt
-of the secret (hash_scheme 'legacy-bcrypt'; bcrypt reads at most 72 bytes, as 2.x's does). The
-first time it is presented it is checked with bcrypt and then stored as LabLynx OAP's own HMAC-SHA256 of
-the whole key text, so bcrypt runs once per key; the bcrypt hash it came from is kept in
-migrated_hash, so the sync still sees the row 2.x holds.
+A key made by an earlier product is refused (#103 A36). Such a key is '<id>-<secret>' and its row, if one was ever
+carried, holds hash_scheme 'legacy-bcrypt'. Only a row of hash_scheme 'hmac-sha256' whose hash equals this key's HMAC
+authenticates: a key in the earlier form, a row of any other scheme, and oap.api_keys.migrated_hash never do, and the
+refused row is left exactly as it was. The refusal is recorded as every refused key is: the security log line
+'auth.apikey.refused' (api/deps.py) and a refused try in R108's store (audit/refused.py), neither holding the key.
 """
 import hashlib
 import hmac
@@ -23,7 +23,6 @@ import secrets
 from . import principal as _principal
 
 KEY_RE = re.compile(r"^oap_(\d{1,10})_([A-Za-z0-9_-]{43})$")
-LEGACY_RE = re.compile(r"^(\d{1,10})-([0-9A-Za-z]{20,256})$")      # a key carried from 2.x
 # The Host's key on a client's server: 64 hex characters the server's provisioning makes (OAP_HOST_KEY), registered at
 # start by oap/start.py. It names no id, so it is found by its HMAC, and only among keys limited to the Host's role.
 HOST_KEY_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -126,18 +125,6 @@ def from_header(value):
     return v or None
 
 
-def _legacy_ok(secret, stored):
-    """2.x's check: bcrypt of the secret, of which bcrypt reads at most 72 bytes."""
-    import bcrypt
-    h = stored or ""
-    if h.startswith("$2y$"):                 # PHP's name for the same bcrypt
-        h = "$2b$" + h[4:]
-    try:
-        return bcrypt.checkpw(secret.encode("utf-8")[:72], h.encode("ascii"))
-    except ValueError:
-        return False
-
-
 def key_limit(tx, key_id):
     return tx.one("SELECT role, app, unit, act_for_scope FROM oap.key_limits WHERE api_key_id = :k", k=key_id)
 
@@ -181,8 +168,7 @@ def resolve(tx, pepper, key, also=None):
     `also` is one more pattern to accept, with KEY_RE's two groups: the former prefix, for as long as
     old_names.old_key_re says it is honored."""
     m = KEY_RE.match(key or "") or (also.match(key or "") if also else None)
-    legacy = None if m else LEGACY_RE.match(key or "")
-    if not m and not legacy:
+    if not m:
         if not HOST_KEY_RE.match(key or ""):
             return None
         row = tx.one("SELECT k.id, k.user_id, k.team_id, k.hash, k.hash_scheme, k.can_write, k.site_scope, k.revoked_at, "
@@ -196,7 +182,7 @@ def resolve(tx, pepper, key, also=None):
                      "g.approved_at AS grant_approved_at, g.ended_at AS grant_ended_at, g.starts_at AS grant_starts_at, "
                      "g.ends_at AS grant_ends_at, g.access AS grant_access, clock_timestamp() AS now "
                      "FROM oap.api_keys k LEFT JOIN oap.access_grants g ON g.api_key_id = k.id "
-                     "WHERE k.id = :id", id=int((m or legacy).group(1)))
+                     "WHERE k.id = :id", id=int(m.group(1)))
     # A key past its end is refused exactly as a revoked one (security code review of 3.0.2, F-018's remainder).
     if row is None or row["revoked_at"] is not None or row["expired"]:
         return None
@@ -206,14 +192,9 @@ def resolve(tx, pepper, key, also=None):
         in_force, grant = grants.key_grant(row, row["now"])
         if not in_force:
             return None
-    if row["hash_scheme"] == "legacy-bcrypt":
-        if not legacy or not _legacy_ok(legacy.group(2), row["hash"]):
-            return None
-        # first use: store it in LabLynx OAP's own form, once, and keep the hash it came from
-        tx.run("UPDATE oap.api_keys SET hash = :h, hash_scheme = 'hmac-sha256', migrated_hash = :old "
-               "WHERE id = :id AND hash = :old AND hash_scheme = 'legacy-bcrypt'",
-               h=digest(pepper, key), old=row["hash"], id=row["id"])
-    elif row["hash_scheme"] != "hmac-sha256" or not hmac.compare_digest(row["hash"], digest(pepper, key)):
+    # Only the platform's own form authenticates (#103 A36): a carried row ('legacy-bcrypt') is refused and left as it
+    # was, and migrated_hash is never read.
+    if row["hash_scheme"] != "hmac-sha256" or not hmac.compare_digest(row["hash"], digest(pepper, key)):
         return None
     p = _principal.load(tx, row["user_id"], row["team_id"], api_key_id=row["id"], can_write=bool(row["can_write"]),
                         site_scope=bool(row["site_scope"]), via="apikey")

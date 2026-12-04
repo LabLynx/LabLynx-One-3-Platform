@@ -183,27 +183,27 @@ def test_api_keys_are_shown_once_and_never_stored(client, world, pool):
     assert client.get("/api/v2/users/me", headers={"Authorization": key}).status_code == 401
 
 
-def test_a_key_carried_from_2x_works_and_moves_to_the_oap_form(client, world, pool):
+def test_a_key_carried_from_an_earlier_product_is_refused_and_never_moves_to_the_oap_form(client, world, pool):
+    """#103 A36: a key made by an earlier product is refused in every form it can be presented in, and its row is left
+    exactly as it was: it is never rewritten into the platform's own form and nothing is put in migrated_hash."""
     import secrets as _s
     import bcrypt
-    secret = _s.token_hex(44)[:87]          # 2.x's keys are longer than the 72 bytes bcrypt reads
+    secret = _s.token_hex(44)[:87]          # longer than the 72 bytes bcrypt reads
     php = "$2y$" + bcrypt.hashpw(secret.encode()[:72], bcrypt.gensalt(rounds=4)).decode()[4:]
     with pool.tx() as tx:
         tx.run("INSERT INTO oap.api_keys (id, user_id, team_id, name, hash_scheme, hash, can_write) "
                "VALUES (4242, :u, :t, 'carried', 'legacy-bcrypt', :h, true)", u=world.users["bob"], t=world.teams["A"], h=php)
     key = "4242-" + secret
-    assert client.get("/api/v2/users/me", headers={"Authorization": "4242-x" + secret[1:]}).status_code == 401
-    r = client.get("/api/v2/users/me", headers={"Authorization": key})
-    assert r.status_code == 200 and r.json()["userid"] == world.users["bob"]
-    with pool.tx() as tx:
-        row = tx.one("SELECT hash, hash_scheme, migrated_hash FROM oap.api_keys WHERE id = 4242")
-    assert row["hash_scheme"] == "hmac-sha256" and row["migrated_hash"] == php and row["hash"] != php
-    assert client.get("/api/v2/users/me", headers={"Authorization": key}).status_code == 200   # again, now without bcrypt
-    assert client.get("/api/v2/users/me", headers={"Authorization": "4242-x" + secret[1:]}).status_code == 401
-    assert client.get("/api/v2/users/me", headers={"Authorization": "oap_4242_" + "A" * 43}).status_code == 401
-    with pool.tx() as tx:
-        tx.run("UPDATE oap.api_keys SET revoked_at = now() WHERE id = 4242")
-    assert client.get("/api/v2/users/me", headers={"Authorization": key}).status_code == 401
+    try:
+        for header in (key, "Bearer " + key, key, "4242-x" + secret[1:], "oap_4242_" + "A" * 43,
+                       "oap_4242_" + secret[:43]):
+            assert client.get("/api/v2/users/me", headers={"Authorization": header}).status_code == 401, header
+        with pool.tx(readonly=True) as tx:
+            row = tx.one("SELECT hash, hash_scheme, migrated_hash, last_used_at FROM oap.api_keys WHERE id = 4242")
+        assert (row["hash"], row["hash_scheme"], row["migrated_hash"], row["last_used_at"]) == (php, "legacy-bcrypt", None, None)
+    finally:
+        with pool.tx() as tx:
+            tx.run("DELETE FROM oap.api_keys WHERE id = 4242")
 
 
 def test_todo_favtags_notifications_sigkeys(client, world, pool):
