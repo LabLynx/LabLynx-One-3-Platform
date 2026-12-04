@@ -170,8 +170,11 @@ once, on a new installation, before the first start, with no customer records ye
 `--approved-by` is the person who checks the setup record, who can't be the operator. The command writes the credential
 only to `--to` (mode 600), prints only its number, and names it as the current one in the protected credential record,
 `OAP_WRITE_LOCK_RECORD_FILE` (default `/etc/oap/write-lock/record.json`). Keep both outside the database, its backups and
-images; give Core's service account, and no other, read access to the credential. Core sends it as `Authorization:
-Bearer <credential>` to `GET` and `PUT /api/v2/oap/installation-write-lock`.
+images. Under the service driver, run it as root with `--to /etc/oap/write-lock/credential`: the file is root's, mode
+600, and the application root step (`oap-app-step.py account`) hands it to Core's instance (`lablynx-one`) alone,
+read-only, as the credential file named by `OAP_WRITE_LOCK_CREDENTIAL_FILE`; no other application's account can read it,
+and Core needn't be installed first. Under the Swarm driver, LimStudio adds it as Core's one read-only secret. Core sends
+it as `Authorization: Bearer <credential>` to `GET` and `PUT /api/v2/oap/installation-write-lock`.
 
 Every later use (a replacement, or a lost credential) needs `--grant <number>`, an approved access grant in force whose
 `access.details.command` is `setup-write-lock-credential`, approved by someone other than the operator. Making a

@@ -318,13 +318,17 @@ def setup_write_lock_credential(cfg, args):
                 detail.update(use="later", grant=g["id"], approved_by=g["approved_by"],
                               reason=details.get("reason"))
                 why = "reset of the issue time" if args.reset_issue_time else "replacement"
+            if os.path.islink(args.to) or os.path.isdir(args.to):
+                print("--to must name the protected file itself, not a link or a folder (#103 R115 (4)).")
+                return 1
             num, token = writelock.make_credential(tx, cfg, audit.Actor(kind="system"), why, detail)
             if args.reset_issue_time:
                 tx.run("UPDATE oap.write_lock SET last_issue_at = NULL, latest_seen = NULL, count_boot = NULL, "
                        "count_mono = NULL, waiting = false WHERE id = 1")
                 audit.write(tx, audit.Actor(kind="system"), "write_lock.issue_time_reset", target="write_lock",
                             detail=dict(detail, credential=num))
-            fd = os.open(args.to, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            fd = os.open(args.to, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+            os.fchmod(fd, 0o600)        # an existing file keeps its mode on open: only its owner reads it (#103 R115 (4))
             with os.fdopen(fd, "w", encoding="ascii") as fh:
                 fh.write(token + "\n")
         print(json.dumps({"credential": num, "written_to": args.to, "locked": True}))

@@ -15,6 +15,8 @@ used. What a part may be comes from this file and from host.json, which root own
         The application's one account, the same for every version: made if it is not there, named by account_of(), and
         given the application's data folder. The instance runs as it, by a drop-in for that one instance. The template's
         own User= is an account that never exists, so an instance this step has not prepared does not start.
+        For Core (lablynx-one) alone, the drop-in also hands its instance the write-lock credential, read-only, from
+        its protected place (WRITE_LOCK_CREDENTIAL; #103 R115 (4), #111 R72 (1)).
     backup:<app>:<app>--<version>.tar.gz
         The application's data folder, as it is, into BACKUPS, a folder root owns, before an update.
     restore:<app>:<app>--<version>.tar.gz
@@ -259,7 +261,24 @@ def account(parts, units=UNITS, data=DATA):
     finally:
         os.close(fd)
     unit = "%s@%s.service" % (TEMPLATES[parts[0]], parts[1])
-    write_dropin(unit, "50-oap-account.conf", "[Service]\nUser=%s\nGroup=%s\n" % (name, name), units)
+    write_dropin(unit, "50-oap-account.conf", account_dropin(app, name), units)
+
+
+# THE WRITE-LOCK CREDENTIAL (#103 R115 (4), #111 R72 (1)): Core, whose permanent ID is lablynx-one, and nothing else reads
+# it. The credential stays in its protected place, which root owns (mode 600, written by `oap setup-write-lock-credential
+# --to`); the service manager reads it as root and hands it to Core's instance alone, read-only, as a credential file
+# ($CREDENTIALS_DIRECTORY/oap-write-lock). No other application's drop-in names it, so no other account can read it, and
+# Core needn't be installed before the credential is made. This is the one exception to the standard template.
+CORE_APP = "lablynx-one"
+WRITE_LOCK_CREDENTIAL = "/etc/oap/write-lock/credential"
+
+
+def account_dropin(app, name):
+    text = "[Service]\nUser=%s\nGroup=%s\n" % (name, name)
+    if app == CORE_APP:
+        text += "LoadCredential=oap-write-lock:%s\nEnvironment=OAP_WRITE_LOCK_CREDENTIAL_FILE=%%d/oap-write-lock\n" \
+            % WRITE_LOCK_CREDENTIAL
+    return text
 
 
 def backup_name(app, text):

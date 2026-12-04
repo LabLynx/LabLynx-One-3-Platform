@@ -506,6 +506,45 @@ def test_the_setup_command_first_use_and_later_use(pool, cfg, world, tmp_path, c
     assert not writelock.is_locked(pool, cfg)
 
 
+def test_the_credential_file_is_its_owners_alone_even_if_it_was_there_before(pool, cfg, world, tmp_path, capsys):
+    """R115 (4): the credential is kept only where its owner reads it. A file already at --to keeps no wider mode, and a
+    link or a folder at --to is refused before anything is made."""
+    with pool.tx() as tx:
+        gid = tx.val("INSERT INTO oap.access_grants (requested_by, requested_name, requested_via, request_operator, "
+                     "identity_check, reason, access, starts_at, ends_at, approved_by, approval, approved_at) "
+                     "VALUES ('req@example.com', 'Req', 'command', 'op', 'called back', 'replace', "
+                     "'{\"routes\": [], \"scope\": {\"site\": true}, \"details\": {\"command\": "
+                     "\"setup-write-lock-credential\"}}'::jsonb, now() - interval '1 minute', now() + interval '1 hour', "
+                     "'appr@example.com', '{}'::jsonb, now()) RETURNING id")
+
+    class A:
+        operator, approved_by, grant, reset_issue_time = "Op", None, gid, False
+        to = str(tmp_path / "cred")
+
+    def made():
+        with pool.tx(readonly=True) as tx:
+            return tx.val("SELECT count(*) FROM oap.write_lock_credentials")
+    before = made()
+    os.symlink(str(tmp_path / "elsewhere"), A.to)
+    assert cli.setup_write_lock_credential(cfg, A()) == 1
+    assert made() == before and not os.path.exists(tmp_path / "elsewhere")
+    os.unlink(A.to)
+    os.mkdir(A.to)
+    assert cli.setup_write_lock_credential(cfg, A()) == 1 and made() == before
+    os.rmdir(A.to)
+    with open(A.to, "w") as fh:
+        fh.write("old")
+    os.chmod(A.to, 0o644)
+    capsys.readouterr()
+    assert cli.setup_write_lock_credential(cfg, A()) == 0
+    assert oct(os.stat(A.to).st_mode & 0o777) == "0o600" and made() == before + 1
+    token = open(A.to).read().strip()
+    assert token not in capsys.readouterr().out
+    write_lock_token(cfg, token)
+    open_write_lock(cfg)
+    assert not writelock.is_locked(pool, cfg)
+
+
 def test_sign_in_binding_is_refused_while_locked(client, cfg, monkeypatch, capsys):
     monkeypatch.setattr(cli, "_cfg", lambda args: cfg)
     _lock_now(client, cfg)

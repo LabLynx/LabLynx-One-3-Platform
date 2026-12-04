@@ -202,3 +202,22 @@ def test_a_restore_with_no_backup_changes_nothing(folders):
     with pytest.raises(S.Bad):
         S.restore(["sample-app", "sample-app--9.0.0.tar.gz"], data, kept)
     assert sorted(os.listdir(os.path.join(data, "sample-app"))) == ["inner", "secrets.json"]
+
+
+# ------------------------------------------------------------------------------- the write-lock credential (R115 (4))
+def test_only_cores_instance_is_handed_the_write_lock_credential():
+    """#103 R115 (4), #111 R72 (1): the credential stays in its protected place, root's, and the service manager hands it,
+    read-only, to Core's instance (lablynx-one) alone. Every other application's drop-in names only its own account."""
+    core = S.account_dropin("lablynx-one", S.account_of("lablynx-one"))
+    assert core == ("[Service]\nUser=oap-app-lablynx-one\nGroup=oap-app-lablynx-one\n"
+                    "LoadCredential=oap-write-lock:/etc/oap/write-lock/credential\n"
+                    "Environment=OAP_WRITE_LOCK_CREDENTIAL_FILE=%d/oap-write-lock\n")
+    for app in ("sample-app", "lablynx-one-notebook", "lablynx", "lablynx-onex", "entries"):
+        text = S.account_dropin(app, S.account_of(app))
+        assert text == "[Service]\nUser=%s\nGroup=%s\n" % (S.account_of(app), S.account_of(app))
+        assert "write-lock" not in text and "LoadCredential" not in text
+    # the place the step reads is the one the templates keep out of every application's sight
+    for name in ("oap-app@.service", "oap-app-node@.service"):
+        with open(os.path.join(HERE, "deploy", name), encoding="utf-8") as fh:
+            assert "InaccessiblePaths=-/etc/oap " in fh.read()
+    assert S.WRITE_LOCK_CREDENTIAL.startswith("/etc/oap/")
