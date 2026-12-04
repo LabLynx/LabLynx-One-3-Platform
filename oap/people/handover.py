@@ -301,7 +301,7 @@ def start_check(cfg):
     if record is None:
         raise HandoverRefused("This is a release installation and it has no setup record (OAP_SETUP_RECORD_FILE), so it "
                               "doesn't start (#103 R93 (5)).")
-    problems = record_problems(record) + settings_problems(cfg) + builtin_setting_problems(cfg)
+    problems = record_problems(record) + settings_problems(cfg) + builtin_setting_problems(cfg) + old_import_problems(cfg)
     if problems:
         raise HandoverRefused("The setup record failed a check, so the installation doesn't start. " + _say(problems))
     return record
@@ -460,6 +460,41 @@ def old_line_problems(tx, from_version=None):
     return []
 
 
+# #137 R21, R23 and A22: LabLynx OAP 1.0.0 has no import from the earlier product. Its code, the settings it read and the
+# database drivers it used are retired. One of them found on a release installation is a planted import: it doesn't
+# start, update or restore until it is removed. The names are the retired ones exactly; no value is ever shown.
+OLD_IMPORT_PREFIX = "OAP_SOURCE_"                  # OAP_SOURCE_DB_ENV, _UPLOADS_DIR, _FILES_SOCKET, _API_BASE, ...
+OLD_IMPORT_MODULES = ("oap.sync",)
+OLD_IMPORT_DRIVERS = ("py" "my" "sql", "My" "SQLdb", "maria" "db", "my" "sql.connector")
+
+
+def _importable(name):
+    import importlib.util
+    try:
+        return importlib.util.find_spec(name) is not None
+    except (ImportError, ValueError):
+        return False
+
+
+def old_import_problems(cfg, tx=None, environ=None):
+    """(check, words) for every trace of the retired import: a setting it read (in the settings file or the process's
+    environment), its code, a database driver it used, and, with tx, its switch still on in the database. Reads only."""
+    out = []
+    env = os.environ if environ is None else environ
+    named = sorted({k for k in list((getattr(cfg, "extra", None) or {})) + list(env) if k.startswith(OLD_IMPORT_PREFIX)})
+    if named:
+        out.append(("old_import", "A setting of the retired import is set (%s). Remove it." % ", ".join(named)))
+    if any(_importable(m) for m in OLD_IMPORT_MODULES):
+        out.append(("old_import", "The retired import's code is installed."))
+    found = [d for d in OLD_IMPORT_DRIVERS if _importable(d)]
+    if found:
+        out.append(("old_import", "A database driver the retired import used is installed (%s)." % ", ".join(found)))
+    if tx is not None and tx.val("SELECT to_regclass('oap.sync_settings') IS NOT NULL"):
+        if tx.val("SELECT 1 FROM oap.sync_settings WHERE enabled OR direction <> 'off' LIMIT 1"):
+            out.append(("old_import", "The retired import is still switched on in the database."))
+    return out
+
+
 def never_used_problems(tx, record):
     """The record's first administrator account, when it exists and is an active site administrator, has signed in (an
     account that was never used is a value that was set and never proved). Reads only."""
@@ -491,6 +526,7 @@ def restore_or_update_problems(pool, cfg, update=False, from_version=None):
             out += old_line_problems(tx, from_version)
         out += builtin_database_problems(tx)
         out += never_used_problems(tx, record)
+        out += old_import_problems(cfg, tx)
     return out
 
 
@@ -505,4 +541,5 @@ def handover_check(pool, cfg):
     out = record_problems(record) + settings_problems(cfg)
     with pool.tx(readonly=True) as tx:
         out += database_problems(tx, record)
+        out += old_import_problems(cfg, tx)
     return out
