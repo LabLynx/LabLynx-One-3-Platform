@@ -2838,6 +2838,72 @@
   "codes": "200,401,403"
  },
  {
+  "id": "PKG-33",
+  "family": "PKG",
+  "method": "POST",
+  "path": "/api/v2/oap/sealed-records",
+  "summary": "Hand in a later sealed record",
+  "who": "a site administrator in their own signed-in session",
+  "lock": "open",
+  "access": null,
+  "audited": [
+   "Audited as sealed_record.handed_in."
+  ],
+  "params": "",
+  "body": "kind (oap|stack), record (the record's exact bytes in base64); nothing else",
+  "response": "{id, kind, fingerprint, state, handed_in_by, handed_in_at, approved_by, approved_at, host_result, host_reason, host_checked_at}",
+  "codes": "201,400,401,403,409"
+ },
+ {
+  "id": "PKG-34",
+  "family": "PKG",
+  "method": "GET",
+  "path": "/api/v2/oap/sealed-records",
+  "summary": "Every sealed record handed in, with its bytes and state",
+  "who": "sysadmin or the Host's key",
+  "lock": "open",
+  "access": "none",
+  "audited": [],
+  "params": "",
+  "body": "",
+  "response": "[{id, kind, fingerprint, state (handed_in|approved|accepted|refused), record (base64), handed_in_by, handed_in_at, approved_by, approved_at, host_result, host_reason, host_checked_at}]",
+  "codes": "200,401,403"
+ },
+ {
+  "id": "PKG-35",
+  "family": "PKG",
+  "method": "POST",
+  "path": "/api/v2/oap/sealed-records/{record_id}/approval",
+  "summary": "Approve a sealed record's exact fingerprint",
+  "who": "a different site administrator, in their own signed-in session",
+  "lock": "open",
+  "access": null,
+  "audited": [
+   "Audited as sealed_record.approved."
+  ],
+  "params": "",
+  "body": "fingerprint (the record's exact fingerprint); nothing else",
+  "response": "{id, kind, fingerprint, state, handed_in_by, handed_in_at, approved_by, approved_at, host_result, host_reason, host_checked_at}",
+  "codes": "200,400,401,403,404,409,422"
+ },
+ {
+  "id": "PKG-36",
+  "family": "PKG",
+  "method": "POST",
+  "path": "/api/v2/oap/sealed-records/{record_id}/check",
+  "summary": "Report the Host's check of a sealed record",
+  "who": "the Host's key",
+  "lock": "open",
+  "access": null,
+  "audited": [
+   "Audited as sealed_record.accepted or sealed_record.refused."
+  ],
+  "params": "",
+  "body": "fingerprint, result (checked|refused), reason? (at most 500 characters; required when refused)",
+  "response": "{id, kind, fingerprint, state, handed_in_by, handed_in_at, approved_by, approved_at, host_result, host_reason, host_checked_at}",
+  "codes": "200,400,401,403,404,409,422"
+ },
+ {
   "id": "X-32",
   "family": "X",
   "method": "GET",

@@ -28,7 +28,8 @@ from ...packages import outside as O
 from ...packages import record as R
 from ...packages import tickets as T
 from ...packages import units as U
-from ..deps import PACKAGES_UNDER_LOCK, KEY_REPLACEMENT_UNDER_LOCK, Ctx, ctx, lock_open, lock_open_when, top_level
+from ...packages import sealed_records as SRec
+from ..deps import PACKAGES_UNDER_LOCK, KEY_REPLACEMENT_UNDER_LOCK, Ctx, ctx, lock_open, lock_open_when, read_only_open, top_level
 
 router = APIRouter(prefix="/api/v2/oap", tags=["applications"])
 MAX_PACKAGE = 512 * 1024 * 1024
@@ -352,3 +353,38 @@ def addresses(c: Ctx = Depends(ctx)):
     site = settings_mod.stack_site(c.settings)
     named = sorted(set(apps) | set(web.get("sites") or {}) | ({own} if own else set()) | ({site[0]} if site else set()))
     return [{"app": app, "host": T.app_address(c.settings, app), "own_host": app == own} for app in named]
+
+
+# ---------------------------------------------------------------------------------------- the later sealed records
+# #103 R115 (3), #111 R67 (1) (c): the one approved route for a later 3 stack record or LabLynx OAP release record. A site
+# administrator hands it in and a different one approves its exact fingerprint, each in their own signed-in session; the
+# Host checks its seal, approval and fingerprint and reports. Open under the write lock and under read_only (R44).
+@router.post("/sealed-records", status_code=201, summary="Hand in a later sealed record (a site administrator in their own signed-in session)")
+@read_only_open
+@lock_open
+def sealed_record_hand_in(c: Ctx = Depends(ctx), body: Any = Body(None)):
+    with c.pool.tx() as tx:
+        return SRec.hand_in(tx, c.actor, c.principal, body)
+
+
+@router.get("/sealed-records", summary="Every sealed record handed in, with its bytes and state (site administrator or the Host's key)")
+def sealed_records(c: Ctx = Depends(ctx)):
+    _reader(c)
+    with c.pool.tx(readonly=True) as tx:
+        return JSONResponse(SRec.read_all(tx), headers={"Cache-Control": "no-store"})
+
+
+@router.post("/sealed-records/{record_id}/approval", summary="Approve a sealed record's exact fingerprint (a different site administrator, own session)")
+@read_only_open
+@lock_open
+def sealed_record_approve(record_id: int, c: Ctx = Depends(ctx), body: Any = Body(None)):
+    with c.pool.tx() as tx:
+        return SRec.approve(tx, c.actor, c.principal, record_id, body)
+
+
+@router.post("/sealed-records/{record_id}/check", summary="Report the Host's check of a sealed record's seal, approval and fingerprint (the Host's key only)")
+@read_only_open
+@lock_open
+def sealed_record_check(record_id: int, c: Ctx = Depends(ctx), body: Any = Body(None)):
+    with c.pool.tx() as tx:
+        return SRec.host_check(tx, c.actor, c.principal, record_id, body)

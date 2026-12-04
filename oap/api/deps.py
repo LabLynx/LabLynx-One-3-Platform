@@ -69,6 +69,13 @@ def lock_open(endpoint):
     return endpoint
 
 
+def read_only_open(endpoint):
+    """A route R44 names among those read_only allows (the two sealed records' route, R115 (3)): it checks its own
+    permission and changes no customer record. The mark is on the route's own function, so no other route borrows it."""
+    endpoint.oap_read_only_open = True
+    return endpoint
+
+
 def lock_open_when(allowed, why):
     """'open' for one use only (X-28's key replacement, R115 (3); the package routes, for the sealed Core, Entries and
     LabLynx OAP packages the two sealed records list). `allowed(request)` says whether this request is that use; every
@@ -303,6 +310,8 @@ def _read_only_refusal(request, p):
         return     # #103 R96 (1): ending a session works on a read-only installation, for whoever may end it
     if p.limit and (request.method, getattr(request.scope.get("route"), "path", None)) == limits.TICKET_ROUTE:
         return     # redeeming writes only the ticket's spending, its session and its audit row, so sessions open in an update window
+    if getattr(getattr(request.scope.get("route"), "endpoint", None), "oap_read_only_open", False):
+        return     # #103 R44: the two sealed records' route (R115 (3)) works on a read-only installation, with its own checks
     if path.endswith("/api/v2/oap/write-policy") and p.is_sysadmin:
         return     # a sysadmin can always turn read-only off again, or the site could lock itself out
     with request.app.state.pool.tx(readonly=True) as tx:

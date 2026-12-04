@@ -47,7 +47,9 @@ HOST_ROUTES = frozenset((("GET", "/api/v2/oap/packages"), ("GET", "/api/v2/oap/p
                          # What an administrator asked of LabLynx's package store, and the Host's answers
                          ("GET", "/api/v2/oap/store/requests"), ("POST", "/api/v2/oap/store/requests/{request_id}/listing"),
                          ("POST", "/api/v2/oap/store/requests/{request_id}/refusal"),
-                         ("POST", "/api/v2/oap/store/requests/{request_id}/package")))
+                         ("POST", "/api/v2/oap/store/requests/{request_id}/package"),
+                         # a later sealed record: the Host reads it and reports its check (#103 R115 (3), #111 R67 (1) (c))
+                         ("GET", "/api/v2/oap/sealed-records"), ("POST", "/api/v2/oap/sealed-records/{record_id}/check")))
 TICKET_ROUTE = ("POST", "/api/v2/oap/application-tickets/redeem")
 IDENTITY = "api:identity.read"
 # oap-vocabulary: begin record-kind - the stored kind code, which waits on Charter 7.3
@@ -75,7 +77,7 @@ STANDS_IN = frozenset(("api:mail.write", "api:team_purge.write", "api:users.read
 # No application's key reaches these, whatever it holds: no application approves, installs or reports on itself, or makes a key.
 PACKAGE_SYSTEM = ("/api/v2/oap/packages", "/api/v2/oap/wanted", "/api/v2/oap/reports", "/api/v2/oap/reported", "/api/v2/oap/host",
                   "/api/v2/oap/outside-addresses", "/api/v2/oap/unit-ceilings", "/api/v2/oap/unit-sharing",
-                  "/api/v2/oap/application-keys", "/api/v2/oap/apikeys", "/api/v2/apikeys")
+                  "/api/v2/oap/application-keys", "/api/v2/oap/apikeys", "/api/v2/apikeys", "/api/v2/oap/sealed-records")
 JOBS = "api:jobs.write"
 # The application's own key asks for its own units here, whatever it holds. The routes decide that it is its own; no
 # unit's key reaches them, and they change no version, kind, ceiling or address.

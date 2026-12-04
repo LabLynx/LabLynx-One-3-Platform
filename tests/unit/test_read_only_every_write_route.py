@@ -18,7 +18,11 @@ NOT_DATA_WRITES = {"/api/v2/oap/session", "/api/v2/oap/session/activity",   # th
                    # ending a session works on a read-only installation, for a person and for a site administrator
                    # (#103 R96 (1)); tests/unit/test_r96_admin_sessions.py proves it
                    "/api/v2/oap/sessions", "/api/v2/oap/sessions/{handle}", "/api/v2/oap/users/{user}/sessions",
-                   "/api/v2/oap/users/{user}/sessions/{handle}"}
+                   "/api/v2/oap/users/{user}/sessions/{handle}",
+                   # the two sealed records' route (R44, R115 (3)): each checks its own permission and changes no customer
+                   # record; tests/unit/test_sealed_records.py proves each works under read_only and refuses everyone else
+                   "/api/v2/oap/sealed-records", "/api/v2/oap/sealed-records/{record_id}/approval",
+                   "/api/v2/oap/sealed-records/{record_id}/check"}
 SAMPLE = {"kind": "experiments", "lookup": "experiments_status", "links": "experiments_links",
           "ownkind": "entries", "ownlookup": "entries_status"}     # by convertor, else by name
 

@@ -78,7 +78,9 @@ HOST_ROUTES = {("GET", PACKAGES), ("GET", PACKAGES + "/{package_id}"), ("GET", P
                ("GET", "/api/v2/oap/store/requests"), ("POST", "/api/v2/oap/store/requests/{request_id}/listing"),
                ("POST", "/api/v2/oap/store/requests/{request_id}/refusal"), ("POST", "/api/v2/oap/store/requests/{request_id}/package"),
                # Reading a site administrator's request to check the installed files
-               ("GET", "/api/v2/oap/files-check")}
+               ("GET", "/api/v2/oap/files-check"),
+               # A later sealed record: reading it and reporting the Host's check (#103 R115 (3), #111 R67 (1) (c))
+               ("GET", "/api/v2/oap/sealed-records"), ("POST", "/api/v2/oap/sealed-records/{record_id}/check")}
 NEW_ROUTES = HOST_ROUTES | {("POST", PACKAGES), ("POST", PACKAGES + "/{package_id}/approve"), ("PUT", WANTED + "/{app}"),
                             ("DELETE", WANTED + "/{app}"), ("POST", HOST_KEYS)}
 UNITS_ROUTES = {("GET", "/api/v2/oap/units"), ("PUT", "/api/v2/oap/units/{unit_kind}/{name}"), ("DELETE", "/api/v2/oap/units/{unit_kind}/{name}")}

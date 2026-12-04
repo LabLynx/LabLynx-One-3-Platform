@@ -569,14 +569,28 @@ is on is kept, and read-only is turned on the moment the lock ends, before any s
 **The end time.** `GET /api/v2/oap/health` (site administrators) says whether the lock is on and the time writes end or
 ended, that no time is set, or that it can't be read, and nothing else about it.
 
+**The warning.** From 48 hours before the time, Overview shows when writes end and that the time hasn't been renewed,
+naming no application. Each site administrator gets one notice for each lock time, at their next sign-in in its last 48
+hours.
+
 **The clock.** LabLynx OAP compares the time with the later of the server's clock and the latest time it has seen, which
 it moves forward by a counter a clock change can't affect. So setting the clock back doesn't reopen writes. After a
 server restart with the clock more than a minute behind, the installation stays locked, keeping its time, until the
 clock is right again or Core sets the time again.
 
-**Not built in this release:** the 48-hour warning on Overview, repairing Core's or another sealed application's key
-while locked, and installing packages while locked. Until they are, the package routes and
-`POST /api/v2/oap/application-keys` are refused while the lock is on.
+**A later sealed record.** A later 3 stack record or LabLynx OAP release record arrives only one way (#103 R115 (3),
+#111 R67 (1) (c)), with the lock on or off and with read-only on or off. A site administrator, in their own signed-in
+session, hands it in with `POST /api/v2/oap/sealed-records` (`kind` is `stack` or `oap`, `record` is its exact bytes in
+base64). A different site administrator, in their own signed-in session, compares its fingerprint (the SHA-256 of those
+bytes) and approves exactly that fingerprint with `POST /api/v2/oap/sealed-records/{id}/approval`. The Host then checks
+its seal, its approval and its fingerprint and reports what it found; only then is the record accepted. No API key of any
+kind, application or Host can hand a record in or approve one. Each step is in the audit log with the record's
+fingerprint, who did it and the result. Accepting a record changes no customer record and gives no package any
+permission.
+
+**Not built in this release:** repairing Core's or another sealed application's key while locked, and installing
+packages while locked. Until they are, the package routes and `POST /api/v2/oap/application-keys` are refused while the
+lock is on.
 
 **What the lock can't do.** It doesn't stop someone who controls the server or the database.
 
