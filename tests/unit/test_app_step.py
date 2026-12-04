@@ -212,7 +212,7 @@ def test_only_cores_instance_is_handed_the_write_lock_credential():
     assert core == ("[Service]\nUser=oap-app-lablynx-one\nGroup=oap-app-lablynx-one\n"
                     "LoadCredential=oap-write-lock:/etc/oap/write-lock/credential\n"
                     "Environment=OAP_WRITE_LOCK_CREDENTIAL_FILE=%d/oap-write-lock\n")
-    for app in ("sample-app", "lablynx-one-notebook", "lablynx", "lablynx-onex", "entries"):
+    for app in ("sample-app", "lablynx-one-entries", "lablynx", "lablynx-onex", "entries"):
         text = S.account_dropin(app, S.account_of(app))
         assert text == "[Service]\nUser=%s\nGroup=%s\n" % (S.account_of(app), S.account_of(app))
         assert "write-lock" not in text and "LoadCredential" not in text
