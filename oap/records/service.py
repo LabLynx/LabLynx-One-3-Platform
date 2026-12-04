@@ -382,28 +382,25 @@ def _list_records(tx, p, kind, q, as_text=False):
     narrowed = len(where) > everything
     search = False
     if q.get("q"):
-        params["l_q"] = "%" + grammar.like_escape(str(q["q"])) + "%"
-        piece = _index_piece(tx, str(q["q"]))
-        # 2.x's q matches the title, the date, the body, the custom id and the elabid, and NOT tags or extra-field
-        # values (proved on 2.x). search_text holds those too, so it is only the index's way to a short list of
-        # candidates; the fields 2.x searches decide which of them stay.
-        field_match = ("(r.title ILIKE :l_q OR r.body_text ILIKE :l_q OR CAST(r.date AS text) ILIKE :l_q "
-                       # lxnum-123: begin (a record's identifier is searched: Entry Numbering, held from a Platform release)
-                       "OR CAST(r.custom_id AS text) ILIKE :l_q OR r.elabid ILIKE :l_q "
-                       "OR EXISTS (SELECT 1 FROM oap.record_identifiers ri WHERE ri.rid = r.rid AND ri.state = 'held' "
-                       "AND ri.value ILIKE :l_q))")
-                       # lxnum-123: instead
-                       #> "OR CAST(r.custom_id AS text) ILIKE :l_q OR r.elabid ILIKE :l_q)")
-                       # lxnum-123: end
+        text = str(q["q"])
+        # #103 R48: q is a case-insensitive substring of the title, body, extra-field values, tags, custom id, elabid and
+        # identifier, which is what search_text holds, served by its trigram index (records_trgm_ix). It is the extended
+        # search's bare token, compiled by the same code, so the two agree, and #103 R117 holds for it the same way: on a
+        # record where something is hidden from the reader, only the title, body and identifiers are matched.
+        match, qp, _names = grammar.compile_extended(text, private=True, whole_word=True)
+        params.update(qp)
+        from . import private_links
+        params["l_r117_any"] = private_links.hidden_rids(tx, p, kind.id, like=qp["q0"])[0]
         # The date is not in search_text, so a search that could be a date (digits and dashes) also asks the date itself.
-        dateish = bool(re.fullmatch(r"[0-9-]+", str(q["q"])))
-        if piece and not dateish:   # the index is asked for the rare piece; the whole search still applies to every row it finds
-            where.append("r.search_text ILIKE :l_qi AND coalesce(" + field_match + ", false)")
-            params["l_qi"] = "%" + grammar.like_escape(piece) + "%"
-        elif dateish:
-            where.append("coalesce(" + field_match + ", false)")
+        if re.fullmatch(r"[0-9-]+", text):
+            params["l_q"] = "%" + grammar.like_escape(text) + "%"
+            match = "(" + match + " OR CAST(r.date AS text) ILIKE :l_q)"
         else:
-            where.append("r.search_text ILIKE :l_q AND coalesce(" + field_match + ", false)")
+            piece = _index_piece(tx, text)
+            if piece:   # the index is asked for the rare piece; the whole search still applies to every row it finds
+                params["l_qi"] = "%" + grammar.like_escape(piece) + "%"
+                match = "r.search_text ILIKE :l_qi AND " + match
+        where.append(match)
         search = True
     if q.get("extended"):
         try:

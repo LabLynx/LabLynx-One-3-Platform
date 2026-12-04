@@ -7,12 +7,11 @@ the earlier product"; John Jones, Home task 1222, question 573).
 Records are made here with words nobody else uses, so each search has one expected list of ids, written from what each
 record holds. Nothing is read from, or compared with, any other product.
 
-Proved: q is a case-insensitive substring of title, body, custom id, the elabid (whole or its start) and the date as text;
-extended reads the grammar (field filters, ranges, AND, OR, NOT, parentheses), and a bare token is a substring that also
-reaches tags and extra-field values, so extended=1 means 'contains 1'; a search that can't be read answers 400; results
-are filtered by the permission engine before limit and offset, so a page is never short because of a record the person
-can't read. (R48's sentence lists tags and extra-field values among the places q reads; the Platform's own answer, held
-since 0.3.0, is that the bare extended token reads them and q does not. This file records what the Platform does.)"""
+Proved: q is a case-insensitive substring of title, body, extra-field values, tags, custom id, the elabid (whole or its
+start) and the date as text, and it matches exactly what a bare extended token matches; extended reads the grammar (field
+filters, ranges, AND, OR, NOT, parentheses), and a bare token is a substring that reaches the same places, so extended=1
+means 'contains 1'; a search that can't be read answers 400; results are filtered by the permission engine before limit
+and offset, so a page is never short because of a record the person can't read."""
 import json
 
 import pytest
@@ -60,6 +59,7 @@ def seeded(client, world):
 def test_q_is_a_case_insensitive_substring_of_title_body_custom_id_elabid_and_date(client, world, seeded):
     h = world.h("alice")
     assert _ids(client, h, q="mixedcasetitlezq") == [seeded["MixedCaseTitleZQ"]]
+    assert _ids(client, h, q="MIXEDCASETITLEZQ") == [seeded["MixedCaseTitleZQ"]]
     assert _ids(client, h, q="CASETITLE") == [seeded["MixedCaseTitleZQ"]]
     assert _ids(client, h, q="BODYNEEDLE") == [seeded["plain1"]]
     assert _ids(client, h, q="9090909") == [seeded["plain2"]]
@@ -68,12 +68,25 @@ def test_q_is_a_case_insensitive_substring_of_title_body_custom_id_elabid_and_da
     assert _ids(client, h, q="nothing-holds-this-zq") == []
 
 
+def test_q_reaches_tags_and_extra_field_values_case_insensitively(client, world, seeded):
+    h = world.h("alice")
+    assert _ids(client, h, q="tagneedlezq") == [seeded["plain3"]]
+    assert _ids(client, h, q="TAGNEEDLE") == [seeded["plain3"]]
+    assert _ids(client, h, q="extraneedlezq") == [seeded["plain4"]]
+    assert _ids(client, h, q="eXtRaNeEdLe") == [seeded["plain4"]]
+
+
 def test_a_bare_extended_token_is_a_substring_that_reaches_tags_and_extra_fields(client, world, seeded):
     h = world.h("alice")
     assert _ids(client, h, extended="TAGNEEDLE") == [seeded["plain3"]]
     assert _ids(client, h, extended="extraneedle") == [seeded["plain4"]]
     assert _ids(client, h, extended="mixedcase") == [seeded["MixedCaseTitleZQ"]]
-    assert _ids(client, h, q="tagneedlezq") == [] and _ids(client, h, q="extraneedlezq") == []
+
+
+@pytest.mark.parametrize("word", ["tagneedlezq", "EXTRANEEDLE", "bodyneedlezq", "CaseTitle", "9090909", "nothing-holds-zq"])
+def test_q_and_a_bare_extended_token_answer_the_same_records(client, world, seeded, word):
+    h = world.h("alice")
+    assert sorted(_ids(client, h, q=word)) == sorted(_ids(client, h, extended=word))
 
 
 def test_extended_one_means_contains_one_not_the_number_one(client, world, seeded):

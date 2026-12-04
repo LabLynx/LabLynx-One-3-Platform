@@ -1012,7 +1012,7 @@
     "tests/unit/test_r111_r48_search.py::",
     "tests/unit/test_search_grammar.py::"
    ],
-   "note": "Replaced by a 3-only test: seeded records with expected id lists for q (title, body, custom id, elabid, date), the bare extended token (also tags and extra-field values), every grammar form, 400 for an unreadable search, and the permission filter before limit and offset; the grammar tests stay beside it."
+   "note": "Replaced by a 3-only test: seeded records with expected id lists for q (title, body, extra-field values, tags, custom id, elabid, date; case-insensitive; the same records as the bare extended token), the bare extended token, every grammar form, 400 for an unreadable search, and the permission filter before limit and offset; the grammar tests stay beside it."
   },
   "A42": {
    "checks": [
