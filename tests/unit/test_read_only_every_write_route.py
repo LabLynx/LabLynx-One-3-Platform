@@ -19,6 +19,9 @@ NOT_DATA_WRITES = {"/api/v2/oap/session", "/api/v2/oap/session/activity",   # th
                    # (#103 R96 (1)); tests/unit/test_r96_admin_sessions.py proves it
                    "/api/v2/oap/sessions", "/api/v2/oap/sessions/{handle}", "/api/v2/oap/users/{user}/sessions",
                    "/api/v2/oap/users/{user}/sessions/{handle}"}
+# the access-grant routes work on a read-only installation (#103 R44, R114 (8)); tests/unit/test_access_grants.py proves it
+NOT_DATA_WRITES = NOT_DATA_WRITES | {"/api/v2/oap/access-grants", "/api/v2/oap/access-grants/{grant_id}/approval",
+                                     "/api/v2/oap/access-grants/{grant_id}/end"}
 SAMPLE = {"kind": "experiments", "lookup": "experiments_status", "links": "experiments_links",
           "ownkind": "entries", "ownlookup": "entries_status"}     # by convertor, else by name
 
