@@ -784,13 +784,14 @@
   },
   {
    "requirement": "#103 A42",
-   "state": "no checks yet",
-   "checks": [],
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_r111_a42_search_answers.py::",
+    "tests/unit/test_search_grammar.py::"
+   ],
    "partial": [],
    "owed": [],
-   "still_owed": [
-    "its approved 3-only test is not written yet"
-   ]
+   "still_owed": ""
   },
   {
    "requirement": "#103 R22",

@@ -369,7 +369,7 @@
    "approved_by": "John Jones",
    "approved_at": "2026-12-03",
    "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
-   "replacement": "a 3-only test, to be written (DECISIONS.md)"
+   "replacement": "its approved 3-only test, written: see 'checks' of A42"
   },
   "A50": {
    "state": "moved",
@@ -1011,11 +1011,11 @@
    "note": "Approved 3-only replacement; the test is still to be written."
   },
   "A42": {
-   "checks": [],
-   "still_owed": [
-    "its approved 3-only test is not written yet"
+   "checks": [
+    "tests/unit/test_r111_a42_search_answers.py::",
+    "tests/unit/test_search_grammar.py::"
    ],
-   "note": "Approved 3-only replacement; the test is still to be written."
+   "note": "3-only replacement (R111, task 1222 q573): records are seeded and each search probe (q, tags, status, category, owner, date range, extended=1) answers exactly the ids worked out from the seed; a reader outside the team finds none; the grammar's own forms stay in test_search_grammar.py. No other system is read or compared."
   },
   "R22": {
    "checks": [],
