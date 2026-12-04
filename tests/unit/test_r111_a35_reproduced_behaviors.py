@@ -84,6 +84,12 @@ def test_q02_creation_answers_201_with_a_location_and_an_empty_body(client, worl
     r = client.post("/api/v2/teams/current/experiments_status", json={"name": "Q02 status", "color": "29AEB9"},
                     headers=world.h("admin"))
     assert r.status_code == 201 and r.text == "" and r.headers["location"]
+    ids = [_id(client.post("/api/v2/experiments", json={"title": "Q02 batch %d" % i}, headers=world.h("alice"))) for i in range(2)]
+    for i in ids:
+        assert client.post("/api/v2/experiments/%d/tags" % i, json={"tag": "q02-batch-tag"}, headers=world.h("alice")).status_code == 201
+    tag_id = client.get("/api/v2/experiments/%d/tags" % ids[0], headers=world.h("admin")).json()[0]["tag_id"]
+    r = client.post("/api/v2/batch", json={"action": "archive", "tags": [tag_id]}, headers=world.h("admin"))
+    assert r.status_code == 201 and r.text == "" and r.headers["location"].endswith("/batch/2")    # a count in the id position
 
 
 def test_q03_delete_is_soft_and_a_deleted_record_accepts_only_restore(client, world):

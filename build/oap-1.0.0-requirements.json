@@ -325,7 +325,7 @@
    "approved_by": "John Jones",
    "approved_at": "2026-12-03",
    "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
-   "replacement": "a 3-only test, to be written (DECISIONS.md)"
+   "replacement": "its approved 3-only test, written: see 'checks' of A35"
   },
   "A36": {
    "state": "replaced",
@@ -983,16 +983,14 @@
    "note": "Approved 3-only replacement; the test is still to be written."
   },
   "A35": {
-   "checks": [],
-   "still_owed": [
-    "a probe on the platform alone for each divergence D01 to D33 and S01 to S02 showing it doing what was asked (D31 is proved by A84's test; the rest are not yet written), and the batch and import count in Q02's id position"
-   ],
-   "note": "Partial 3-only replacement (R111, task 1222 q573): the endpoint catalog is checked against the running route table in both directions, each reproduced behavior Q01 to Q16 has a probe on a scratch platform alone (a sentence with no probe fails the file), and the purchase-request listing, change and cancel steps are proved where they stand. No other system is read or compared.",
-   "partial": [
+   "checks": [
     "tests/unit/test_r111_a35_reproduced_behaviors.py::",
+    "tests/unit/test_r111_a35_divergences.py::",
     "tests/unit/test_plan1_rulings.py::",
-    "tests/unit/test_review_r2_records.py::test_f012_procurement_requests_name_an_owner_only_record_only_to_its_readers"
-   ]
+    "tests/unit/test_review_r2_records.py::test_f012_procurement_requests_name_an_owner_only_record_only_to_its_readers",
+    "tests/unit/test_import_small.py::"
+   ],
+   "note": "3-only replacement (R111, task 1222 q573): the endpoint catalog is checked against the running route table in both directions; each reproduced behavior Q01 to Q16 has a probe on a scratch platform alone; each divergence D01 to D33 and S01 to S02 has a probe here or a named test elsewhere in this repository, and a divergence with neither fails the file; purchase-request listing, change and cancel are proved where they stand; D31 is A84's test. No other system is read or compared. The batch count in Q02's id position is probed; the import count is proved with the import tests."
   },
   "A8": {
    "checks": [
