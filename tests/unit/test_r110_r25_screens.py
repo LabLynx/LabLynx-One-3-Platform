@@ -4,8 +4,8 @@
 """#110 R25: the Admin program's account and session screens show what the platform enforces (#103 R42, R93 (4a),
 R96 (1), R113).
 
-(1) Security has admin_validate with what it affects; People shows an account waiting for approval and offers Approve
-and Refuse (with a reason), never on the person's own row. (2) People shows each end date as the end of that day in the
+(1) Security offers no admin_validate switch (John Jones, 2026-12-03, question 568: approved at first sign-in); People
+shows an account waiting for approval and offers Approve and Refuse (with a reason), never on the person's own row. (2) People shows each end date as the end of that day in the
 installation's zone and says which, sets and clears it for others only, and Overview lists the accounts warned 30 and
 7 days before. (4) Security shows both session limits with no maximum and no floor of its own, and sends a change in
 the platform's two steps, saying how many open sessions it affects. (6) People lists any person's sessions and ends
@@ -84,11 +84,11 @@ console.log(JSON.stringify(endingLines([
     assert "endingPanel(health.accounts_ending)" in _src("overview.js")
 
 
-def test_security_has_account_approval_and_says_what_it_affects():
+def test_security_offers_no_approval_switch_as_john_decided():
+    """John Jones, 2026-12-03 (task 1214, question 568): accounts are approved at first sign-in, so #110 R25 (1)'s switch
+    is not offered; admin_validate keeps the setup record's value."""
     src = _src("settings.js")
-    assert "name: 'admin_validate'" in src
-    assert "Affects only accounts made after the change" in src and "Turning it off approves nobody" in src
-    assert "configForm(conf, APPROVAL_GROUPS" in src
+    assert "name: 'admin_validate'" not in src and "question 568" in src
 
 
 # ------------------------------------------------------------------------------------------- (4) session limits

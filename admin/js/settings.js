@@ -39,14 +39,10 @@ const MAIL_GROUPS = [
 
 const BASE_HINT = 'Off, no entry or item can be given this access. One that already has it keeps it.';
 
-// #110 R25 (1), #103 R93 (4a), R113 (8): account approval. Its first value is the setup record's.
-const APPROVAL_GROUPS = [
-  ['Account approval', [
-    { name: 'admin_validate', label: 'New accounts wait for a site administrator\'s approval before they can sign in', kind: 'check',
-      hint: 'Affects only accounts made after the change. Turning it off approves nobody: accounts already waiting stay waiting until a site administrator approves or refuses each one on People. Turning it on makes no approved account wait.' },
-  ]],
-];
-
+// #110 R25 (1) asks for the admin_validate switch here. John Jones's decision of 2026-12-03 (task 1214, question 568):
+// accounts on 3 are approved at their first sign-in, with no administrator approval, so the switch is not offered and
+// the setting keeps the setup record's value. An account that waits (refused on People, or made while the setup record
+// turned approval on) is still shown and can be approved on People.
 const SECURITY_GROUPS = [
   ['Compatibility API', [
     { name: 'inventory_require_edit_rights', label: 'Only a person with the matching right may change location records', kind: 'check' },
@@ -237,7 +233,6 @@ export async function security(el) {
   const conf = await call('GET', '/config');
   el.append(h('h1', { tabindex: '-1' }, 'Security'),
     h('p', { class: 'lead' }, 'People sign in through identity providers, so password, lockout and two-factor rules are the provider\'s and are left out here.'),
-    configForm(conf, APPROVAL_GROUPS, 'Save account approval', () => 'Account approval saved.'),
     limitsForm(conf),
     configForm(conf, SECURITY_GROUPS, 'Save security settings'));
 }

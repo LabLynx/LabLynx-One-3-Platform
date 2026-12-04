@@ -250,9 +250,8 @@ the metadata document itself is signed with, in PEM or base64 (a federation publ
 The Signature column says which applies, and names the certificate by the start of its SHA-256 fingerprint.
 **Edit** sets, replaces or (with **Stop verifying the signature**) clears it.
 
-**Security.** **Account approval** (`admin_validate`): while it is on, new accounts wait for a site administrator's
-approval. It affects only accounts made after the change; turning it off approves nobody, and turning it on makes no
-approved account wait. **Session limits**: the idle limit and the total limit in minutes, with no maximum. **Save
+**Security.** Accounts are approved at their first sign-in, so this screen has no approval switch; `admin_validate`
+keeps the value the setup record gave it. **Session limits**: the idle limit and the total limit in minutes, with no maximum. **Save
 session limits** first says how many open sessions the change affects; confirm to apply it. The platform's own message
 explains a value it refuses. Then two settings under the heading Compatibility API, because they govern that API's inventory
 routes. When one is on, only a person with the matching right may change those records. Under
