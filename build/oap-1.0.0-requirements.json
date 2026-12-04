@@ -1026,9 +1026,12 @@
   "A37": {
    "checks": [],
    "still_owed": [
-    "its approved 3-only test is not written yet"
+    "the switch clauses (three positions, the Off/Staff/Everyone audience, the system labels, 'Not yet on 3.x', every module working) and the browser-level proof that every contract call goes to /oap/ belong to the product built on the platform, which this repository does not contain; they move with the switch"
    ],
-   "note": "Approved 3-only replacement; the test is still to be written."
+   "note": "Partial 3-only replacement (R111, task 1222 q573): a stand-in identity provider run end to end on the platform alone, with a log of every request and every address a response sends the browser to: only the platform and the provider's sign-in address appear, none of another product's pages, no response carries a password field, the person ends signed in with the platform's session on the page asked for, and calls for contract entries are answered by the platform itself.",
+   "partial": [
+    "tests/unit/test_r111_a37_signin_network_log.py::"
+   ]
   },
   "R78": {
    "checks": [],

@@ -805,12 +805,14 @@
   },
   {
    "requirement": "#103 A37",
-   "state": "no checks yet",
+   "state": "partial",
    "checks": [],
-   "partial": [],
+   "partial": [
+    "tests/unit/test_r111_a37_signin_network_log.py::"
+   ],
    "owed": [],
    "still_owed": [
-    "its approved 3-only test is not written yet"
+    "the switch clauses (three positions, the Off/Staff/Everyone audience, the system labels, 'Not yet on 3.x', every module working) and the browser-level proof that every contract call goes to /oap/ belong to the product built on the platform, which this repository does not contain; they move with the switch"
    ]
   },
   {
