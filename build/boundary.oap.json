@@ -258,7 +258,8 @@
     "oap/records/corrections.py",
     "oap/records/drafts.py",
     "oap/records/evaluator.py",
-    "oap/signing/trust.py"
+    "oap/signing/trust.py",
+    "oap/update_set.py"
    ],
    "copies": [
     {
@@ -502,7 +503,8 @@
     "oap/records/corrections.py",
     "oap/records/drafts.py",
     "oap/records/evaluator.py",
-    "oap/signing/trust.py"
+    "oap/signing/trust.py",
+    "oap/update_set.py"
    ],
    "copies": [
     {

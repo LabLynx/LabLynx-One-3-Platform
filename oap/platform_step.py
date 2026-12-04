@@ -100,6 +100,11 @@ def _write_new(folder, name, data, mode=0o600):
 # queues a whole-chain verification for the worker.
 UPDATE_HOLD = "audit_update_hold"
 
+# The steps of an update's one backup set (oap/update_set.py, #111 R68): folder parts, a clean database restore, the
+# database sums, and read_only before and after the update.
+UPDATE_SET_STEPS = ("folder-backup", "folder-restore", "folder-tree", "part-check", "restore-clean", "db-sums",
+                    "read-only-state", "update-end")
+
 
 def read_only(params, on):
     con = db.connect(params)
@@ -274,7 +279,10 @@ def _write_lock_clear(params):
         pass
 
 
-def run(params, step, folder, keep=None):
+def run(params, step, folder, keep=None, source=None):
+    if step.split(":", 1)[0] in UPDATE_SET_STEPS:
+        from . import update_set
+        return update_set.run(params, step, folder, keep, source)
     if step == "read-only-on":
         read_only(params, True)
     elif step == "read-only-off":

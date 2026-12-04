@@ -48,9 +48,12 @@
     oap worker [--once] [--seconds N]
                                    the background worker: schedules and jobs, one at a time;
                                    stops cleanly on SIGTERM; --once runs what is due and stops
-    oap platform-step STEP --dir DIR [--keep KEEP]
+    oap platform-step STEP --dir DIR [--keep KEEP] [--source FOLDER]
                                    what an update needs from the platform itself, with the API down:
                                    read-only-on, read-only-off, counts, backup:NAME, restore:NAME;
+                                   for an update's one backup set (#111 R68): folder-backup:NAME,
+                                   folder-restore:NAME and folder-tree (--source FOLDER), part-check:NAME,
+                                   restore-clean:NAME, db-sums, read-only-state, update-end:on|off;
                                    backups live in KEEP, the platform account's own folder, and a
                                    restore takes only a backup this step made, unchanged since
     oap sign-in-binding ACT --by EMAIL [--attribute NAME] [--user EMAIL] [--identifier ID] [--idp N]
@@ -654,6 +657,7 @@ def main(argv=None):
     t.add_argument("step")
     t.add_argument("--dir", required=True)
     t.add_argument("--keep")
+    t.add_argument("--source")
     w = sub.add_parser("worker")
     w.add_argument("--once", action="store_true")
     w.add_argument("--seconds", type=float)
@@ -824,7 +828,7 @@ def main(argv=None):
     elif args.cmd == "platform-step":
         from . import platform_step
         try:
-            platform_step.run(params, args.step, args.dir, args.keep)
+            platform_step.run(params, args.step, args.dir, args.keep, args.source)
         except platform_step.StepError as e:
             print(str(e))
             return 1
