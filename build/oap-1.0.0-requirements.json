@@ -187,7 +187,7 @@
    "approved_by": "John Jones",
    "approved_at": "2026-12-03",
    "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
-   "replacement": "a 3-only test, to be written (DECISIONS.md)"
+   "replacement": "Replaced by a 3-only test: scratch databases built from every migration and dropped; every kind of caller against every catalog endpoint (signed-out refused, read-only key refused on writes); a failed, skipped or missing unit test or run refuses the release; no image carries a test. The sentence naming a parity suite is dropped; the unit tests stay."
   },
   "R56": {
    "state": "moved",
@@ -1053,11 +1053,12 @@
    "note": "Replaced by a 3-only test: every call the Admin program and the Host make to the Platform names a live catalog entry; every live entry is served and traced to a probe, a step, a stated reason or a test that calls it; a call or entry with no mapping is found. The capability list's calls are traced the same way in the product's own repository."
   },
   "R55": {
-   "checks": [],
-   "still_owed": [
-    "its approved 3-only test is not written yet"
+   "checks": [
+    "tests/unit/test_r111_r55_test_plan.py::",
+    "tests/unit/test_permissions.py::",
+    "tests/unit/test_read_only_every_write_route.py::"
    ],
-   "note": "Approved 3-only replacement; the test is still to be written."
+   "note": "Replaced by a 3-only test: scratch databases built from every migration and dropped; every kind of caller against every catalog endpoint (signed-out refused, read-only key refused on writes); a failed, skipped or missing unit test or run refuses the release; no image carries a test. The sentence naming a parity suite is dropped; the unit tests stay."
   },
   "A36": {
    "checks": [],

@@ -848,13 +848,15 @@
   },
   {
    "requirement": "#103 R55",
-   "state": "no checks yet",
-   "checks": [],
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_r111_r55_test_plan.py::",
+    "tests/unit/test_permissions.py::",
+    "tests/unit/test_read_only_every_write_route.py::"
+   ],
    "partial": [],
    "owed": [],
-   "still_owed": [
-    "its approved 3-only test is not written yet"
-   ]
+   "still_owed": ""
   },
   {
    "requirement": "#103 A36",
