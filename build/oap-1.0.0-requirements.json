@@ -1144,6 +1144,16 @@
     "tests/unit/test_pdfa.py::"
    ],
    "note": "#103 v38 (approved by John Jones, 2026-12-03): the PDF is checked against the record's own JSON export, never another product's. A43: every format of R49 for a test record; the .eln file's RO-Crate structure and its re-import into another team; the PDF's and PDF/A's text read back and compared with the JSON export, and a PDF with one item missing found; the PDF writer needs no runtime package."
+  },
+  "R28": {
+   "checks": [
+    "tests/unit/test_catalog_answers.py::",
+    "tests/unit/test_r111_a8_added_entries.py::"
+   ],
+   "owed_to_steps": [
+    "the product's share of R28, proved in the product's repository: its front end reaches data only through its one data layer; the routing table (core/docs/new-ui/oap-routing.json there) lists every contract entry it uses with the platform endpoint that serves it, every target is the platform, and a planted entry with any other target is found; each entry's probe passes against the platform's own catalog; the four capability entries open the front end's own screens; and it has no link to a page outside 3 and no switch to the earlier screens. No test there proves this yet (the product's repository at 4778be7 has the table but no check of it), so one is owed"
+   ],
+   "note": "#103 v38 (approved by John Jones, 2026-12-03): R28 is judged on 3 alone. The platform's share is proved here: every catalog entry answers as the platform's own catalog says (status code, fields and shape, with planted faults found), and the four capability entries (sign-out X-06, team switch X-05, reordering statuses and categories X-01) are in the contract and the catalog, served, and pass their probes. The routing itself is the product's, outside this repository."
   }
  },
  "left_out": {}

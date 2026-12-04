@@ -962,6 +962,19 @@
    "partial": [],
    "owed": [],
    "still_owed": ""
+  },
+  {
+   "requirement": "#103 R28",
+   "state": "owes",
+   "checks": [
+    "tests/unit/test_catalog_answers.py::",
+    "tests/unit/test_r111_a8_added_entries.py::"
+   ],
+   "partial": [],
+   "owed": [
+    "the product's share of R28, proved in the product's repository: its front end reaches data only through its one data layer; the routing table (core/docs/new-ui/oap-routing.json there) lists every contract entry it uses with the platform endpoint that serves it, every target is the platform, and a planted entry with any other target is found; each entry's probe passes against the platform's own catalog; the four capability entries open the front end's own screens; and it has no link to a page outside 3 and no switch to the earlier screens. No test there proves this yet (the product's repository at 4778be7 has the table but no check of it), so one is owed"
+   ],
+   "still_owed": ""
   }
  ]
 }
