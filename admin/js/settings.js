@@ -82,6 +82,22 @@ const OTHER_GROUPS = [
 const isOn = (v) => ['1', 'true', 'yes', 'on'].includes(String(v).toLowerCase());
 const text = (v) => (v === null || v === undefined ? '' : String(v));
 
+// #103 R100, SF#18 (D.2992-F017): the missing-certificate warning on the Timestamping group. A timestamp is called
+// trusted only when it verifies against ts_cert (oap/signing/trust.py), so without one every timestamp made reads
+// "not verified", and with ts_require_trusted on none is accepted at all. Nothing is said while timestamping is not
+// set up (no authority address and the rule off).
+export function timestampWarning(conf) {
+  if (text(conf.ts_cert).trim()) return null;
+  if (isOn(text(conf.ts_require_trusted))) {
+    return 'No authority certificate is set, and trusted timestamps are required: every new timestamp is refused until the certificate is set.';
+  }
+  if (text(conf.ts_url).trim()) {
+    return 'No authority certificate is set. Timestamps are still made, but none can be checked, so each one reads "not verified". Paste the authority\'s certificate below.';
+  }
+  return null;
+}
+const WARNINGS = { Timestamping: timestampWarning };
+
 function control(item, conf) {
   const v = text(conf[item.name]);
   if (item.kind === 'secret') return h('input', { type: 'password', name: item.name, autocomplete: 'new-password' });
@@ -130,6 +146,14 @@ export function configForm(first, groups, saveWord, savedWords = savedCount) {
   let conf = first;
   const items = groups.flatMap(([, list]) => list);
   const secrets = items.filter((item) => item.kind === 'secret').map(({ name }) => name);
+  const warns = [];
+  const warning = (legend) => {
+    if (!WARNINGS[legend]) return null;
+    const el = h('p', { class: 'banner', role: 'status' });
+    warns.push([el, WARNINGS[legend]]);
+    return el;
+  };
+  const showWarnings = () => warns.forEach(([el, words]) => { const t = words(conf); el.textContent = t || ''; el.hidden = !t; });
   const hintOf = (item) => item.hint || (item.kind === 'secret' ? secretWords(conf[`${item.name}_is_set`], conf[`${item.name}_unseals`]) : undefined);
   const form = h('form', { class: 'panel', onsubmit: (e) => {
     e.preventDefault();
@@ -139,9 +163,10 @@ export function configForm(first, groups, saveWord, savedWords = savedCount) {
       if (!count) { say('Nothing has changed.'); return; }
       conf = await call('PATCH', '/config', send);
       showSecrets();
+      showWarnings();
       say(savedWords(count));
     });
-  } }, groups.map(([legend, list]) => h('fieldset', null, h('legend', null, legend),
+  } }, groups.map(([legend, list]) => h('fieldset', null, h('legend', null, legend), warning(legend),
     list.map((item) => field(item.label, control(item, conf), hintOf(item))))));
   const clears = secrets.map((name) => button('Clear stored password', () => attempt(async () => {
     conf = await call('PATCH', '/config', { [name]: '' });
@@ -157,6 +182,7 @@ export function configForm(first, groups, saveWord, savedWords = savedCount) {
     });
   }
   form.append(h('div', { class: 'actions' }, save(saveWord), clears));
+  showWarnings();
   secrets.forEach((name, i) => { clears[i].hidden = !conf[`${name}_is_set`]; });
   return form;
 }

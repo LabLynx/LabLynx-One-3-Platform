@@ -296,7 +296,8 @@ under *File storage*. The web server's own cap on a request still applies.
 the limit and balance. Above 0, the limit makes each timestamp count against the balance, and timestamping
 stops when the balance reaches 0. The password can be set and cleared, and the screen shows only whether one
 is stored. With a sign-in, the address must be https; the sign-in goes to that address only, never to an address
-it redirects to, and a redirect to http is refused. Revisions, announcements and the support address are on Site settings.
+it redirects to, and a redirect to http is refused. With no certificate set, the Timestamping group warns: once an address is set, that every timestamp made reads "not verified", because none can be checked; with *Require trusted timestamps* on, that every new timestamp is refused until the certificate is set.
+Revisions, announcements and the support address are on Site settings.
 
 **Applications.** What runs on this server. The **Application** column shows the name people see with the application's permanent ID beside it, such as *Sample App (sample-app)*, and the ID alone when the package gives no name. Renaming an application is an update with a new name in its manifest: it keeps the address, the data and every approval. The **Address** column shows where each application answers, which is set
 on the server and never here. An application at the platform's own address says so, because it can do whatever the
