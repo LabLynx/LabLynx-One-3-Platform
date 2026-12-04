@@ -127,6 +127,12 @@ class Settings:
     # Private networks an administrator-set address may still reach (an installation's own identity provider or
     # timestamping authority): addresses or networks, comma-separated. Empty refuses every one (oap/outbound.py).
     outbound_allow: str = ""
+    # A file holding the token a monitor sends to /metrics as "Authorization: Bearer <token>" (a Swarm secret). Empty:
+    # /metrics answers only this machine's loopback. A named file that is empty or cannot be read refuses every token.
+    metrics_token_file: str = ""
+    # D.3996: the web servers in front whose X-Forwarded-For names the caller (oap/proxies.py): addresses, networks or DNS
+    # names (tasks.<stack>_front), comma-separated. Empty: no forwarded address is believed by the Platform itself.
+    trusted_proxies: str = ""
     extra: dict = field(default_factory=dict)
     # The outside audit copy's place, when the process that made these settings already holds one (a test's storage
     # stand-in). Never read from a settings file: a running installation opens its place from OAP_AUDIT_COPY_*
@@ -271,6 +277,8 @@ _MAP = {
     "OAP_IDP_METADATA_URL": "idp_metadata_url",
     "OAP_FIRST_ADMIN_EMAIL": "first_admin_email",
     "OAP_OUTBOUND_ALLOW": "outbound_allow",
+    "OAP_METRICS_TOKEN_FILE": "metrics_token_file",
+    "OAP_TRUSTED_PROXIES": "trusted_proxies",
 }
 LOOPBACK = ("127.0.0.1", "localhost")
 _INTS = {"pool_size", "db_wait_seconds", "rate_burst", "rate_sustained", "rate_downloads", "rate_site_burst", "rate_site_sustained", "refused_groups_per_minute", "refused_hold_days", "units_memory_mb", "export_max_mb", "import_max_records"}
