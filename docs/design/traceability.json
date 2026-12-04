@@ -714,13 +714,13 @@
   },
   {
    "requirement": "#103 A20",
-   "state": "no checks yet",
-   "checks": [],
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_r111_a20_scope_list.py::"
+   ],
    "partial": [],
    "owed": [],
-   "still_owed": [
-    "its approved 3-only test is not written yet"
-   ]
+   "still_owed": ""
   },
   {
    "requirement": "#103 R10",
@@ -747,33 +747,37 @@
   },
   {
    "requirement": "#103 A35",
-   "state": "no checks yet",
-   "checks": [],
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_r111_a35_reproduced_behaviors.py::",
+    "tests/unit/test_r111_a35_divergences.py::",
+    "tests/unit/test_plan1_rulings.py::",
+    "tests/unit/test_review_r2_records.py::test_f012_procurement_requests_name_an_owner_only_record_only_to_its_readers",
+    "tests/unit/test_import_small.py::"
+   ],
    "partial": [],
    "owed": [],
-   "still_owed": [
-    "its approved 3-only test is not written yet"
-   ]
+   "still_owed": ""
   },
   {
    "requirement": "#103 A8",
-   "state": "no checks yet",
-   "checks": [],
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_r111_a8_added_entries.py::"
+   ],
    "partial": [],
    "owed": [],
-   "still_owed": [
-    "its approved 3-only test is not written yet"
-   ]
+   "still_owed": ""
   },
   {
    "requirement": "#103 A84",
-   "state": "no checks yet",
-   "checks": [],
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_r111_a84_list_parameters.py::"
+   ],
    "partial": [],
    "owed": [],
-   "still_owed": [
-    "its approved 3-only test is not written yet"
-   ]
+   "still_owed": ""
   },
   {
    "requirement": "#103 R48",
@@ -788,13 +792,14 @@
   },
   {
    "requirement": "#103 A42",
-   "state": "no checks yet",
-   "checks": [],
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_r111_a42_search_answers.py::",
+    "tests/unit/test_search_grammar.py::"
+   ],
    "partial": [],
    "owed": [],
-   "still_owed": [
-    "its approved 3-only test is not written yet"
-   ]
+   "still_owed": ""
   },
   {
    "requirement": "#103 R22",
@@ -810,13 +815,13 @@
   },
   {
    "requirement": "#103 A37",
-   "state": "no checks yet",
-   "checks": [],
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_r111_a37_signin_network_log.py::"
+   ],
    "partial": [],
    "owed": [],
-   "still_owed": [
-    "its approved 3-only test is not written yet"
-   ]
+   "still_owed": ""
   },
   {
    "requirement": "#103 R78",
@@ -863,23 +868,38 @@
   },
   {
    "requirement": "#103 A36",
-   "state": "no checks yet",
+   "state": "partial",
    "checks": [],
-   "partial": [],
+   "partial": [
+    "tests/unit/test_r111_a36_keys_and_cookies.py::test_a_key_works_raw_and_as_bearer",
+    "tests/unit/test_r111_a36_keys_and_cookies.py::test_the_table_holds_no_key_text",
+    "tests/unit/test_r111_a36_keys_and_cookies.py::test_nothing_is_accepted_through_the_migrated_hash",
+    "tests/unit/test_r111_a36_keys_and_cookies.py::test_a_write_with_the_cookie_alone_is_refused_and_with_the_right_token_made",
+    "tests/unit/test_r111_a36_keys_and_cookies.py::test_a_write_the_browser_says_came_from_another_site_is_refused_even_with_a_right_token",
+    "tests/unit/test_r111_a36_keys_and_cookies.py::test_a_write_whose_origin_is_not_exactly_the_installs_is_refused_even_with_a_right_token",
+    "tests/unit/test_r111_a36_keys_and_cookies.py::test_at_the_host_prefix_the_cookie_is_the_prefixed_one_and_a_plain_one_is_no_session",
+    "tests/unit/test_r111_a36_keys_and_cookies.py::test_the_cookie_the_prefixed_install_sets_has_secure_path_root_and_no_domain",
+    "tests/unit/test_r111_a36_keys_and_cookies.py::test_the_install_will_not_start_with_the_prefix_and_a_path_other_than_root",
+    "tests/unit/test_sso.py::test_signed_assertion_signs_the_person_in",
+    "tests/unit/test_sso.py::test_forged_signature_is_refused",
+    "tests/unit/test_sso.py::test_expired_assertion_is_refused",
+    "tests/unit/test_rate_limit.py::test_the_61st_request_in_a_second_answers_429"
+   ],
    "owed": [],
    "still_owed": [
-    "its approved 3-only test is not written yet"
+    "the platform still accepts a key carried in the earlier form at first use (oap/auth/apikeys.py, legacy-bcrypt), so 3's own refusal tests (test_a_key_carried_in_the_earlier_form_is_refused_and_the_row_stays_as_it_was and test_the_refusal_of_a_carried_key_is_recorded_without_the_key in tests/unit/test_r111_a36_keys_and_cookies.py) fail; the code must change to refuse it, and test_admin_api.py::test_a_key_carried_from_2x_works_and_moves_to_the_oap_form must go with it"
    ]
   },
   {
    "requirement": "#103 A81",
-   "state": "no checks yet",
-   "checks": [],
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_signup.py::",
+    "tests/unit/test_r111_a81_home_team.py::"
+   ],
    "partial": [],
    "owed": [],
-   "still_owed": [
-    "its approved 3-only test is not written yet"
-   ]
+   "still_owed": ""
   }
  ]
 }
