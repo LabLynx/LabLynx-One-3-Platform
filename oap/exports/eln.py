@@ -103,7 +103,11 @@ def build(tx, store, recs, stamp, base_url, files_of, out=None):
                 ds["variableMeasured"] = [
                     {"@type": "PropertyValue", "propertyID": name,
                      "value": (spec.get("value") if isinstance(spec, dict) else spec),
-                     **({"unitText": spec["unit"]} if isinstance(spec, dict) and spec.get("unit") else {})}
+                     **({"unitText": spec["unit"]} if isinstance(spec, dict) and spec.get("unit") else {}),
+                     # the field's description carries its formula (#9 R44): kept for any reader of the crate
+                     **({"description": spec["description"]}
+                        if isinstance(spec, dict) and isinstance(spec.get("description"), str) and spec["description"]
+                        else {})}
                     for name, spec in ef.items()]
             graph.append(ds)
         graph.extend(people.values())
@@ -114,8 +118,30 @@ def build(tx, store, recs, stamp, base_url, files_of, out=None):
     return out if out is not None else buf.getvalue()
 
 
+def _metadata_of(z, member, max_bytes):
+    """The record's whole metadata from the export.json beside it (#9 R45; D.3901): every extra field with its type,
+    unit, group, options and description, and so its formula. None when the member is too large, is not this
+    platform's read shape, or holds no extra fields; the importer then falls back to variableMeasured."""
+    try:
+        if max_bytes is not None and z.getinfo(member).file_size > max_bytes:
+            return None
+        with z.open(member) as fh:
+            raw = fh.read(max_bytes + 1) if max_bytes is not None else fh.read()
+        if max_bytes is not None and len(raw) > max_bytes:
+            return None
+        rec = json.loads(raw.decode("utf-8"))
+        meta = rec.get("metadata") if isinstance(rec, dict) else None
+        meta = json.loads(meta) if isinstance(meta, str) else meta
+    except (KeyError, ValueError, UnicodeDecodeError, zipfile.BadZipFile):
+        return None
+    if not isinstance(meta, dict) or not isinstance(meta.get("extra_fields"), dict):
+        return None
+    return meta
+
+
 def read(fileobj, max_entries=10000, max_bytes=None, max_records=None):
-    """Parse an .eln: returns [{title, body, date, tags[], extra_fields{}, files:[(name, member, mime)]}].
+    """Parse an .eln: returns [{title, body, date, tags[], extra_fields{}, metadata, files:[(name, member, mime)]}].
+    metadata is the record's whole metadata from its export.json when the crate carries one (see _metadata_of).
     Refuses a crate without ro-crate-metadata.json, and member paths that leave the archive. With max_bytes (the
     site's upload limit), ro-crate-metadata.json is refused when it unpacks to more than that; the
     importer caps each attached member and their total the same way as it copies them. With max_records (the site's
@@ -172,17 +198,22 @@ def read(fileobj, max_entries=10000, max_bytes=None, max_records=None):
                 spec = {"type": "text", "value": pv.get("value")}
                 if pv.get("unitText"):
                     spec["unit"] = pv["unitText"]
+                if isinstance(pv.get("description"), str) and pv["description"]:
+                    spec["description"] = pv["description"]
                 ef[str(pv["propertyID"])] = spec
-        files = []
+        files, metadata = [], None
         for fid in ids(ds.get("hasPart")):
             f = graph.get(fid) or {}
-            if f.get("@type") != "File" or posixpath.basename(fid) == "export.json":
+            if f.get("@type") != "File":
                 continue
             member = posixpath.normpath(posixpath.join(base, fid[2:] if fid.startswith("./") else fid))
             if member.startswith("..") or member.startswith("/") or member not in names:
                 continue
+            if posixpath.basename(fid) == "export.json":
+                metadata = _metadata_of(z, member, max_bytes)
+                continue
             files.append((f.get("name") or posixpath.basename(member), member, f.get("encodingFormat")))
         date = ds.get("temporal") or (str(ds.get("dateCreated") or "")[:10] or None)
         out.append({"title": ds.get("name") or "Untitled", "body": ds.get("text") or "", "date": date,
-                    "tags": tags, "extra_fields": ef, "files": files})
+                    "tags": tags, "extra_fields": ef, "metadata": metadata, "files": files})
     return z, out
