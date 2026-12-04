@@ -19,7 +19,8 @@
    "item_text_spec": "#103 v37",
    "replacement": {
     "spec": "#103 v38",
-    "status": "drafted"
+    "status": "filed, not yet approved",
+    "filed_note": "Filed as #103 v38 after Home task 1222, question 573; John Jones approves the filed version on Home."
    }
   },
   "R42": {
@@ -50,139 +51,402 @@
    "item_text_spec": "#103 v37",
    "replacement": {
     "spec": "#103 v38",
-    "status": "drafted"
+    "status": "filed, not yet approved",
+    "filed_note": "Filed as #103 v38 after Home task 1222, question 573; John Jones approves the filed version on Home."
    }
   }
  },
  "comparisons": {
   "R3": {
-   "state": "undecided"
+   "state": "replaced",
+   "by": [
+    "R3"
+   ],
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
+   "replacement": "a 3-only test, to be written (DECISIONS.md)"
   },
   "R4": {
-   "state": "undecided"
+   "state": "moved",
+   "to": "#120 R83",
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)"
   },
   "R11": {
-   "state": "undecided"
+   "state": "replaced",
+   "by": [
+    "R11"
+   ],
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1207, question 554 (P1, drop the promise)",
+   "replacement": "3's own catalog table"
   },
   "R13": {
-   "state": "undecided"
+   "state": "replaced",
+   "by": [
+    "R13"
+   ],
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1207, question 554 (P1, drop the promise)",
+   "replacement": "the same probes judged on 3 alone"
   },
   "R22": {
-   "state": "undecided"
+   "state": "replaced",
+   "by": [
+    "R22"
+   ],
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
+   "replacement": "a 3-only test, to be written (DECISIONS.md)"
   },
   "R24": {
-   "state": "undecided"
+   "state": "moved",
+   "to": "the migration tool's release (#118)",
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1207, question 555 (P11 option A)"
   },
   "R25": {
-   "state": "undecided"
+   "state": "moved",
+   "to": "the migration tool's release (#118)",
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1207, question 555 (P11 option A)"
   },
   "R26": {
-   "state": "undecided"
+   "state": "replaced",
+   "by": [
+    "R26"
+   ],
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1207, question 556 (P18 option A)",
+   "replacement": "a 3-only test, to be written (DECISIONS.md)"
   },
   "R35": {
-   "state": "undecided"
+   "state": "moved",
+   "to": "the migration tool's release (#118)",
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1207, question 555 (P11 option A)"
   },
   "R41": {
-   "state": "undecided"
+   "state": "replaced",
+   "by": [
+    "R41"
+   ],
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
+   "replacement": "a 3-only test, to be written (DECISIONS.md)"
   },
   "R45": {
-   "state": "undecided"
+   "state": "moved",
+   "to": "the migration tool's release (#118)",
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1207, question 555 (P11 option A)"
   },
   "R46": {
-   "state": "undecided"
+   "state": "moved",
+   "to": "the migration tool's release (#118)",
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1207, question 555 (P11 option A)"
   },
   "R48": {
-   "state": "undecided"
+   "state": "replaced",
+   "by": [
+    "R48"
+   ],
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
+   "replacement": "a 3-only test, to be written (DECISIONS.md)"
   },
   "R54": {
-   "state": "undecided"
+   "state": "replaced",
+   "by": [
+    "R54"
+   ],
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
+   "replacement": "a 3-only test, to be written (DECISIONS.md)"
   },
   "R55": {
-   "state": "undecided"
+   "state": "replaced",
+   "by": [
+    "R55"
+   ],
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
+   "replacement": "a 3-only test, to be written (DECISIONS.md)"
   },
   "R56": {
-   "state": "undecided"
+   "state": "moved",
+   "to": "#137",
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)"
   },
   "R57": {
-   "state": "undecided"
+   "state": "replaced",
+   "by": [
+    "R57"
+   ],
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
+   "replacement": "the unit tests written for each behavior"
   },
   "R64": {
-   "state": "undecided"
+   "state": "replaced",
+   "by": [
+    "R64"
+   ],
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
+   "replacement": "the locked-batch unit tests"
   },
   "R68": {
-   "state": "undecided"
+   "state": "replaced",
+   "by": [
+    "R68"
+   ],
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
+   "replacement": "the duplicate-flag unit tests"
   },
   "R69": {
-   "state": "undecided"
+   "state": "replaced",
+   "by": [
+    "R69"
+   ],
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
+   "replacement": "the site-wide request-list tests"
   },
   "R70": {
-   "state": "undecided"
+   "state": "replaced",
+   "by": [
+    "R70"
+   ],
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
+   "replacement": "the extra-fields tests over seeded records"
   },
   "R10": {
-   "state": "undecided"
+   "state": "replaced",
+   "by": [
+    "R10"
+   ],
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
+   "replacement": "a 3-only test, to be written (DECISIONS.md)"
   },
   "R78": {
-   "state": "undecided"
+   "state": "replaced",
+   "by": [
+    "R78"
+   ],
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
+   "replacement": "a 3-only test, to be written (DECISIONS.md)"
   },
   "A7": {
-   "state": "undecided"
+   "state": "replaced",
+   "by": [
+    "A7"
+   ],
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1207, question 554 (P1, drop the promise)",
+   "replacement": "probes against 3's catalog"
   },
   "A8": {
-   "state": "undecided"
+   "state": "replaced",
+   "by": [
+    "A8"
+   ],
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
+   "replacement": "a 3-only test, to be written (DECISIONS.md)"
   },
   "A16": {
-   "state": "undecided"
+   "state": "moved",
+   "to": "the migration tool's release (#118)",
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1207, question 555 (P11 option A)"
   },
   "A18": {
-   "state": "undecided"
+   "state": "moved",
+   "to": "the migration tool's release (#118)",
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1207, question 555 (P11 option A)"
   },
   "A20": {
-   "state": "undecided"
+   "state": "replaced",
+   "by": [
+    "A20"
+   ],
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1207, question 556 (P18 option A)",
+   "replacement": "a 3-only test, to be written (DECISIONS.md)"
   },
   "A29": {
-   "state": "undecided"
+   "state": "moved",
+   "to": "the migration tool's release (#118)",
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1207, question 555 (P11 option A)"
   },
   "A35": {
-   "state": "undecided"
+   "state": "replaced",
+   "by": [
+    "A35"
+   ],
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
+   "replacement": "a 3-only test, to be written (DECISIONS.md)"
   },
   "A36": {
-   "state": "undecided"
+   "state": "replaced",
+   "by": [
+    "A36"
+   ],
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
+   "replacement": "a 3-only test, to be written (DECISIONS.md)"
   },
   "A37": {
-   "state": "undecided"
+   "state": "replaced",
+   "by": [
+    "A37"
+   ],
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
+   "replacement": "a 3-only test, to be written (DECISIONS.md)"
   },
   "A39": {
-   "state": "undecided"
+   "state": "moved",
+   "to": "the migration tool's release (#118)",
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1207, question 555 (P11 option A)"
   },
   "A40": {
-   "state": "undecided"
+   "state": "moved",
+   "to": "the migration tool's release (#118)",
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1207, question 555 (P11 option A)"
   },
   "A42": {
-   "state": "undecided"
+   "state": "replaced",
+   "by": [
+    "A42"
+   ],
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
+   "replacement": "a 3-only test, to be written (DECISIONS.md)"
   },
   "A50": {
-   "state": "undecided"
+   "state": "moved",
+   "to": "#137",
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)"
   },
   "A51": {
-   "state": "undecided"
+   "state": "replaced",
+   "by": [
+    "A51"
+   ],
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
+   "replacement": "same"
   },
   "A61": {
-   "state": "undecided"
+   "state": "replaced",
+   "by": [
+    "A61"
+   ],
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
+   "replacement": "same"
   },
   "A67": {
-   "state": "undecided"
+   "state": "replaced",
+   "by": [
+    "A67"
+   ],
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
+   "replacement": "same"
   },
   "A68": {
-   "state": "undecided"
+   "state": "replaced",
+   "by": [
+    "A68"
+   ],
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
+   "replacement": "same"
   },
   "A69": {
-   "state": "undecided"
+   "state": "replaced",
+   "by": [
+    "A69"
+   ],
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
+   "replacement": "same"
   },
   "A81": {
-   "state": "undecided"
+   "state": "replaced",
+   "by": [
+    "A81"
+   ],
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
+   "replacement": "a 3-only test, to be written (DECISIONS.md)"
   },
   "A84": {
-   "state": "undecided"
+   "state": "replaced",
+   "by": [
+    "A84"
+   ],
+   "approved_by": "John Jones",
+   "approved_at": "2026-12-03",
+   "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
+   "replacement": "a 3-only test, to be written (DECISIONS.md)"
   }
  },
  "setups": [
@@ -574,6 +838,241 @@
     "tests/unit/test_rate_limit.py::test_a_site_scope_key_has_a_class_of_its_own",
     "tests/unit/test_rate_limit.py::test_the_site_key_class_is_read_from_the_settings_and_counted_on_metrics"
    ]
+  },
+  "R11": {
+   "checks": [
+    "tests/unit/test_catalog_answers.py::"
+   ],
+   "note": "3-only replacement of a comparison: 3's own catalog table."
+  },
+  "R13": {
+   "checks": [
+    "tests/unit/test_catalog_answers.py::"
+   ],
+   "note": "3-only replacement of a comparison: the same probes judged on 3 alone."
+  },
+  "A7": {
+   "checks": [
+    "tests/unit/test_catalog_answers.py::"
+   ],
+   "note": "3-only replacement of a comparison: probes against 3's catalog."
+  },
+  "R57": {
+   "checks": [
+    "tests/unit/test_r57_answers.py::"
+   ],
+   "note": "3-only replacement of a comparison: the unit tests written for each behavior."
+  },
+  "A51": {
+   "checks": [
+    "tests/unit/test_r57_answers.py::"
+   ],
+   "note": "3-only replacement of a comparison: same."
+  },
+  "R64": {
+   "checks": [
+    "tests/unit/test_charter_v11_gaps.py::test_a61_a_batch_over_a_locked_record_answers_423_and_changes_nothing",
+    "tests/unit/test_charter_v11_gaps.py::test_a61_the_refusal_says_how_many_chosen_records_are_locked",
+    "tests/unit/test_charter_v11_gaps.py::test_a61_a_locked_resource_refuses_a_batch_chosen_across_both_kinds",
+    "tests/unit/test_charter_v11_gaps.py::test_a61_a_lock_the_batch_did_not_choose_does_not_stop_it",
+    "tests/unit/test_charter_v11_gaps.py::test_a61_the_four_lock_actions_over_that_selection_behave_as_before"
+   ],
+   "note": "3-only replacement of a comparison: the locked-batch unit tests."
+  },
+  "A61": {
+   "checks": [
+    "tests/unit/test_charter_v11_gaps.py::test_a61_a_batch_over_a_locked_record_answers_423_and_changes_nothing",
+    "tests/unit/test_charter_v11_gaps.py::test_a61_the_refusal_says_how_many_chosen_records_are_locked",
+    "tests/unit/test_charter_v11_gaps.py::test_a61_a_locked_resource_refuses_a_batch_chosen_across_both_kinds",
+    "tests/unit/test_charter_v11_gaps.py::test_a61_a_lock_the_batch_did_not_choose_does_not_stop_it",
+    "tests/unit/test_charter_v11_gaps.py::test_a61_the_four_lock_actions_over_that_selection_behave_as_before"
+   ],
+   "note": "3-only replacement of a comparison: same."
+  },
+  "R68": {
+   "checks": [
+    "tests/unit/test_charter_v12_gaps.py::test_a67_a_duplicate_shows_its_sources_flags_and_its_row_says_so",
+    "tests/unit/test_charter_v12_gaps.py::test_a67_a_member_is_refused_a_flagged_permission_on_the_duplicate_and_an_admins_change_is_recorded"
+   ],
+   "note": "3-only replacement of a comparison: the duplicate-flag unit tests."
+  },
+  "A67": {
+   "checks": [
+    "tests/unit/test_charter_v12_gaps.py::test_a67_a_duplicate_shows_its_sources_flags_and_its_row_says_so",
+    "tests/unit/test_charter_v12_gaps.py::test_a67_a_member_is_refused_a_flagged_permission_on_the_duplicate_and_an_admins_change_is_recorded"
+   ],
+   "note": "3-only replacement of a comparison: same."
+  },
+  "R69": {
+   "checks": [
+    "tests/unit/test_charter_v12_gaps.py::test_a68_a_site_administrator_gets_every_open_request_with_its_team",
+    "tests/unit/test_charter_v12_gaps.py::test_a68_a_filter_narrows_the_whole_list",
+    "tests/unit/test_charter_v12_gaps.py::test_a68_both_person_filters_narrow_the_whole_list",
+    "tests/unit/test_charter_v12_gaps.py::test_a68_the_action_filter_works_with_no_scope_too",
+    "tests/unit/test_charter_v12_gaps.py::test_a68_an_action_the_request_route_does_not_accept_answers_400",
+    "tests/unit/test_charter_v12_gaps.py::test_a68_anyone_else_gets_403_and_never_a_shorter_list",
+    "tests/unit/test_charter_v12_gaps.py::test_a68_with_no_scope_a_site_administrator_still_gets_only_their_own",
+    "tests/unit/test_charter_v12_gaps.py::test_a68_every_answer_gains_the_team_of_the_requests_record",
+    "tests/unit/test_charter_v12_gaps.py::test_a68_the_list_on_one_record_keeps_its_shape"
+   ],
+   "note": "3-only replacement of a comparison: the site-wide request-list tests."
+  },
+  "A68": {
+   "checks": [
+    "tests/unit/test_charter_v12_gaps.py::test_a68_a_site_administrator_gets_every_open_request_with_its_team",
+    "tests/unit/test_charter_v12_gaps.py::test_a68_a_filter_narrows_the_whole_list",
+    "tests/unit/test_charter_v12_gaps.py::test_a68_both_person_filters_narrow_the_whole_list",
+    "tests/unit/test_charter_v12_gaps.py::test_a68_the_action_filter_works_with_no_scope_too",
+    "tests/unit/test_charter_v12_gaps.py::test_a68_an_action_the_request_route_does_not_accept_answers_400",
+    "tests/unit/test_charter_v12_gaps.py::test_a68_anyone_else_gets_403_and_never_a_shorter_list",
+    "tests/unit/test_charter_v12_gaps.py::test_a68_with_no_scope_a_site_administrator_still_gets_only_their_own",
+    "tests/unit/test_charter_v12_gaps.py::test_a68_every_answer_gains_the_team_of_the_requests_record",
+    "tests/unit/test_charter_v12_gaps.py::test_a68_the_list_on_one_record_keeps_its_shape"
+   ],
+   "note": "3-only replacement of a comparison: same."
+  },
+  "R70": {
+   "checks": [
+    "tests/unit/test_charter_v12_gaps.py::test_a69_the_answer_equals_what_every_record_holds",
+    "tests/unit/test_charter_v12_gaps.py::test_a69_a_team_narrows_the_answer_to_that_team",
+    "tests/unit/test_charter_v12_gaps.py::test_a69_nothing_shows_from_a_record_the_caller_cannot_read",
+    "tests/unit/test_charter_v12_gaps.py::test_a69_a_team_the_caller_cannot_read_shows_nothing",
+    "tests/unit/test_charter_v12_gaps.py::test_a69_a_long_list_is_cut_at_the_most_common_and_says_so_with_every_record_counted",
+    "tests/unit/test_charter_v12_gaps.py::test_a69_one_database_read_serves_a_call_however_many_records_or_teams",
+    "tests/unit/test_charter_v12_gaps.py::test_a69_an_unknown_kind_is_not_an_area"
+   ],
+   "note": "3-only replacement of a comparison: the extra-fields tests over seeded records."
+  },
+  "A69": {
+   "checks": [
+    "tests/unit/test_charter_v12_gaps.py::test_a69_the_answer_equals_what_every_record_holds",
+    "tests/unit/test_charter_v12_gaps.py::test_a69_a_team_narrows_the_answer_to_that_team",
+    "tests/unit/test_charter_v12_gaps.py::test_a69_nothing_shows_from_a_record_the_caller_cannot_read",
+    "tests/unit/test_charter_v12_gaps.py::test_a69_a_team_the_caller_cannot_read_shows_nothing",
+    "tests/unit/test_charter_v12_gaps.py::test_a69_a_long_list_is_cut_at_the_most_common_and_says_so_with_every_record_counted",
+    "tests/unit/test_charter_v12_gaps.py::test_a69_one_database_read_serves_a_call_however_many_records_or_teams",
+    "tests/unit/test_charter_v12_gaps.py::test_a69_an_unknown_kind_is_not_an_area"
+   ],
+   "note": "3-only replacement of a comparison: same."
+  },
+  "R26": {
+   "checks": [],
+   "still_owed": [
+    "its approved 3-only test is not written yet"
+   ],
+   "note": "Approved 3-only replacement; the test is still to be written."
+  },
+  "A20": {
+   "checks": [],
+   "still_owed": [
+    "its approved 3-only test is not written yet"
+   ],
+   "note": "Approved 3-only replacement; the test is still to be written."
+  },
+  "R10": {
+   "checks": [],
+   "still_owed": [
+    "its approved 3-only test is not written yet"
+   ],
+   "note": "Approved 3-only replacement; the test is still to be written."
+  },
+  "R41": {
+   "checks": [],
+   "still_owed": [
+    "its approved 3-only test is not written yet"
+   ],
+   "note": "Approved 3-only replacement; the test is still to be written."
+  },
+  "A35": {
+   "checks": [],
+   "still_owed": [
+    "its approved 3-only test is not written yet"
+   ],
+   "note": "Approved 3-only replacement; the test is still to be written."
+  },
+  "A8": {
+   "checks": [],
+   "still_owed": [
+    "its approved 3-only test is not written yet"
+   ],
+   "note": "Approved 3-only replacement; the test is still to be written."
+  },
+  "A84": {
+   "checks": [],
+   "still_owed": [
+    "its approved 3-only test is not written yet"
+   ],
+   "note": "Approved 3-only replacement; the test is still to be written."
+  },
+  "R48": {
+   "checks": [],
+   "still_owed": [
+    "its approved 3-only test is not written yet"
+   ],
+   "note": "Approved 3-only replacement; the test is still to be written."
+  },
+  "A42": {
+   "checks": [],
+   "still_owed": [
+    "its approved 3-only test is not written yet"
+   ],
+   "note": "Approved 3-only replacement; the test is still to be written."
+  },
+  "R22": {
+   "checks": [],
+   "still_owed": [
+    "its approved 3-only test is not written yet"
+   ],
+   "note": "Approved 3-only replacement; the test is still to be written."
+  },
+  "A37": {
+   "checks": [],
+   "still_owed": [
+    "its approved 3-only test is not written yet"
+   ],
+   "note": "Approved 3-only replacement; the test is still to be written."
+  },
+  "R78": {
+   "checks": [],
+   "still_owed": [
+    "its approved 3-only test is not written yet"
+   ],
+   "note": "Approved 3-only replacement; the test is still to be written."
+  },
+  "R3": {
+   "checks": [],
+   "still_owed": [
+    "its approved 3-only test is not written yet"
+   ],
+   "note": "Approved 3-only replacement; the test is still to be written."
+  },
+  "R54": {
+   "checks": [],
+   "still_owed": [
+    "its approved 3-only test is not written yet"
+   ],
+   "note": "Approved 3-only replacement; the test is still to be written."
+  },
+  "R55": {
+   "checks": [],
+   "still_owed": [
+    "its approved 3-only test is not written yet"
+   ],
+   "note": "Approved 3-only replacement; the test is still to be written."
+  },
+  "A36": {
+   "checks": [],
+   "still_owed": [
+    "its approved 3-only test is not written yet"
+   ],
+   "note": "Approved 3-only replacement; the test is still to be written."
+  },
+  "A81": {
+   "checks": [],
+   "still_owed": [
+    "its approved 3-only test is not written yet"
+   ],
+   "note": "Approved 3-only replacement; the test is still to be written."
   }
  },
  "left_out": {}
