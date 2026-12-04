@@ -264,7 +264,7 @@
    "approved_by": "John Jones",
    "approved_at": "2026-12-03",
    "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
-   "replacement": "a 3-only test, to be written (DECISIONS.md)"
+   "replacement": "Replaced by a 3-only test on a scratch installation with the stand-in identity provider: the account's email, names, team and lack of rights, its audit entries with the sign-in, and each refusal (setting off, no such team, archived or deleted address, write lock on), with read-only, admin_validate and a provider-sent team judged by the Platform's own account rules. The 'as the earlier product does' clause is dropped."
   },
   "A7": {
    "state": "replaced",
@@ -1034,11 +1034,11 @@
    "note": "Approved 3-only replacement; the test is still to be written."
   },
   "R78": {
-   "checks": [],
-   "still_owed": [
-    "its approved 3-only test is not written yet"
+   "checks": [
+    "tests/unit/test_r111_r78_new_account.py::",
+    "tests/unit/test_signup.py::"
    ],
-   "note": "Approved 3-only replacement; the test is still to be written."
+   "note": "Replaced by a 3-only test on a scratch installation with the stand-in identity provider: the account's email, names, team and lack of rights, its audit entries with the sign-in, and each refusal (setting off, no such team, archived or deleted address, write lock on), with read-only, admin_validate and a provider-sent team judged by the Platform's own account rules. The 'as the earlier product does' clause is dropped."
   },
   "R3": {
    "checks": [

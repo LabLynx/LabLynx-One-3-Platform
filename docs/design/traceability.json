@@ -820,13 +820,14 @@
   },
   {
    "requirement": "#103 R78",
-   "state": "no checks yet",
-   "checks": [],
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_r111_r78_new_account.py::",
+    "tests/unit/test_signup.py::"
+   ],
    "partial": [],
    "owed": [],
-   "still_owed": [
-    "its approved 3-only test is not written yet"
-   ]
+   "still_owed": ""
   },
   {
    "requirement": "#103 R3",
