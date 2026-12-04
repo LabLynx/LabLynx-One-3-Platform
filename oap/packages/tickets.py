@@ -147,7 +147,12 @@ def in_units_team(tx, key, claims):
 
 
 def may_ask(tx, app):
-    return limits.IDENTITY in limits.held(tx, app)
+    """Whether this application may ask who is signed in: it holds api:identity.read. With a package on the record that is
+    what the package asks and an administrator approved; with none, what a site administrator approved when making its
+    acting key (POST /application-keys), the same rule an acting request's permissions follow (limits.held_for_a_person).
+    Reading only the package's let an installation with no Host, which gives its application its key that way, sign
+    nobody in (6.0 review, the 3.x demo)."""
+    return limits.IDENTITY in limits.held_for_a_person(tx, app)
 
 
 def _token_hash(token):

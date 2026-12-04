@@ -244,7 +244,11 @@ def enforce(request, pool, limit, team_id=None):
         if (request.method, route) in UNITS_ROUTES:
             return {}
         with pool.tx(readonly=True) as tx:
-            have, more = held(tx, limit["app"]), asks_held(tx, limit["app"])
+            # With a package on the record, what it asks and an administrator approved. With none (an installation with
+            # no Host, such as the 3.x demo, gives its application its key by POST /application-keys), what the site
+            # administrator approved when making the key: the same rule as acting (held_for_a_person), so the key that
+            # may act for people may also redeem their tickets and do its jobs, and nothing more (6.0 review).
+            have, more = held_for_a_person(tx, limit["app"]), asks_held(tx, limit["app"])
         job = _a_job(request, limit, have, team_id)
         if job:
             return job
