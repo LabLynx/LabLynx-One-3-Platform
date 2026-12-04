@@ -976,9 +976,10 @@
   },
   "R10": {
    "checks": [
-    "tests/unit/test_r111_r10_contract.py::"
+    "tests/unit/test_r111_r10_contract.py::",
+    "tests/unit/test_r10_catalog_agreement.py::"
    ],
-   "note": "Replaced by a 3-only test: the contract is made from the Platform's own catalog and checked against its own served routes, shipped contract, OpenAPI description, published copy, divergence list and request-number rule; nothing is only for AI. The capability-list cross-check belongs to the copy kept with the product built on the Platform."
+   "note": "Replaced by a 3-only test: the contract is made from the Platform's own catalog and checked against its own served routes, shipped contract, OpenAPI description, published copy, divergence list and request-number rule; nothing is only for AI. The capability-list cross-check belongs to the copy kept with the product built on the Platform. The served routes, the catalog and the published contract (docs/api-contract.json, written from the catalog by tools/oap_api_reference.py --write) are checked to agree on every entry's number, method, path and fields in every direction; a route or entry left out is read from an explicit list with its reason."
   },
   "R41": {
    "checks": [
