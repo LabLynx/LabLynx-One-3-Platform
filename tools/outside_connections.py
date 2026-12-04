@@ -21,7 +21,8 @@ NOT_CONNECTIONS = {"oap/db/wait.py": "waits for the local database (R99's rule)"
                    "oap/db/scratch.py": "the local scratch database of the tests and the fresh comparison",
                    "oap/worker/runner.py": "reads this machine's host name only",
                    "oap/packages/own_address.py": "looks up this machine's own addresses; connects to nothing",
-                   "oap/settings.py": "builds the database link's TLS context (R99)"}
+                   "oap/settings.py": "builds the database link's TLS context (R99)",
+                   "oap/proxies.py": "looks up the trusted proxies' names (OAP_TRUSTED_PROXIES); connects to nothing"}
 
 
 def modules_that_open():

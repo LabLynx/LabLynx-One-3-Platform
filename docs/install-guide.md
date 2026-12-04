@@ -31,6 +31,15 @@ redirect. An installation whose identity provider or timestamping authority is o
 addresses or networks in `OAP_OUTBOUND_ALLOW`, comma-separated, each a single address or a whole network in CIDR form (address/prefix). The
 setting is in the environment file only; no API route changes it.
 
+**The web server in front.** `/healthz`, `/readyz` and `/metrics` answer only a caller on this machine's loopback that
+came through no proxy: a request carrying `X-Forwarded-For`, `Forwarded`, `X-Real-IP`, `X-Forwarded-Host` or `Via` is
+refused, whatever address it names. The platform believes a forwarded caller address only from the proxies named in
+`OAP_TRUSTED_PROXIES` (comma-separated addresses, networks in CIDR form, or DNS names such as `tasks.<stack>_front` under
+Swarm, looked up again when the front moves). Behind a front on another address, run uvicorn with `--no-proxy-headers`
+and name the front there; never `--forwarded-allow-ips "*"`. A monitor elsewhere on the network reaches `/metrics` with
+`Authorization: Bearer <token>`, the token held in the file `OAP_METRICS_TOKEN_FILE` names. Without that setting
+`/metrics` is loopback-only; a named file that is empty or unreadable refuses every token.
+
 The session cookie's path is `OAP_SESSION_COOKIE_PATH`, else `OAP_ROOT_PATH`, else `/`. Name `/` when another program on
 the same host reads the session.
 

@@ -73,4 +73,6 @@ EXPOSE 8710
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
   CMD ["python", "-c", "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8710/healthz', timeout=5).status == 200 else 1)"]
 ENTRYPOINT ["/usr/local/bin/lablynxone-api-entry"]
-CMD ["uvicorn", "oap.main:app", "--host", "0.0.0.0", "--port", "8710", "--workers", "2", "--proxy-headers", "--forwarded-allow-ips", "*", "--no-access-log"]
+# D.3996: uvicorn believes no forwarded header. The Platform believes X-Forwarded-For only from OAP_TRUSTED_PROXIES
+# (oap/proxies.py), which a stack sets to its front; never --forwarded-allow-ips "*".
+CMD ["uvicorn", "oap.main:app", "--host", "0.0.0.0", "--port", "8710", "--workers", "2", "--no-proxy-headers", "--no-access-log"]

@@ -4,8 +4,11 @@
 
 Run under uvicorn bound to 127.0.0.1 only (a web server in front handles the outside):
     OAP_ENV_FILE=/etc/oap/oap.env uvicorn oap.main:app --host 127.0.0.1 --port 8710 --workers 2
+Behind a front on another address (a Swarm stack), run uvicorn with --no-proxy-headers and name the front in
+OAP_TRUSTED_PROXIES (oap/proxies.py): never --forwarded-allow-ips "*" (D.3996).
 """
 import contextlib
+import hmac
 import os
 import time
 import uuid
@@ -16,7 +19,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import __version__, apidocs, bodycap, connections, db, errors, logs, outbound, pagepolicy, ratelimit, settings as settings_mod, timefmt
+from . import __version__, apidocs, bodycap, connections, db, errors, logs, outbound, pagepolicy, proxies, ratelimit, settings as settings_mod, timefmt
 from .api import old_names
 from .audit import reads as audited_reads
 from .audit import refused as refused_tries
@@ -30,6 +33,45 @@ API_ENDPOINTS = ("apikeys, batch, compounds, config, event, events, experiments,
                  "reports, storage_units, team_tags, teams, todolist, unfinished_steps, users")
 # oap-vocabulary: end
 LOCAL = {"127.0.0.1", "::1", "localhost", "testclient"}
+# D.3996: headers a proxy uses to name another address. A request carrying any of them came through a proxy (or claims
+# to), so it is never "on this machine", whatever address the header names or the server rewrote the client to.
+FORWARDING_HEADERS = ("x-forwarded-for", "forwarded", "x-real-ip", "x-forwarded-host", "via")
+
+
+def socket_peer(request):
+    """The address of the connection's real socket peer, never one a header named. uvicorn's proxy-header handling
+    rewrites the client only when X-Forwarded-For is present, so with no forwarding header at all the client is the
+    socket peer; with any forwarding header there is no socket peer to trust here and the answer is None."""
+    headers = request.headers
+    if any(name in headers for name in FORWARDING_HEADERS):
+        return None
+    if "oap.peer" in request.scope:           # kept by oap/proxies.py before any forwarded address is applied
+        return request.scope["oap.peer"]
+    return request.client.host if request.client else None
+
+
+def is_local(request):
+    """Only a caller on this machine's loopback that came through no proxy (D.3996)."""
+    return socket_peer(request) in LOCAL
+
+
+def metrics_token_ok(request, path):
+    """Authorization: Bearer <token> matching the file OAP_METRICS_TOKEN_FILE names, compared in constant time. No file
+    named: the token way in does not exist. A file that is empty or cannot be read refuses every token."""
+    if not path:
+        return False
+    auth = request.headers.get("authorization") or ""
+    scheme, _, given = auth.partition(" ")
+    if scheme.lower() != "bearer" or not given.strip():
+        return False
+    try:
+        with open(path, encoding="utf-8") as fh:
+            want = fh.read().strip()
+    except (OSError, UnicodeDecodeError):
+        return False
+    if not want:
+        return False
+    return hmac.compare_digest(given.strip().encode("utf-8"), want.encode("utf-8"))
 
 
 def create_app(cfg=None):
@@ -184,8 +226,8 @@ def create_app(cfg=None):
 
     # -- health: answered only from localhost, never from outside ---------------------------
     def _local(request):
-        host = request.client.host if request.client else ""
-        if host not in LOCAL:
+        # The real socket peer only (D.3996): a forged X-Forwarded-For naming 127.0.0.1 is refused, not believed.
+        if not is_local(request):
             raise errors.OAPError(404, "Not found")
 
     @app.get("/healthz", include_in_schema=False)
@@ -273,7 +315,10 @@ def create_app(cfg=None):
 
     @app.get("/metrics", include_in_schema=False)
     def metrics(request: Request):
-        _local(request)
+        # On this machine's loopback, or with the monitoring token from OAP_METRICS_TOKEN_FILE (a monitor elsewhere on the
+        # stack's network). Without that setting, only the loopback, as before.
+        if not metrics_token_ok(request, cfg.metrics_token_file):
+            _local(request)
         m = app.state.metrics
         text = ("# TYPE oap_requests_total counter\noap_requests_total %d\n"
                 "# TYPE oap_errors_5xx_total counter\noap_errors_5xx_total %d\n"
@@ -340,6 +385,8 @@ def create_app(cfg=None):
         with app.state.pool.tx(readonly=True) as tx:
             return U.max_bytes(tx)
     app.add_middleware(bodycap.BodyCap, limit=upload_limit)      # a form body capped before it is spooled
+    # D.3996: outermost, so it sees the socket peer first; a forwarded address only from OAP_TRUSTED_PROXIES.
+    app.add_middleware(proxies.TrustedProxies, trusted=proxies.Trusted(cfg.trusted_proxies))
 
     return app
 
