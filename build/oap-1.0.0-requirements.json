@@ -65,7 +65,7 @@
    "approved_by": "John Jones",
    "approved_at": "2026-12-03",
    "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
-   "replacement": "a 3-only test, to be written (DECISIONS.md)"
+   "replacement": "Replaced by a 3-only test: the scope sentence is proved from the Platform's own code, catalog and map (version, no tenant, no migration or replication tool, no Classic screens or switch, no signature stamps, a blank is never zero, every kind of access recorded, no date as a condition)."
   },
   "R4": {
    "state": "moved",
@@ -102,7 +102,7 @@
    "approved_by": "John Jones",
    "approved_at": "2026-12-03",
    "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
-   "replacement": "a 3-only test, to be written (DECISIONS.md)"
+   "replacement": "Replaced by a 3-only test run on a stand-in identity provider: no password is held or taken, a person is matched by email address in any case, an unknown address and an untrusted issuer make no account or session, and no provider is built in. The full sign-in tests and the provider checks of R93 and R95 run on the same stand-in and are listed with it."
   },
   "R24": {
    "state": "moved",
@@ -126,7 +126,7 @@
    "approved_by": "John Jones",
    "approved_at": "2026-12-03",
    "source": "Home task 1207, question 556 (P18 option A)",
-   "replacement": "a 3-only test, to be written (DECISIONS.md)"
+   "replacement": "Replaced by a 3-only test: the Platform's frozen function list (its 1.x promise list) maps every name to a live catalog function the app serves or to a recorded decision not to carry it, loses and adds none, and the release has no step that needs a function because another product has it. The Projects module's required 3.x line is a workspace test, not this repository's."
   },
   "R35": {
    "state": "moved",
@@ -143,7 +143,7 @@
    "approved_by": "John Jones",
    "approved_at": "2026-12-03",
    "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
-   "replacement": "a 3-only test, to be written (DECISIONS.md)"
+   "replacement": "Replaced by a 3-only test: one probe per reproduced behavior (Q01 to Q16) written from the catalog's sentence, plus the error envelope, the creation answer, the catalog's field names and the team-group list's form, all run on a scratch Platform with no other product's answers; the divergences' own tests are listed with it."
   },
   "R45": {
    "state": "moved",
@@ -167,7 +167,7 @@
    "approved_by": "John Jones",
    "approved_at": "2026-12-03",
    "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
-   "replacement": "a 3-only test, to be written (DECISIONS.md)"
+   "replacement": "Replaced by a 3-only test: seeded records with expected id lists for q (title, body, custom id, elabid, date), the bare extended token (also tags and extra-field values), every grammar form, 400 for an unreadable search, and the permission filter before limit and offset; the grammar tests stay beside it."
   },
   "R54": {
    "state": "replaced",
@@ -177,7 +177,7 @@
    "approved_by": "John Jones",
    "approved_at": "2026-12-03",
    "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
-   "replacement": "a 3-only test, to be written (DECISIONS.md)"
+   "replacement": "Replaced by a 3-only test: every call the Admin program and the Host make to the Platform names a live catalog entry; every live entry is served and traced to a probe, a step, a stated reason or a test that calls it; a call or entry with no mapping is found. The capability list's calls are traced the same way in the product's own repository."
   },
   "R55": {
    "state": "replaced",
@@ -187,7 +187,7 @@
    "approved_by": "John Jones",
    "approved_at": "2026-12-03",
    "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
-   "replacement": "a 3-only test, to be written (DECISIONS.md)"
+   "replacement": "Replaced by a 3-only test: scratch databases built from every migration and dropped; every kind of caller against every catalog endpoint (signed-out refused, read-only key refused on writes); a failed, skipped or missing unit test or run refuses the release; no image carries a test. The sentence naming a parity suite is dropped; the unit tests stay."
   },
   "R56": {
    "state": "moved",
@@ -254,7 +254,7 @@
    "approved_by": "John Jones",
    "approved_at": "2026-12-03",
    "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
-   "replacement": "a 3-only test, to be written (DECISIONS.md)"
+   "replacement": "Replaced by a 3-only test: the contract is made from the Platform's own catalog and checked against its own served routes, shipped contract, OpenAPI description, published copy, divergence list and request-number rule; nothing is only for AI. The capability-list cross-check belongs to the copy kept with the product built on the Platform."
   },
   "R78": {
    "state": "replaced",
@@ -264,7 +264,7 @@
    "approved_by": "John Jones",
    "approved_at": "2026-12-03",
    "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
-   "replacement": "a 3-only test, to be written (DECISIONS.md)"
+   "replacement": "Replaced by a 3-only test on a scratch installation with the stand-in identity provider: the account's email, names, team and lack of rights, its audit entries with the sign-in, and each refusal (setting off, no such team, archived or deleted address, write lock on), with read-only, admin_validate and a provider-sent team judged by the Platform's own account rules. The 'as the earlier product does' clause is dropped."
   },
   "A7": {
    "state": "replaced",
@@ -956,11 +956,10 @@
    "note": "3-only replacement of a comparison: same."
   },
   "R26": {
-   "checks": [],
-   "still_owed": [
-    "its approved 3-only test is not written yet"
+   "checks": [
+    "tests/unit/test_r111_r26_scope_list.py::"
    ],
-   "note": "Approved 3-only replacement; the test is still to be written."
+   "note": "Replaced by a 3-only test: the Platform's frozen function list (its 1.x promise list) maps every name to a live catalog function the app serves or to a recorded decision not to carry it, loses and adds none, and the release has no step that needs a function because another product has it. The Projects module's required 3.x line is a workspace test, not this repository's."
   },
   "A20": {
    "checks": [],
@@ -970,18 +969,19 @@
    "note": "Approved 3-only replacement; the test is still to be written."
   },
   "R10": {
-   "checks": [],
-   "still_owed": [
-    "its approved 3-only test is not written yet"
+   "checks": [
+    "tests/unit/test_r111_r10_contract.py::"
    ],
-   "note": "Approved 3-only replacement; the test is still to be written."
+   "note": "Replaced by a 3-only test: the contract is made from the Platform's own catalog and checked against its own served routes, shipped contract, OpenAPI description, published copy, divergence list and request-number rule; nothing is only for AI. The capability-list cross-check belongs to the copy kept with the product built on the Platform."
   },
   "R41": {
-   "checks": [],
-   "still_owed": [
-    "its approved 3-only test is not written yet"
+   "checks": [
+    "tests/unit/test_r111_r41_published_api.py::",
+    "tests/unit/test_r57_answers.py::",
+    "tests/unit/test_list_parameters.py::",
+    "tests/unit/test_catalog_answers.py::"
    ],
-   "note": "Approved 3-only replacement; the test is still to be written."
+   "note": "Replaced by a 3-only test: one probe per reproduced behavior (Q01 to Q16) written from the catalog's sentence, plus the error envelope, the creation answer, the catalog's field names and the team-group list's form, all run on a scratch Platform with no other product's answers; the divergences' own tests are listed with it."
   },
   "A35": {
    "checks": [],
@@ -1005,11 +1005,11 @@
    "note": "Approved 3-only replacement; the test is still to be written."
   },
   "R48": {
-   "checks": [],
-   "still_owed": [
-    "its approved 3-only test is not written yet"
+   "checks": [
+    "tests/unit/test_r111_r48_search.py::",
+    "tests/unit/test_search_grammar.py::"
    ],
-   "note": "Approved 3-only replacement; the test is still to be written."
+   "note": "Replaced by a 3-only test: seeded records with expected id lists for q (title, body, custom id, elabid, date), the bare extended token (also tags and extra-field values), every grammar form, 400 for an unreadable search, and the permission filter before limit and offset; the grammar tests stay beside it."
   },
   "A42": {
    "checks": [],
@@ -1019,11 +1019,12 @@
    "note": "Approved 3-only replacement; the test is still to be written."
   },
   "R22": {
-   "checks": [],
-   "still_owed": [
-    "its approved 3-only test is not written yet"
+   "checks": [
+    "tests/unit/test_r111_r22_signin.py::",
+    "tests/unit/test_sso.py::",
+    "tests/unit/test_r93_r95_provider_check.py::"
    ],
-   "note": "Approved 3-only replacement; the test is still to be written."
+   "note": "Replaced by a 3-only test run on a stand-in identity provider: no password is held or taken, a person is matched by email address in any case, an unknown address and an untrusted issuer make no account or session, and no provider is built in. The full sign-in tests and the provider checks of R93 and R95 run on the same stand-in and are listed with it."
   },
   "A37": {
    "checks": [],
@@ -1033,32 +1034,31 @@
    "note": "Approved 3-only replacement; the test is still to be written."
   },
   "R78": {
-   "checks": [],
-   "still_owed": [
-    "its approved 3-only test is not written yet"
+   "checks": [
+    "tests/unit/test_r111_r78_new_account.py::",
+    "tests/unit/test_signup.py::"
    ],
-   "note": "Approved 3-only replacement; the test is still to be written."
+   "note": "Replaced by a 3-only test on a scratch installation with the stand-in identity provider: the account's email, names, team and lack of rights, its audit entries with the sign-in, and each refusal (setting off, no such team, archived or deleted address, write lock on), with read-only, admin_validate and a provider-sent team judged by the Platform's own account rules. The 'as the earlier product does' clause is dropped."
   },
   "R3": {
-   "checks": [],
-   "still_owed": [
-    "its approved 3-only test is not written yet"
+   "checks": [
+    "tests/unit/test_r111_r3_scope.py::"
    ],
-   "note": "Approved 3-only replacement; the test is still to be written."
+   "note": "Replaced by a 3-only test: the scope sentence is proved from the Platform's own code, catalog and map (version, no tenant, no migration or replication tool, no Classic screens or switch, no signature stamps, a blank is never zero, every kind of access recorded, no date as a condition)."
   },
   "R54": {
-   "checks": [],
-   "still_owed": [
-    "its approved 3-only test is not written yet"
+   "checks": [
+    "tests/unit/test_r111_r54_traceability.py::"
    ],
-   "note": "Approved 3-only replacement; the test is still to be written."
+   "note": "Replaced by a 3-only test: every call the Admin program and the Host make to the Platform names a live catalog entry; every live entry is served and traced to a probe, a step, a stated reason or a test that calls it; a call or entry with no mapping is found. The capability list's calls are traced the same way in the product's own repository."
   },
   "R55": {
-   "checks": [],
-   "still_owed": [
-    "its approved 3-only test is not written yet"
+   "checks": [
+    "tests/unit/test_r111_r55_test_plan.py::",
+    "tests/unit/test_permissions.py::",
+    "tests/unit/test_read_only_every_write_route.py::"
    ],
-   "note": "Approved 3-only replacement; the test is still to be written."
+   "note": "Replaced by a 3-only test: scratch databases built from every migration and dropped; every kind of caller against every catalog endpoint (signed-out refused, read-only key refused on writes); a failed, skipped or missing unit test or run refuses the release; no image carries a test. The sentence naming a parity suite is dropped; the unit tests stay."
   },
   "A36": {
    "checks": [],
