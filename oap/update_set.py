@@ -354,6 +354,94 @@ def end_update(params, read_only_was):
         con.close()
 
 
+# ------------------------------------------------------------------------------------- what an update checks first
+def db_version(params):
+    """The running database server's PostgreSQL version: an update that would change its major version is refused
+    before anything changes, because that needs its own approved procedure (#111 R67 (4))."""
+    con = db.connect(params)
+    try:
+        num = int(con.run("SHOW server_version_num")[0][0])
+    finally:
+        con.close()
+    return {"server_version_num": num, "major": num // 10000}
+
+
+def folder_compare(keep, name, source, shared=None):
+    """What going back to a kept folder part would lose (#111 R68 (10)): every entry the folder holds now that the part
+    does not hold as it is (added or changed since), and every entry the part holds that is gone now (it comes back).
+    Read from the part's own archive, after its digest is checked; nothing is changed."""
+    fh, record = _opened_part(keep, name, shared)
+    fh.close()
+    dumps, _ = P._keep(keep, shared)
+    then = {e[0]: e for e in _tree_of_archive(os.path.join(dumps, name))}
+    now = {e[0]: e for e in tree(source)}
+    lost = sorted(p for p, e in now.items() if then.get(p) != e)
+    back = sorted(p for p in then if p not in now)
+    return {"name": name, "entries_now": len(now), "entries_then": len(then), "lost": len(lost), "lost_paths": lost[:50],
+            "lost_sha256": hashlib.sha256("\n".join(lost).encode("utf-8")).hexdigest(), "comes_back": len(back),
+            "tree_now_sha256": tree_sum(sorted(now.values(), key=lambda e: e[0]))}
+
+
+# ----------------------------------------------------------------------------------- the update's lasting record
+# What the update procedure sends into the audit log once, when the platform can take it (#111 R14, R68 (12)). The
+# procedure keeps each outcome in its own lasting record first, and sends it after writes reopen; sending it again
+# never writes it twice (one entry per kept record: its update ID, result and the SHA-256 of the kept row).
+RECORD_KEYS = {"update_id": str, "kind": str, "result": str, "reason": str, "from": str, "to": str, "approved_by": str,
+               "done_by": str, "plan_sha256": str, "set": dict, "went_back_to": str, "postgres_major": int,
+               "records": dict, "at": str, "reasons": list, "record_sha256": str}
+RECORD_RESULTS = ("ok", "failed", "rolled_back", "refused", "gone_back")
+PLATFORM_APP = "lablynx-oap"
+
+
+def _record_of(text):
+    import base64
+    import binascii
+    try:
+        raw = base64.urlsafe_b64decode(text.encode("ascii") + b"=" * (-len(text) % 4))
+        row = json.loads(raw.decode("utf-8"))
+    except (UnicodeError, ValueError, binascii.Error):
+        raise SetError("the update record is not base64 JSON")
+    if not isinstance(row, dict) or len(raw) > 16384:
+        raise SetError("the update record is one JSON object of at most 16 KB")
+    bad = sorted(k for k, v in row.items() if k not in RECORD_KEYS or not (v is None or isinstance(v, RECORD_KEYS[k])))
+    if bad:
+        raise SetError("the update record has fields it may not have: %s" % ", ".join(bad))
+    if not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,60}$", str(row.get("update_id") or "")):
+        raise SetError("the update record names no update ID")
+    if row.get("result") not in RECORD_RESULTS:
+        raise SetError("the update record's result is one of %s" % ", ".join(RECORD_RESULTS))
+    return row
+
+
+def update_record(params, text):
+    """One audit entry for the update's outcome, and the Host's report of the platform's version beside the Host's
+    other reports (oap.host_reports, app lablynx-oap), in one transaction. Exactly once per update ID and result."""
+    from .audit import writer as audit
+    row = _record_of(text)
+    action = "rollback" if row["result"] == "gone_back" else "update"
+    version = row.get("to") if row["result"] in ("ok", "gone_back") else row.get("from")
+    pool = db.Pool(params, size=1)
+    try:
+        with pool.tx() as tx:
+            tx.run("SELECT pg_advisory_xact_lock(hashtext('oap.update_record'))")
+            if tx.val("SELECT 1 FROM oap.audit_events WHERE category IN ('package.update', 'package.rollback') "
+                      "AND detail->>'update_id' = :u AND detail->>'result' = :r "
+                      "AND detail->>'record_sha256' IS NOT DISTINCT FROM :h", u=row["update_id"], r=row["result"],
+                      h=row.get("record_sha256")):
+                return {"update_id": row["update_id"], "result": row["result"], "sent": "before"}
+            if row["result"] != "refused":
+                tx.run("INSERT INTO oap.host_reports (app, unit, version, sha256, action, result, step, reason, left_behind, "
+                       "from_version, to_version, approved_by) VALUES (:a, '', :v, NULL, :ac, :r, :st, :re, '[]'::jsonb, :f, "
+                       ":t, :b)", a=PLATFORM_APP, v=version, ac=action, r="ok" if row["result"] == "gone_back" else row["result"],
+                       st="update %s" % row["update_id"], re=str(row.get("reason") or "")[:2000], f=row.get("from"),
+                       t=row.get("to"), b=str(row.get("approved_by") or "")[:200] or None)
+            audit.write(tx, audit.Actor(kind="system"), "package." + action, target="package",
+                        new="%s %s" % (PLATFORM_APP, version), detail=dict(row, app=PLATFORM_APP))
+    finally:
+        pool.close()
+    return {"update_id": row["update_id"], "result": row["result"], "sent": "now"}
+
+
 def write_json(folder, name, value):
     P._write_new(folder, name, json.dumps(value, sort_keys=True).encode("utf-8"), 0o640)
 
@@ -363,9 +451,9 @@ def run(params, step, folder, keep=None, source=None):
     """The update-set steps of `oap platform-step`. What a step finds goes into FOLDER (the folder shared with the
     Host) as JSON; it never reads anything from there."""
     word, _, arg = step.partition(":")
-    if (word in ("folder-tree", "db-sums", "read-only-state")) == bool(arg) or (step.endswith(":") and not arg):
+    if (word in ("folder-tree", "db-sums", "read-only-state", "db-version")) == bool(arg) or (step.endswith(":") and not arg):
         raise SetError("that step takes no name" if arg else "that step needs a name")
-    if word in ("folder-backup", "folder-restore", "folder-tree") and not source:
+    if word in ("folder-backup", "folder-restore", "folder-tree", "folder-compare") and not source:
         raise SetError("--source names the folder")
     if word == "folder-backup":
         write_json(folder, "part-%s.json" % P._name(arg), backup_folder(keep, arg, source, folder))
@@ -382,6 +470,12 @@ def run(params, step, folder, keep=None, source=None):
         write_json(folder, "db-sums.json", db_sums(params))
     elif word == "read-only-state":
         write_json(folder, "read-only.json", {"read_only": read_only_state(params)})
+    elif word == "db-version":
+        write_json(folder, "db-version.json", db_version(params))
+    elif word == "folder-compare":
+        write_json(folder, "compare-%s.json" % P._name(arg), folder_compare(keep, arg, source, folder))
+    elif word == "update-record":
+        write_json(folder, "update-record.json", update_record(params, arg))
     elif word == "update-end":
         if arg not in ("on", "off"):
             raise SetError("update-end:on or update-end:off names what read_only was before the update")

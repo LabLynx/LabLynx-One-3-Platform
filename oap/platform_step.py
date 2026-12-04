@@ -103,7 +103,7 @@ UPDATE_HOLD = "audit_update_hold"
 # The steps of an update's one backup set (oap/update_set.py, #111 R68): folder parts, a clean database restore, the
 # database sums, and read_only before and after the update.
 UPDATE_SET_STEPS = ("folder-backup", "folder-restore", "folder-tree", "part-check", "restore-clean", "db-sums",
-                    "read-only-state", "update-end")
+                    "read-only-state", "update-end", "db-version", "folder-compare", "update-record")
 
 
 def read_only(params, on):

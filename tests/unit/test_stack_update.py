@@ -126,6 +126,23 @@ def records(w):
         return [json.loads(x) for x in fh]
 
 
+# What the running platform changes by itself while an update is refused (its worker's schedule, jobs and the write
+# lock's clock); nothing an update step writes.
+RUNNING = {"job_schedules", "jobs", "write_lock"}
+
+
+def audit_entries(w, uid, result=None):
+    """The update's entries in the platform's own audit log (R14, R68 (12)), oldest first."""
+    con = db.connect(w.params)
+    try:
+        rows = con.run("SELECT category, detail FROM oap.audit_events WHERE category IN ('package.update', "
+                       "'package.rollback') AND detail->>'update_id' = :u ORDER BY id", u=uid)
+    finally:
+        con.close()
+    out = [dict(json.loads(d) if isinstance(d, str) else d, category=c) for c, d in rows]
+    return [r for r in out if result is None or r["result"] == result]
+
+
 def table_diff(a, b):
     return sorted(t for t in set(a["tables"]) | set(b["tables"]) if a["tables"].get(t) != b["tables"].get(t))
 
@@ -188,7 +205,15 @@ def test_an_update_that_cannot_be_checked_is_refused_and_nothing_changes(world, 
     assert u.run(p) == 2
     rec = records(world)[-1]
     assert rec["result"] == "refused" and any(word in r for r in rec["reasons"]), rec
-    assert snapshot(world) == before
+    # nothing changed but the refusal's own entry in the audit log (R67 (5), R14), sent once
+    after = snapshot(world)
+    assert "audit_events" in table_diff(after["db"], before["db"])
+    assert set(table_diff(after["db"], before["db"])) <= {"audit_events"} | RUNNING
+    assert {k: v for k, v in after.items() if k != "db"} == {k: v for k, v in before.items() if k != "db"}
+    assert after["db"]["schema"] == before["db"]["schema"]
+    entries = audit_entries(world, "refused-1", "refused")
+    assert entries and entries[-1]["reasons"] == rec["reasons"] and entries[-1]["app"] == "lablynx-oap"
+    assert not os.listdir(os.path.join(world.base, "state", "outbox"))
     assert_open_on(world, world.v100, world.notes1)
     assert not os.path.exists(os.path.join(world.base, "state", "updates", "refused-1"))
 
@@ -334,3 +359,197 @@ def test_an_application_update_that_works(world):
     assert d.running()["notes"] == world.notes2 and d.health("notes") == (True, "answered 2.0.0")
     assert os.path.exists(os.path.join(world.base, "apps-data", "notes", "notes.v2"))
     assert records(world)[-1]["result"] == "ok"
+
+
+# ------------------------------------------------------------------------- the audit log, once (R14, R68 (12))
+class SendFails(W.LocalDriver):
+    """The platform can't take the record yet (its database is away): the procedure keeps it."""
+
+    def platform_step(self, step, image):
+        if step.startswith("update-record:"):
+            raise RuntimeError("planted: the platform can't take the record yet")
+        return super().platform_step(step, image)
+
+
+def test_every_outcome_is_in_the_audit_log_once_with_its_approver(world):
+    state = os.path.join(world.base, "state")
+    for uid, result in (("u-bad-health", "rolled_back"), ("u-bad-migration", "rolled_back"), ("u-crash", "rolled_back"),
+                        ("u-restore-fails", "rolled_back"), ("u-1.0.1", "ok"), ("u-notes-bad", "rolled_back"),
+                        ("u-notes-2", "ok")):
+        got = audit_entries(world, uid, result)
+        rec = [r for r in records(world) if r["update_id"] == uid and r["result"] == result][-1]
+        assert len(got) == 1, (uid, got)
+        e = got[0]
+        assert e["approved_by"] == "John Jones (test)" and e["plan_sha256"] == rec["plan_sha256"]
+        assert e["set"] == rec["set"] and e["from"] == rec["from"] and e["to"] == rec["to"]
+        assert e["postgres_major"] == 18 and e["category"] == "package.update"
+    # R67 (5): the refusal made while the restore was stuck was kept until writes were open, then sent
+    assert audit_entries(world, "u-other", "refused")
+    con = db.connect(world.params)
+    try:
+        rows = con.run("SELECT version, result, approved_by FROM oap.host_reports WHERE app = 'lablynx-oap' "
+                       "AND step = 'update u-1.0.1'")
+    finally:
+        con.close()
+    assert rows == [["1.0.1-test", "ok", "John Jones (test)"]] or rows == [("1.0.1-test", "ok", "John Jones (test)")]
+    # sent again after a crash between sending and forgetting: still one entry
+    ok = [r for r in records(world) if r["update_id"] == "u-1.0.1" and r["result"] == "ok"][-1]
+    SU.Update(None, state).keep_for_audit(ok)
+    out = SU.Update(W.LocalDriver(world), state, log=lambda *_: None).send_records()
+    assert len(out["sent"]) == 1 and len(audit_entries(world, "u-1.0.1", "ok")) == 1
+    # the platform can't take it: kept, then sent once by the next run
+    p = plan(world, "refused-kept", world.v101, approved_by="")
+    assert SU.Update(SendFails(world), state, log=lambda *_: None).run(p) == 2
+    kept = os.listdir(os.path.join(state, "outbox"))
+    assert len(kept) == 1 and kept[0].startswith("refused-kept.refused.")
+    assert not audit_entries(world, "refused-kept")
+    assert SU.Update(W.LocalDriver(world), state, log=lambda *_: None).send_records()["sent"] == kept
+    assert len(audit_entries(world, "refused-kept", "refused")) == 1
+    assert not os.listdir(os.path.join(state, "outbox"))
+
+
+# ------------------------------------------------------------------- PostgreSQL's major version (R67 (4))
+@pytest.mark.parametrize("change, word", [
+    (lambda p: (p["from"]["images"].update(db="local/db@sha256:" + "6" * 64), p["to"]["images"].update(db="local/db@sha256:" + "7" * 64),
+                p["from"].update(postgres_major=18), p["to"].update(postgres_major=19)), "major version from 18 to 19"),
+    (lambda p: (p["from"]["images"].update(db="local/db@sha256:" + "6" * 64), p["to"]["images"].update(db="local/db@sha256:" + "7" * 64)),
+     "does not name both PostgreSQL major versions"),
+    (lambda p: p["to"].update(postgres_major=17), "never changes PostgreSQL's major version"),
+])
+def test_an_update_that_would_change_postgresql_major_version_is_refused(world, change, word):
+    before = snapshot(world)
+    now = W.LocalDriver(world).running()
+    p = plan(world, "refused-pg", now["api"], to_notes=world.notes1, frm=dict(now), from_version="1.0.1-test",
+             starting_versions=["1.0.1-test"], version="1.0.1-test")
+    change(p)
+    assert SU.Update(W.LocalDriver(world), os.path.join(world.base, "state"), log=lambda *_: None).run(p) == 2
+    rec = records(world)[-1]
+    assert rec["result"] == "refused" and any(word in r for r in rec["reasons"]), rec["reasons"]
+    after = snapshot(world)
+    assert set(table_diff(after["db"], before["db"])) <= {"audit_events"} | RUNNING and after["files"] == before["files"]
+    assert W.LocalDriver(world).running() == now
+
+
+# ------------------------------------------------------------------------------ going back later (R68 (10))
+def kept_set(w, uid):
+    return json.load(open(os.path.join(w.base, "state", "updates", uid, "state.json")))["set"]
+
+
+def without_lock(sums):
+    return {"schema": sums["schema"], "tables": {t: v for t, v in sums["tables"].items() if t not in SU.WRITE_LOCK_TABLES}}
+
+
+def test_going_back_is_refused_without_a_fresh_preview_and_two_people(world):
+    state = os.path.join(world.base, "state")
+    u = SU.Update(W.LocalDriver(world), state, log=lambda *_: None)
+    before, now = snapshot(world), W.LocalDriver(world).running()
+    assert "u-1.0.1" in [s["update_id"] for s in u.sets()]
+    assert u.goback("u-1.0.1", "John Jones (test)", "Claude (test operator)", "0" * 64) == 2
+    assert "run goback-preview first" in " ".join(records(world)[-1]["reasons"])
+    prev = u.goback_preview("u-1.0.1")
+    # what each part would lose, from a fresh comparison: the notes moved to their 2.0.0 format since the set was made
+    assert prev["comparison"]["folders"]["notes"]["lost"] >= 1 and "notes.v2" in prev["comparison"]["folders"]["notes"]["lost_paths"]
+    assert "update_test_marker" in prev["comparison"]["database"]["tables_only_now"]
+    assert prev["comparison"]["database"]["schema_differs"] is True
+    assert u.goback("u-1.0.1", "John Jones (test)", "Claude (test operator)", "f" * 64) == 2
+    assert "not the fingerprint" in " ".join(records(world)[-1]["reasons"])
+    assert u.goback("u-1.0.1", "Claude (test operator)", "claude (test operator)", prev["fingerprint"]) == 2
+    assert "can't approve it" in " ".join(records(world)[-1]["reasons"])
+    assert u.goback("u-nothing", "John Jones (test)", "Claude (test operator)", prev["fingerprint"]) == 2
+    after = snapshot(world)
+    assert set(table_diff(after["db"], before["db"])) <= {"audit_events"} | RUNNING and after["files"] == before["files"]
+    assert W.LocalDriver(world).running() == now
+    last = records(world)[-1]
+    assert [e for e in audit_entries(world, last["update_id"], "refused") if e["reasons"] == last["reasons"]]
+
+
+def test_going_back_stops_when_more_would_be_lost_than_the_preview_showed(world):
+    state = os.path.join(world.base, "state")
+    u = SU.Update(W.LocalDriver(world), state, log=lambda *_: None)
+    now = W.LocalDriver(world).running()
+    prev = u.goback_preview("u-1.0.1")
+    with open(os.path.join(world.base, "files", "saved-after-the-preview"), "w") as fh:
+        fh.write("a file saved after the person read the preview")
+    assert u.goback("u-1.0.1", "John Jones (test)", "Claude (test operator)", prev["fingerprint"]) == 1
+    rec = records(world)[-1]
+    assert rec["result"] == "failed" and "more would be lost than the preview showed" in rec["reason"]
+    assert rec["kind"] == "goback" and rec["went_back_to"] == "u-1.0.1"
+    assert_open_on(world, now["api"], now["notes"])
+    assert os.path.exists(os.path.join(world.base, "files", "saved-after-the-preview"))
+
+
+def test_a_go_back_whose_restore_fails_stays_closed_and_the_newest_set_can_be_put_back(world):
+    state = os.path.join(world.base, "state")
+    now, before = W.LocalDriver(world).running(), snapshot(world)
+    prev = SU.Update(W.LocalDriver(world), state, log=lambda *_: None).goback_preview("u-1.0.1")
+    d = W.LocalDriver(world, fail_restore=True)
+    assert SU.Update(d, state, log=lambda *_: None).goback("u-1.0.1", "John Jones (test)", "Claude (test operator)",
+                                                            prev["fingerprint"]) == 3
+    uid = open(os.path.join(state, "open")).read()
+    assert d.alerts and "could not finish" in d.alerts[0] and d.running() == {}
+    assert os.path.exists(os.path.join(world.base, "routes", "maintenance.html")) and U.read_only_state(world.params)
+    # R72 (5): every credential was marked ended before anything was restored
+    assert json.load(open(os.path.join(world.base, "write-lock-record.json")))["current"] is None
+    # the person at the server chooses to put the newest set back, with its own state and checks
+    d = W.LocalDriver(world)
+    assert SU.Update(d, state, log=lambda *_: None).resume(put_back_newest=True) == 1
+    s = kept_set(world, uid)
+    assert without_lock(d.snapshots[-1]["db"]) == without_lock(s["db_sums"])
+    assert d.snapshots[-1]["files"] == s["parts"]["files"]["tree_sha256"] == before["files"]
+    assert d.snapshots[-1]["notes"] == s["parts"]["notes"]["tree_sha256"] == before["notes"]
+    rec = records(world)[-1]
+    assert rec["update_id"] == uid and rec["result"] == "rolled_back" and "newest set put back" in rec["reason"]
+    act = json.load(open(os.path.join(state, "active.json")))
+    assert act["images"] == now and act["put_back_by"] == uid
+    assert_open_on(world, now["api"], now["notes"])
+
+
+def test_going_back_later_puts_the_old_set_and_its_state_back_exactly(world):
+    """A crash before the permanent record leaves everything closed; resume finishes the go-back. Then: the 1.0.0
+    images, the database as the set had it (0044's table and column gone), the file store and the notes folder as
+    they were, one permanent record, the audit entry, and writes reopen (locked until a new credential: R72 (5))."""
+    state = os.path.join(world.base, "state")
+    target = kept_set(world, "u-1.0.1")
+    record = os.path.join(world.base, "write-lock-record.json")
+    with open(record, "w") as fh:
+        fh.write('{"current": 7, "ended": [1]}')        # a credential in force before the go-back
+    prev = SU.Update(W.LocalDriver(world), state, log=lambda *_: None).goback_preview("u-1.0.1")
+    crashing = W.LocalDriver(world, crash_after=("start", "api"))
+    with pytest.raises(KeyboardInterrupt):
+        SU.Update(crashing, state, log=lambda *_: None).goback(
+            "u-1.0.1", "John Jones (test)", "Claude (test operator)", prev["fingerprint"])
+    uid = open(os.path.join(state, "open")).read()
+    assert os.path.exists(os.path.join(world.base, "routes", "maintenance.html"))
+    assert json.load(open(os.path.join(state, "active.json")))["version"] == "1.0.1-test"
+    d = W.LocalDriver(world)
+    assert SU.Update(d, state, log=lambda *_: None).resume() == 0, journal(world, uid)[-3:]
+    restored = crashing.snapshots[-1]       # taken with everything stopped, just before the earlier API started
+    assert without_lock(restored["db"]) == without_lock(target["db_sums"])
+    assert restored["files"] == target["parts"]["files"]["tree_sha256"]
+    assert restored["notes"] == target["parts"]["notes"]["tree_sha256"]
+    assert_open_on(world, world.v100, world.notes1)
+    con = db.connect(world.params)
+    try:
+        assert con.run("SELECT to_regclass('oap.update_test_marker')")[0][0] is None
+        assert con.run("SELECT writes_until FROM oap.write_lock WHERE id = 1")[0][0] is None     # starts locked
+    finally:
+        con.close()
+    assert os.path.exists(os.path.join(world.base, "apps-data", "notes", "notes.txt"))
+    assert json.load(open(record)) == {"current": None, "ended": [1, 7]}     # R72 (5): ended before the restore
+    act = json.load(open(os.path.join(state, "active.json")))
+    assert act["version"] == "1.0.0" and act["went_back_to"] == "u-1.0.1" and act["automatic_rollback"] == "ended"
+    assert act["approved_by"] == "John Jones (test)" and act["done_by"] == "Claude (test operator)"
+    rec = records(world)[-1]
+    assert rec["result"] == "gone_back" and rec["update_id"] == uid and "R72 (5)" in rec["reason"]
+    steps = [r["step"] for r in journal(world, uid) if r["event"] == "done"]
+    for s in ("compare_again", "backup:db", "set_complete", "gb:write_lock", "gb:restore:db", "gb:restore:files",
+              "gb:restore:notes", "gb:earlier", "gb:check:images", "gb:counts", "gb:audit", "accept", "maintenance_off"):
+        assert s in steps, s
+    assert steps.index("set_complete") < steps.index("gb:write_lock") < steps.index("gb:restore:db") < steps.index("accept")
+    e = audit_entries(world, uid, "gone_back")
+    assert len(e) == 1 and e[0]["category"] == "package.rollback" and e[0]["went_back_to"] == "u-1.0.1"
+    assert e[0]["done_by"] == "Claude (test operator)"
+    PROOF.append({"update": uid, "result": "gone_back", "went_back_to": "u-1.0.1", "set_db_sums": target["db_sums"],
+                  "after_restore": restored, "db_identical_but_write_lock": without_lock(restored["db"]) == without_lock(target["db_sums"])})
+    # after the permanent record nothing goes back by itself
+    assert SU.Update(W.LocalDriver(world), state, log=lambda *_: None).resume() == 0

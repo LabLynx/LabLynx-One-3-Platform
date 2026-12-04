@@ -340,5 +340,11 @@ class LocalDriver:
     def report(self, row):
         self.reports.append(row)
 
+    def write_lock_before_restore(self, image):
+        r = self.w.cli(image, "write-lock-before-restore")
+        with open(os.path.join(self.w.base, "run", "write-lock.log"), "a") as fh:
+            fh.write(r.stdout + r.stderr)
+        return r.returncode == 0
+
     def alert(self, text):
         self.alerts.append(text)
