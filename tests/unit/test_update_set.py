@@ -233,3 +233,17 @@ def test_read_only_after_the_update_is_what_it_was_before(scratch_params, shared
 def test_an_update_step_cannot_be_pointed_anywhere_else(scratch_params, shared, keep, step):
     with pytest.raises(S.StepError):
         U.run(scratch_params, step, shared, keep, None if step == "folder-tree" else shared)
+
+
+def test_an_update_step_reaches_the_database_as_the_owner_only_from_the_owners_secret_file(tmp_path, monkeypatch):
+    """oap/cli.py owner_params: the update procedure hands over only the owner's password file; the address and its TLS
+    settings stay the platform's own, and a socket installation (peer authentication) takes no password at all."""
+    from oap import cli
+    pw = tmp_path / "owner"
+    pw.write_text("s3cret\n")
+    monkeypatch.setenv("OAP_STEP_OWNER_PASSWORD_FILE", str(pw))
+    tcp = {"database": "lablynx_one", "user": "oap_rt", "host": "db", "port": 5432, "password": "rt", "_sslmode": "verify-full"}
+    got = cli.owner_params(tcp)
+    assert got == dict(tcp, user="oap", password="s3cret")
+    with pytest.raises(SystemExit):
+        cli.owner_params({"database": "x", "user": "u", "unix_sock": "/tmp/s/.s.PGSQL.5432"})

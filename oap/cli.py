@@ -455,6 +455,21 @@ def mint_grant_key(cfg, grant, expect_email, key_file):
         pool.close()
 
 
+def owner_params(params):
+    """An update's platform steps as the database's owner (release item 5.6; #111 R68 (3), (7)): a clean restore drops and
+    remakes the whole oap schema, audit tables included, which the platform's runtime account cannot. The update
+    procedure hands the step only the owner's password file (OAP_STEP_OWNER_PASSWORD_FILE); the address and its TLS
+    rules stay the platform's own settings, and the owner's name is OAP_STEP_OWNER_USER (the stack's: oap)."""
+    path = os.environ["OAP_STEP_OWNER_PASSWORD_FILE"]
+    if not params.get("host"):
+        raise SystemExit("an owner's password is only for a database reached over the network")
+    with open(path, encoding="utf-8") as fh:
+        password = fh.read().strip()
+    if not password:
+        raise SystemExit("OAP_STEP_OWNER_PASSWORD_FILE is empty")
+    return dict(params, user=os.environ.get("OAP_STEP_OWNER_USER", "oap"), password=password)
+
+
 def audit_verify(cfg, write_checkpoint=False):
     """The whole chain with its outside copy (#103 R89). Exit 0 PASS, 1 FAIL, 2 INCOMPLETE. --checkpoint saves the
     checkpoint row and leaves copying it to the worker (R88 (1)), by queueing the audit-copy job."""
@@ -828,7 +843,8 @@ def main(argv=None):
     elif args.cmd == "platform-step":
         from . import platform_step
         try:
-            platform_step.run(params, args.step, args.dir, args.keep, args.source)
+            platform_step.run(owner_params(params) if os.environ.get("OAP_STEP_OWNER_PASSWORD_FILE") else params,
+                              args.step, args.dir, args.keep, args.source)
         except platform_step.StepError as e:
             print(str(e))
             return 1

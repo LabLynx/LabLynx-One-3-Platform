@@ -316,7 +316,9 @@ SCHEMA_PARTS = (
 def schema_sum(params):
     con = db.connect(params)
     try:
-        rows = sorted("%s %s" % (k, v) for q in SCHEMA_PARTS for k, v in con.run(q))
+        found = con.run(SCHEMA_PARTS[0]) + con.run(SCHEMA_PARTS[1]) + con.run(SCHEMA_PARTS[2]) + \
+            con.run(SCHEMA_PARTS[3]) + con.run(SCHEMA_PARTS[4]) + con.run(SCHEMA_PARTS[5])
+        rows = sorted("%s %s" % (k, v) for k, v in found)
     finally:
         con.close()
     return hashlib.sha256("\n".join(rows).encode("utf-8")).hexdigest()

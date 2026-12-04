@@ -9,8 +9,8 @@ tasks and their exit codes). It proves what the driver asks of Swarm, which the 
   * every command names only the stack's own services and volumes, and the applications the plan names;
   * Swarm is never left to roll a service back or carry on past a failed task by itself (R68 (5)): every image move
     carries --update-failure-action pause;
-  * the platform's steps run as one-off tasks of the API image as the database's owner (a clean restore remakes the
-    whole schema), and the data change runs as the API's own account;
+  * the platform's steps run as one-off tasks of the API image with the database owner's secret file (a clean restore
+    remakes the whole schema), and the data change runs as the API's own account; the Host writes no database address;
   * the maintenance page file is written into the routes volume when the update closes and removed when it reopens;
   * a failed health check moves every changed service back to its earlier image.
 """
@@ -179,8 +179,8 @@ def test_platform_steps_run_as_the_owner_and_the_data_change_as_the_api(tmp_path
     assert steps and len(mig) == 1
     for t in steps:
         env = [v for k, v in t["flags"] if k == "--env"]
-        assert any(e.startswith("OAP_DATABASE_URL=postgresql://oap@db:5432/") for e in env), env
-        assert "OAP_DATABASE_PASSWORD_FILE=/run/secrets/lablynxone_db_owner_password" in env
+        # the Host hands over only the owner's secret file; the platform's step uses it on its own address
+        assert "OAP_STEP_OWNER_PASSWORD_FILE=/run/secrets/lablynxone_db_owner_password" in env, env
         assert any(v.startswith("source=lablynxone_db_password,") for k, v in t["flags"] if k == "--secret")
     env = [v for k, v in mig[0]["flags"] if k == "--env"]
     assert any(e.startswith("OAP_DATABASE_URL=postgresql://oap_rt@") for e in env)

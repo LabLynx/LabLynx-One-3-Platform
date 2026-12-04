@@ -728,14 +728,12 @@ class SwarmDriver:
         for c in api.get("Configs") or []:
             flags += ["--config", "source=%s,target=%s,mode=0444" % (c["ConfigName"], c["File"]["Name"])]
         for k in api.get("Env") or []:
-            if owner and k.split("=", 1)[0] in ("OAP_DATABASE_URL", "OAP_DATABASE_PASSWORD_FILE"):
-                continue
             flags += ["--env", k]
         if owner:
-            url = [k for k in api.get("Env") or [] if k.startswith("OAP_DATABASE_URL=")]
+            # The Host holds and writes no database address or credential: it only hands the step the owner's secret
+            # file, and the platform's own step reaches its own database with it (oap/cli.py, OAP_STEP_OWNER_*).
             flags += ["--secret", "source=%s_db_password,target=lablynxone_db_owner_password,uid=10001,gid=10001,mode=0400" % self.stack,
-                      "--env", "OAP_DATABASE_PASSWORD_FILE=/run/secrets/lablynxone_db_owner_password",
-                      "--env", re.sub(r"postgresql://[^@/]+@", "postgresql://oap@", url[0]) if url else "OAP_DATABASE_URL="]
+                      "--env", "OAP_STEP_OWNER_PASSWORD_FILE=/run/secrets/lablynxone_db_owner_password"]
         for n in self.inspect("api")["Spec"]["TaskTemplate"].get("Networks") or []:
             flags += ["--network", n["Target"]]
         flags += ["--mount", "type=volume,source=%s,target=/var/lib/oap" % self.volumes["files"],
