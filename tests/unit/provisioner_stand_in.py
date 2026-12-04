@@ -72,6 +72,31 @@ GATEWAY_KEY_TARGET = "oap_gateway_key"
 MASTER_KEY_FILE = "run/secrets/oap_unit_master_key"     # where the Host's service receives the master key, under its root
 
 
+CORE_APP = "lablynx-one"
+WRITE_LOCK_TARGET = "oap_write_lock"
+WRITE_LOCK_ENV = "OAP_WRITE_LOCK_CREDENTIAL_FILE"
+WRITE_LOCK_SECRET = "lablynxone_core_write_lock"      # the default name for the default stack
+
+
+def write_lock_problem(app, lock, user, stack_secrets, env):
+    """Why a service's second secret is not Core's write-lock credential as the one allowed shape gives it, or None. Only
+    lablynx-one may have it; it is one existing stack secret, read-only and owned by the application's user."""
+    if app != CORE_APP:
+        return "the write-lock credential goes to Core's service and to no other"
+    if len(lock) != 1:
+        return "Core has its key and its write-lock credential, and no other secret"
+    ref = lock[0]
+    uid, _, gid = str(user).partition(":")
+    if set(ref) != {"name", "target", "uid", "gid", "mode"} or ref["target"] != WRITE_LOCK_TARGET or ref["mode"] != 0o400 \
+            or (str(ref["uid"]), str(ref["gid"])) != (uid, gid):
+        return "Core's write-lock credential is read-only, owned by Core's user, at oap_write_lock"
+    if ref["name"] not in stack_secrets:
+        return "secret not found: %s" % ref["name"]
+    if not isinstance(env, dict) or env.get(WRITE_LOCK_ENV) != "/run/secrets/" + WRITE_LOCK_TARGET:
+        return "Core's env names its write-lock credential's file"
+    return None
+
+
 def subnet_of(app):
     """The subnet the stand-in gives an application's network: one of its own for each application."""
     n = int(hashlib.sha256(app.encode()).hexdigest()[:4], 16)
@@ -120,6 +145,9 @@ class Provisioner:
         self.requests = []          # (method, path, body, status) in order
         self.volumes, self.secrets, self.services, self.records, self.backups, self.users = set(), {}, {}, {}, {}, {}
         self.networks = {}          # app: the stack services joined to its network, made with its first service
+        # the stack's own secrets, made at provisioning and never through this API: name -> value. Core's write-lock
+        # secret is one of them; the stand-in keeps a value only so a test can show it never reaches the Host.
+        self.stack_secrets = {}
         self.restored = []
         # units: keyed by (app, unit)
         self.unit_volumes, self.unit_networks, self.unit_users, self.gateways, self.unit_backups = set(), set(), {}, {}, {}
@@ -197,6 +225,16 @@ class Provisioner:
         if data["source"] not in self.volumes:
             return "the application's volume has not been made"
         secrets = spec["secrets"]
+        if not isinstance(secrets, list) or not all(isinstance(x, dict) for x in secrets):
+            return "an application has its own key as its one secret"
+        lock = secrets[1:]
+        if lock:
+            problem = write_lock_problem(app, lock, spec["user"], self.stack_secrets, spec.get("env"))
+            if problem:
+                return problem
+        elif isinstance(spec["env"], dict) and WRITE_LOCK_ENV in spec["env"]:
+            return "only Core's service names the write-lock credential's file, and only with its secret"
+        secrets = secrets[:1]
         if (len(secrets) != 1 or secrets[0].get("target") != "oap_api_key" or self.secrets.get(secrets[0].get("name")) != app
                 or not str(secrets[0].get("name")).startswith(instance + "-key-")):
             return "an application has its own key as its one secret"

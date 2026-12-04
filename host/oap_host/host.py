@@ -222,11 +222,13 @@ class Host:
         return ": " + said if said else ""
 
     def runner_note(self, app, version):
-        """Under the Swarm driver, the runner image a version runs from, for the report and so the audit log."""
+        """Under the Swarm driver, the runner image a version runs from, for the report and so the audit log, and anything
+        the start must report: Core started without its write-lock secret (swarm.py, send_core_aware)."""
         if self.swarm is None:
             return ""
         runner = self.swarm.mine["images"].get(self.instance(app, version)) or {}
-        return "runner image %s %s %s" % (runner.get("language"), runner.get("version"), runner.get("image")) if runner else ""
+        said = "runner image %s %s %s" % (runner.get("language"), runner.get("version"), runner.get("image")) if runner else ""
+        return "; ".join(t for t in (said, self.swarm.notice(app)) if t)
 
     # ------------------------------------------------------------------------------ the record
     def call(self, method, route, body=None, raw=None, timeout=30):

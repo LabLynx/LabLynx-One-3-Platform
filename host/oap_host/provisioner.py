@@ -55,7 +55,8 @@ SERVICE, the one shape an application runs in. Every key is required and the pro
      "mounts": [{"kind": "code", "source": CODE_VOLUME, "subpath": "APP/VERSION", "target": RUNNER code_path,
                  "read_only": true},
                 {"kind": "data", "source": volume_of(server, app), "target": RUNNER data_path, "read_only": false}],
-     "secrets": [{"name": SECRET, "target": "oap_api_key"}],     the application's own key, alone
+     "secrets": [{"name": SECRET, "target": "oap_api_key"}],     the application's own key, alone; for lablynx-one (Core)
+                                                            alone, one more: WRITE_LOCK (below)
      "env": {"OAP_APP": ..., ...},                          the names the service driver gives, without the key, and the
                                                             runner's forwarder's two (RELAY_ENV, below)
      "limits": {"memory_mb": N, "tasks": N, "cpus": X},
@@ -64,6 +65,15 @@ SERVICE, the one shape an application runs in. Every key is required and the pro
      "reached_by": ["front", "api", "relay"],               the stack services joined to the application's network, always
                                                             exactly REACHED_BY (above)
      "replicas": 1}
+
+WRITE_LOCK, Core's write-lock credential (#111 R72 (1), swarm.py write_lock_ref): an existing secret of the stack's, which
+the Host names and never makes, reads or removes, attached read-only to the lablynx-one service and to no other:
+
+    {"name": swarm.core_write_lock_secret (default <stack>_core_write_lock), "target": "oap_write_lock",
+     "uid": UID, "gid": GID, "mode": 256}                   0400, owned by the application's user
+
+with OAP_WRITE_LOCK_CREDENTIAL_FILE=/run/secrets/oap_write_lock in Core's env and in no other's. Where the secret does
+not exist the provisioning service refuses, naming it; the Host then starts Core without it and says so in its report.
 
 The runner image reads the secret at /run/secrets/oap_api_key and hands it to the application as OAP_API_KEY, starts it
 at the entry point the service template uses, and carries connections to its local relay address to RELAY and nowhere
@@ -193,6 +203,8 @@ APP_V1, the only body PUT takes:
      "memory_mb": N, "cpus": X, "replicas": 1,
      "api_key_base64": KEY,                 the service makes the secret oap-app-{app}-key-<12 hex>, target oap_api_key;
                                             OAP_API_KEY in "env" is refused
+     "secrets": [WRITE_LOCK],               lablynx-one's body alone, and only that one entry (above); every other
+                                            application's body has no "secrets"
      "healthcheck": {"test": ["CMD", prog, ...] or ["CMD-SHELL", cmd],     optional (the provisioning service's): with it an
                      "interval_s": 10, "timeout_s": 5, "retries": 3,       update stops the old version only once the new
                      "start_period_s": 30}}                                one passes, and undoes one that never does.

@@ -13,7 +13,8 @@ web_reload is `python -m oap_host.front wait`, which waits for the web front's a
 
     service start|restart UNIT   make or change the version's service in the one allowed shape, with its key as a new
                                  secret when the key changed, then remove the version's older secrets; its env tells the
-                                 runner's forwarder the relay service (provisioner.py, RELAY_ENV)
+                                 runner's forwarder the relay service (provisioner.py, RELAY_ENV). Core's service
+                                 (lablynx-one) alone also gets its write-lock secret, read-only (CORE_APP below)
     service stop UNIT            scale it to zero, keeping it, so a failed update can start it again
     app_account UNIT             make the application's own volume if it is missing; every version runs as one user
     app_limits UNIT MEMORY TASKS the service's memory and process limits; the CPU limit is the installation's
@@ -107,6 +108,18 @@ POLL = 2.0
 CERT_WAIT = 30
 RETRY_AFTER = 900
 KEY_TARGET = "oap_api_key"
+# CORE'S WRITE-LOCK CREDENTIAL (#103 R93 (11), R115 (4); #111 R72 (1); John Jones, 2026-12-04). Under this driver the Host
+# attaches it, as the service driver's LoadCredential does (deploy/oap-app-step.py, account_dropin): to the service of the
+# application whose permanent ID is lablynx-one and to no other, as one existing Swarm secret, read-only (mode 0400, owned
+# by the application's user), at /run/secrets/oap_write_lock, with OAP_WRITE_LOCK_CREDENTIAL_FILE naming that path. The
+# secret is made on the server from the file `oap setup-write-lock-credential --to` wrote; the Host only names it, and
+# never makes, reads, logs or removes it. Its name is swarm.core_write_lock_secret, by default <stack>_core_write_lock,
+# where <stack> is swarm.stack (lablynxone when unset), as the stack names its other secrets (<stack>_unit_master_key).
+CORE_APP = "lablynx-one"
+WRITE_LOCK_TARGET = "oap_write_lock"
+WRITE_LOCK_ENV = "OAP_WRITE_LOCK_CREDENTIAL_FILE"
+WRITE_LOCK_MODE = 0o400
+SECRET_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\Z")
 BY_COMMIT = re.compile(r"^([a-z0-9][a-z0-9./_-]*)(?::([0-9a-f]{12}))?$")   # a runner by its repository, with or without its build's commit
 COMMIT_TAG = re.compile(r"^[0-9a-f]{12}$")
 CONTENT_TAG = re.compile(r"^ctx-[0-9a-f]{16}$")      # a runner's tag: a hash of its own files, so it is pushed only when they change
@@ -181,6 +194,7 @@ class Swarm:
         self.mine.setdefault("replaced", {})    # under /v1: the version an update in progress replaced, to put back
         self.v1 = self.settings.get("api") == "v1"
         self.last_refusal = ""
+        self.notices = self.mine.setdefault("notices", {})    # app: what the report must say about its last start
         self._client = None
         self.open_shared()
 
@@ -213,6 +227,63 @@ class Swarm:
     def cpus(self):
         return float(self.settings.get("cpus") or DEFAULT_CPUS)
 
+    # ------------------------------------------------------------- Core's write-lock credential
+    def write_lock_secret(self):
+        """The name of the Swarm secret that holds Core's write-lock credential. A name, never a value."""
+        named = self.settings.get("core_write_lock_secret")
+        if named:
+            return str(named)
+        return "%s_core_write_lock" % (self.settings.get("stack") or "lablynxone")
+
+    def write_lock_ref(self, app):
+        """The one extra secret Core's service gets, or None for every other application. The test is the permanent ID
+        the Host installed the version under, exactly: the manifest's name, which the seal covers."""
+        if app != CORE_APP:
+            return None
+        uid, _, gid = str(self.settings.get("app_user") or DEFAULT_USER).partition(":")
+        return {"name": self.write_lock_secret(), "target": WRITE_LOCK_TARGET, "uid": uid, "gid": gid or uid,
+                "mode": WRITE_LOCK_MODE}
+
+    @staticmethod
+    def write_lock_env(app, env, attached):
+        """OAP_WRITE_LOCK_CREDENTIAL_FILE is set for Core when its secret is attached, and never for anything else, so no
+        other application's environment can point at a credential it does not have."""
+        env.pop(WRITE_LOCK_ENV, None)
+        if attached and app == CORE_APP:
+            env[WRITE_LOCK_ENV] = "/run/secrets/" + WRITE_LOCK_TARGET
+        return env
+
+    def missing_write_lock(self, refusal):
+        """Whether the provisioning service refused Core's service because its write-lock secret does not exist. Swarm
+        names a secret it cannot find, so the refusal names it."""
+        return self.write_lock_secret() in str(refusal)
+
+    def send_core_aware(self, app, build, send):
+        """Send build(True); for Core, if the provisioning service says its write-lock secret is not on this server, say
+        so in the report and send build(False): Core starts without a credential, cannot set the lock, and the site stays
+        locked (#111 R72 (7)) until the secret is made and Core is started again. Returns the body that was sent."""
+        body = build(True)
+        try:
+            send(body)
+        except prov.Refused as e:
+            if app != CORE_APP or not self.missing_write_lock(e):
+                raise
+            self.notices[app] = (
+                "Core started WITHOUT its write-lock credential: the Swarm secret %s is not on this server, so the site "
+                "stays locked. Make that secret from the file `oap setup-write-lock-credential --to` wrote, remove the "
+                "file, then have the Host start Core again" % self.write_lock_secret())
+            print("%s: %s" % (app, self.notices[app]))
+            self.host.save()
+            body = build(False)
+            send(body)
+            return body
+        if self.notices.pop(app, None) is not None:
+            self.host.save()
+        return body
+
+    def notice(self, app):
+        return self.notices.get(app, "")
+
     def settings_problem(self):
         """What keeps this server from installing anything under the Swarm driver, or None. Its settings must reach the
         Host read-only from the server's provisioning, so that neither the Host's credential nor any API route can change
@@ -220,6 +291,8 @@ class Swarm:
         for key in ("server", "api_base", "key_file", "runners", "code_volume", "relay"):
             if not self.settings.get(key):
                 return "the Swarm driver's settings name no %s" % key
+        if not SECRET_NAME.match(self.write_lock_secret()):
+            return "the Swarm driver's core_write_lock_secret (or stack) does not give a Swarm secret's name"
         named = [self.host.conf.get("publishers_file"), self.host.conf.get("web_settings"), "etc/oap-host/host.json"]
         for rel in [r for r in named if r]:
             if os.access(self.host.path(rel), os.W_OK):
@@ -508,14 +581,17 @@ class Swarm:
         env[prov.RELAY_LOCAL], env[prov.RELAY_TARGET] = local, target
         return env
 
-    def spec(self, app, version, secret, env):
-        """The one shape an application's version runs in. The provisioning service refuses any other."""
+    def spec(self, app, version, secret, env, write_lock=True):
+        """The one shape an application's version runs in. The provisioning service refuses any other. Core's alone also
+        carries its write-lock secret (write_lock_ref), unless write_lock is False."""
         name = self.host.instance(app, version)
         runner = self.mine["images"].get(name)
         if not runner:
             raise Refused("start", "no runner image was chosen for %s" % name)
         limits = dict(TEMPLATE_LIMITS, **self.mine["limits"].get(name, {}))
         env = self.relay_env(dict(env), self.settings["relay"])     # the relay service, on the application's network
+        lock = self.write_lock_ref(app) if write_lock else None
+        env = self.write_lock_env(app, env, lock is not None)
         return {
             "app": app, "version": version, "image": runner["image"],
             "user": str(self.settings.get("app_user") or DEFAULT_USER),
@@ -525,7 +601,7 @@ class Swarm:
                         "target": runner.get("code_path"), "read_only": True},
                        {"kind": "data", "source": prov.volume_of(self.server, app), "target": runner.get("data_path"),
                         "read_only": False}],
-            "secrets": [{"name": secret, "target": KEY_TARGET}],
+            "secrets": [{"name": secret, "target": KEY_TARGET}] + ([lock] if lock else []),
             "env": env,
             "limits": {"memory_mb": limits["memory_mb"], "tasks": limits["tasks"], "cpus": self.cpus()},
             "health": {"path": env.get("OAP_APP_HEALTH") or "/healthz", "port": int(env["OAP_APP_PORT"])},
@@ -535,9 +611,10 @@ class Swarm:
         }
 
     # ---------------------------------------------------------------------- under the /v1 API
-    def body_v1(self, app, version, key, env):
+    def body_v1(self, app, version, key, env, write_lock=True):
         """The only body the provisioning service's /v1 API takes (provisioner.py, APP_V1): the version's runner, its environment without
-        the key, its memory and CPU limits and its key, which the service makes its one secret."""
+        the key, its memory and CPU limits and its key, which the service makes its one secret. Core's alone also names its
+        write-lock secret in "secrets" (write_lock_ref), unless write_lock is False."""
         import base64
         name = self.host.instance(app, version)
         runner = self.mine["images"].get(name)
@@ -548,6 +625,8 @@ class Swarm:
         env.pop("OAP_API_KEY", None)
         env["OAP_RUNNER_CODE"] = "%s/%s/%s" % ((runner.get("code_path") or "").rstrip("/"), app, version)
         env["OAP_RUNNER_DATA"] = runner.get("data_path") or "/data"
+        lock = self.write_lock_ref(app) if write_lock else None
+        env = self.write_lock_env(app, env, lock is not None)
         body = {"version": version, "image": runner["image"], "env": env, "memory_mb": limits["memory_mb"],
                 "cpus": self.cpus(), "replicas": 1, "api_key_base64": base64.b64encode(key.encode()).decode()}
         check = self.healthcheck_v1(app, version, env)
@@ -555,6 +634,8 @@ class Swarm:
             # Sent with every PUT, install or update: lablynxone-api applies it at the create too, so
             # no second PUT follows a create (the same body twice makes /v1 make the key's secret again, which fails).
             body["healthcheck"] = check
+        if lock:
+            body["secrets"] = [lock]
         return body
 
     def service_v1(self, verb, unit):
@@ -568,7 +649,8 @@ class Swarm:
                 return failed("the version has no key to run with")
             for step in [w for w in self.mine["waiting"] if w.get("app") == app and w.get("do") in ("v1_stop", "v1_remove")]:
                 self.mine["waiting"].remove(step)     # a stop still waiting must not stop the version once it is started again
-            if verb == "restart" and self.mine["current"].get(app) == version:
+            if verb == "restart" and self.mine["current"].get(app) == version and app not in self.notices:
+                # a Core that started without its write-lock secret is made again on a restart, so the secret is attached
                 self.client.stop(app)
                 self.client.start(app)
             else:
@@ -578,7 +660,9 @@ class Swarm:
                 # running is not sent twice: /v1 makes the key's secret again for it, which it cannot, and answers as away.
                 same = self.mine["current"].get(app) == version and self.mine["bodies"].get(app) == digest
                 if not (same and self.client.state(app) == "running"):
-                    self.client.put_app(app, body)
+                    body = self.send_core_aware(app, lambda lock: self.body_v1(app, version, key, everything, lock),
+                                                lambda b: self.client.put_app(app, b))
+                    digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
                 self.mine["bodies"][app] = digest
             was = self.mine["current"].get(app)
             if was and was != version:
@@ -624,7 +708,8 @@ class Swarm:
             print("%s: %s did not take; Swarm undid the update itself and %s kept serving" % (app, version, old))
             return done()
         try:
-            self.client.put_app(app, body)
+            body = self.send_core_aware(app, lambda lock: self.body_v1(app, old, key, everything, lock),
+                                        lambda b: self.client.put_app(app, b))
         except prov.Away as e:
             print("%s: %s could not be put back yet; Swarm runs it if it undid the update itself: %s" % (app, old, e))
             return failed("waiting: %s" % e)
@@ -649,7 +734,8 @@ class Swarm:
         if secret not in held:
             held.append(secret)
             self.host.save()
-        self.client.put_service(app, name, self.spec(app, version, secret, everything))
+        self.send_core_aware(app, lambda lock: self.spec(app, version, secret, everything, lock),
+                             lambda s: self.client.put_service(app, name, s))
         for old in [s for s in held if s != secret]:
             self.remove_secret(app, name, old)
         return done()

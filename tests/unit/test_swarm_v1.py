@@ -21,7 +21,7 @@ from oap_host import package as host_package
 from oap_host import provisioner as prov
 from oap_host import swarm as swarm_mod
 from oap_host.host import Host
-from provisioner_stand_in import CODE_PATH, CODE_VOLUME, CREDENTIAL, DATA_PATH, MASTER_KEY_FILE, RELAY, SERVER
+from provisioner_stand_in import CODE_PATH, CODE_VOLUME, CREDENTIAL, DATA_PATH, MASTER_KEY_FILE, RELAY, SERVER, WRITE_LOCK_ENV, write_lock_problem
 from test_swarm_units import FILES, KINDS
 
 TAG = "6f574132ca9c"
@@ -55,6 +55,7 @@ class ApiV1:
         # .away: (METHOD, rest) answered 503; .refuse: answered 409; .secret_clash: a PUT that brings the same key again
         # for a service that has it answers 500, because the key's secret oap-app-{app}-key-<hash> exists already.
         self.away, self.refuse, self.secret_clash = set(), set(), False
+        self.stack_secrets = {}     # the stack's own secrets, name -> value (Core's write-lock credential among them)
         # .never_starts: versions whose task exits at once, so Swarm undoes the update and the old spec runs again
         # (sample-app 1.2.2, task 776 run 20); .updating: how many GETs after a PUT still show Swarm updating;
         # .record_puts counts PUT .../dns.
@@ -93,8 +94,14 @@ class ApiV1:
         if rest == "" and method == "PUT":
             if self.secret_clash and have and have["spec"].get("api_key_base64") == body.get("api_key_base64"):
                 return 500, {"detail": "llxswarm: Internal Server Error"}
-            if set(body) - {"healthcheck"} != BODY_KEYS:
+            if set(body) - {"healthcheck", "secrets"} != BODY_KEYS:
                 return 422, {"message": "the body must have exactly %s, and healthcheck may be added" % sorted(BODY_KEYS)}
+            if "secrets" in body:
+                why = write_lock_problem(app, body["secrets"], "10001:10001", self.stack_secrets, body.get("env"))
+                if why:
+                    return 422, {"message": why}
+            elif WRITE_LOCK_ENV in (body.get("env") or {}):
+                return 422, {"message": "only Core's service names the write-lock credential's file, and only with its secret"}
             check = body.get("healthcheck")
             if check is not None:
                 test = check.get("test") if isinstance(check, dict) else None
