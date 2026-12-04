@@ -224,11 +224,17 @@ def test_the_real_map_records_john_jones_s_four_rulings():
     assert {k: r[k]["decision"] for k in r} == {"R28": "compares", "R42": "does_not_compare",
                                                 "R44": "does_not_compare", "R49": "compares"}
     assert all(v["decided_by"] == "John Jones" and v["decided_at"] == "2026-12-03" and "1211" in v["source"] for v in r.values())
-    # until v38 is approved the replacements block the release and the check names them
+    # #103 v38, the replacement for R28 and R49, is approved by John Jones (2026-12-03, Home task 1222, question 573)
+    for req in ("R28", "R49"):
+        rep = r[req]["replacement"]
+        assert (rep["spec"], rep["status"], rep["approved_by"]) == ("#103 v38", "approved", "John Jones")
+        assert rep["approved_at"].startswith("2026-12-03") and "1222" in rep["source"]
     out = C.ruling_refusals(rmap)
-    assert "R111: R28 compares and its replacement (#103 v38) is not approved by John Jones" in out
-    assert "R111: R49 compares and its replacement (#103 v38) is not approved by John Jones" in out
-    assert not any("R42" in o or "R44" in o for o in out if "ruling" in o and "no ruling" in o)
+    assert not any("is not approved by" in o for o in out)
+    # the two ruled not to compare stay full requirements with their checks, in the release
+    for req in ("R42", "R44"):
+        assert rmap["in_release"][req]["checks"] and req not in rmap.get("left_out", {})
+    assert not any("R42" in o or "R44" in o for o in out)
 
 
 def _cmp(tmp_path, fn):

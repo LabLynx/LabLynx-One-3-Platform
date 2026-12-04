@@ -13,19 +13,27 @@
   },
   {
    "requirement": "#103 R42",
-   "state": "partial",
-   "checks": [],
-   "partial": [
-    "tests/unit/test_session_idle.py::test_only_the_activity_signal_moves_the_idle_end_on",
-    "tests/unit/test_session_idle.py::test_the_activity_signal_needs_the_persons_own_session_and_its_csrf_token",
-    "tests/unit/test_session_idle.py::test_the_signal_never_moves_the_total_limit",
-    "tests/unit/test_session_idle.py::test_an_ended_session_gets_one_distinct_answer_and_is_never_served",
-    "tests/unit/test_session_idle.py::test_a_limit_change_is_confirmed_in_a_second_step_that_says_how_many_open_sessions_it_affects",
-    "tests/unit/test_session_idle.py::test_the_starting_settings_are_fifteen_minutes_idle_and_twelve_hours_in_total",
-    "tests/unit/test_signin_rules.py::"
+   "state": "owes",
+   "checks": [
+    "tests/unit/test_sso.py::",
+    "tests/unit/test_signin_rules.py::",
+    "tests/unit/test_signin_binding.py::",
+    "tests/unit/test_signin_one_provider.py::",
+    "tests/unit/test_r111_r22_signin.py::",
+    "tests/unit/test_session_idle.py::",
+    "tests/unit/test_r111_a36_keys_and_cookies.py::",
+    "tests/unit/test_admin_api.py::test_a_key_carried_from_an_earlier_product_is_refused_and_never_moves_to_the_oap_form",
+    "tests/unit/test_rate_limit.py::",
+    "tests/unit/test_sso_stack_handoff.py::"
    ],
-   "owed": [],
-   "still_owed": "the rest of R42 (sign-in, keys, rate limits and the other parts this map hasn't traced yet); the product's own pages send the activity signal (#105 R26). Done here: the activity route and the idle clock, session limits and their two-step change, the distinct 'session ended' answer, multi-factor class and fresh sign-in (step 5.9's first pass)."
+   "partial": [],
+   "owed": [
+    "a live sign-in at each supported identity provider, LabLynx OpenSocial included: the fresh-sign-in run (ForceAuthn and never IsPassive; after each limit, after the hourly cleanup, with every cookie deleted and on a first visit, each with the provider's own session still open; the AuthnInstant bounds) passes against the real provider on a live installation, and no provider is recorded as passed before its own run passes. The tests here use only the stand-in provider (tests/saml_idp_local.py)",
+    "#105 R26: the platform's, Core's and the Notebook's pages send the activity signal only on real input and at most once a minute; steady work in each kind of page and in each tab stays signed in, an idle or polling page is signed out at the idle limit, and the page warns before the end. A browser run on a live installation with Core and the Notebook; the server's side (the signal route, the idle and total clocks, the distinct 'session ended' answer) is proved here",
+    "the sign-in moving between the platform's and Core's addresses (#114 R45) on a release installation with and without a stack and on the demo's closed rehearsal copy (#137 R67): one registration at the provider, each address's cookie removed in turn while the other session is live, and both sessions ending together at either limit and on sign-out. A live installation; the stack hand-over against the stand-in provider is proved here (tests/unit/test_sso_stack_handoff.py)",
+    "the lablynxone stack's front counts the published API per credential at 40 a second with a burst of 120 and keeps the per-address flood guard of 200 a second with a burst of 1,000; the front's configuration is the stack's, not this repository's"
+   ],
+   "still_owed": ""
   },
   {
    "requirement": "#103 R72",
@@ -366,7 +374,7 @@
   },
   {
    "requirement": "#103 R111",
-   "state": "owes",
+   "state": "checked",
    "checks": [
     "tests/unit/test_oap_release_check.py::test_rulings_complete_with_an_approved_replacement_pass",
     "tests/unit/test_oap_release_check.py::test_an_item_with_no_ruling_is_named",
@@ -390,10 +398,7 @@
     "tests/unit/test_oap_release_check.py::test_the_real_map_lists_every_comparison_r111_names_and_blocks_each_undecided_one"
    ],
    "partial": [],
-   "owed": [
-    "John Jones's approval of #103 v38 (the 3-only replacements for R28 and R49)",
-    "John Jones's decision by name on each of the 43 comparisons R111 lists (now 'undecided' in 'comparisons'): an approved 3-only replacement or an approved move"
-   ],
+   "owed": [],
    "still_owed": ""
   },
   {
@@ -868,9 +873,8 @@
   },
   {
    "requirement": "#103 A36",
-   "state": "partial",
-   "checks": [],
-   "partial": [
+   "state": "owes",
+   "checks": [
     "tests/unit/test_r111_a36_keys_and_cookies.py::test_a_key_works_raw_and_as_bearer",
     "tests/unit/test_r111_a36_keys_and_cookies.py::test_the_table_holds_no_key_text",
     "tests/unit/test_r111_a36_keys_and_cookies.py::test_nothing_is_accepted_through_the_migrated_hash",
@@ -883,12 +887,21 @@
     "tests/unit/test_sso.py::test_signed_assertion_signs_the_person_in",
     "tests/unit/test_sso.py::test_forged_signature_is_refused",
     "tests/unit/test_sso.py::test_expired_assertion_is_refused",
-    "tests/unit/test_rate_limit.py::test_the_61st_request_in_a_second_answers_429"
+    "tests/unit/test_rate_limit.py::test_the_61st_request_in_a_second_answers_429",
+    "tests/unit/test_r111_a36_keys_and_cookies.py::test_a_key_carried_in_the_earlier_form_is_refused_and_the_row_stays_as_it_was",
+    "tests/unit/test_r111_a36_keys_and_cookies.py::test_the_refusal_of_a_carried_key_is_recorded_without_the_key",
+    "tests/unit/test_admin_api.py::test_a_key_carried_from_an_earlier_product_is_refused_and_never_moves_to_the_oap_form",
+    "tests/unit/test_session_idle.py::",
+    "tests/unit/test_signin_rules.py::",
+    "tests/unit/test_sso_stack_handoff.py::"
    ],
-   "owed": [],
-   "still_owed": [
-    "the platform still accepts a key carried in the earlier form at first use (oap/auth/apikeys.py, legacy-bcrypt), so 3's own refusal tests (test_a_key_carried_in_the_earlier_form_is_refused_and_the_row_stays_as_it_was and test_the_refusal_of_a_carried_key_is_recorded_without_the_key in tests/unit/test_r111_a36_keys_and_cookies.py) fail; the code must change to refuse it, and test_admin_api.py::test_a_key_carried_from_2x_works_and_moves_to_the_oap_form must go with it"
-   ]
+   "partial": [],
+   "owed": [
+    "a live sign-in at each supported identity provider, LabLynx OpenSocial included: the fresh-sign-in run (ForceAuthn and never IsPassive; after each limit, after the hourly cleanup, with every cookie deleted and on a first visit, each with the provider's own session still open; the AuthnInstant bounds) passes against the real provider on a live installation, and no provider is recorded as passed before its own run passes. The tests here use only the stand-in provider (tests/saml_idp_local.py)",
+    "#105 R26: the platform's, Core's and the Notebook's pages send the activity signal only on real input and at most once a minute; steady work in each kind of page and in each tab stays signed in, an idle or polling page is signed out at the idle limit, and the page warns before the end. A browser run on a live installation with Core and the Notebook; the server's side (the signal route, the idle and total clocks, the distinct 'session ended' answer) is proved here",
+    "the sign-in moving between the platform's and Core's addresses (#114 R45) on a release installation with and without a stack and on the demo's closed rehearsal copy (#137 R67): one registration at the provider, each address's cookie removed in turn while the other session is live, and both sessions ending together at either limit and on sign-out. A live installation; the stack hand-over against the stand-in provider is proved here (tests/unit/test_sso_stack_handoff.py)"
+   ],
+   "still_owed": ""
   },
   {
    "requirement": "#103 A81",
@@ -896,6 +909,55 @@
    "checks": [
     "tests/unit/test_signup.py::",
     "tests/unit/test_r111_a81_home_team.py::"
+   ],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R44",
+   "state": "owes",
+   "checks": [
+    "tests/unit/test_read_only_every_write_route.py::",
+    "tests/unit/test_read_only_reads.py::",
+    "tests/unit/test_admin_api.py::test_write_policy_switch_and_read_only_refusal",
+    "tests/unit/test_admin_api.py::test_a_banner_sent_to_the_write_policy_is_kept_as_a_note_and_the_banner_texts_do_not_change",
+    "tests/unit/test_smoke_api.py::test_read_only_mode",
+    "tests/unit/test_team_archive.py::test_read_only_refuses_a_sysadmin_who_is_not_write_exempt_and_not_one_who_is",
+    "tests/unit/test_r96_admin_sessions.py::test_ending_sessions_works_on_a_read_only_installation_and_other_writes_do_not",
+    "tests/unit/test_v17_review_findings.py::test_a_ticket_is_redeemed_in_read_only_mode_and_opens_a_session",
+    "tests/unit/test_v17_review_findings.py::test_redeeming_in_read_only_mode_writes_only_the_spending_the_session_and_its_audit_row",
+    "tests/unit/test_v17_review_findings.py::test_read_only_mode_still_refuses_the_same_keys_other_writes",
+    "tests/unit/test_access_recording.py::test_the_route_works_in_read_only_mode",
+    "tests/unit/test_access_recording.py::test_read_only_mode_still_records_and_still_refuses_when_it_cant",
+    "tests/unit/test_write_lock.py::test_read_only_asked_for_under_the_lock_is_turned_on_when_it_ends",
+    "tests/unit/test_r119_r120_rights.py::test_r119_read_only_refuses_a_rights_change_for_everyone_write_exempt_included",
+    "tests/unit/test_r119_r120_rights.py::test_r119_read_only_refuses_the_require_setting_for_everyone",
+    "tests/unit/test_r119_r120_rights.py::test_r120_a_team_admin_changes_the_switch_others_cant_and_read_only_refuses_everyone",
+    "tests/unit/test_review_mediums.py::test_an_exempt_person_is_refused_under_read_only_when_acted_for",
+    "tests/unit/test_review_mediums.py::test_the_same_person_still_writes_in_person_under_read_only",
+    "tests/unit/test_admin_api_gaps.py::test_revoking_is_refused_on_a_read_only_installation"
+   ],
+   "partial": [],
+   "owed": [
+    "R44 and R114 (8): the access-grant routes (POST /api/v2/oap/access-grants, /{id}/approval and /{id}/end) are among R44's exceptions, but today read-only refuses them for an account that isn't write_exempt (oap/api/deps.py _read_only_refusal has no exception for them); the code and a test that they work under read-only are owed",
+    "R44 and R115 (3): on a new LabLynx OAP that is both locked and read-only, Core, the Notebook and the two sealed records are installed and approved through the routes R115 (3) marks open, X-28 replaces only Core's or the Notebook's own key, and another package, an unlisted version and an unlisted permission are refused (needs the two sealed records, which aren't held yet; R115 owes the same)",
+    "#137 R73 (3): the return on isolated copies with read-only already on, turned on by the stop, and turned on with no decision by name (the migration's step, on the demo's rehearsal copies)"
+   ],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R49",
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_files_exports.py::test_record_exports_csv_json_pdf_zip_eln",
+    "tests/unit/test_files_exports.py::test_list_export_and_sync_limit",
+    "tests/unit/test_files_exports.py::test_export_roundtrips_through_import",
+    "tests/unit/test_files_exports.py::test_csv_import_and_refusals",
+    "tests/unit/test_files_exports.py::test_export_queue_renders_through_the_worker",
+    "tests/unit/test_r111_a43_pdf_content.py::",
+    "tests/unit/test_pdf_writer.py::",
+    "tests/unit/test_pdfa.py::"
    ],
    "partial": [],
    "owed": [],
