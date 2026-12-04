@@ -105,8 +105,9 @@ def test_team_tag_rename_refused_merge_and_delete(client, world):
     assert [t["tag"] for t in client.get("/api/v2/experiments/%d/tags" % e1, headers=h).json()] == ["ttg-renamed"]
     found = client.get("/api/v2/experiments", params={"tags": ["ttg-renamed"]}, headers=h).json()
     assert any(x["id"] == e1 for x in found)                         # the tag filter follows the rename
-    # the earlier product's q does not match tags (proved on 2.x), so the rename is not found through q
-    assert not any(x["id"] == e1 for x in client.get("/api/v2/experiments", params={"q": "ttg-renamed"}, headers=h).json())
+    # q searches tags (#103 R48), so the renamed tag is found through q and the old name no longer is
+    assert any(x["id"] == e1 for x in client.get("/api/v2/experiments", params={"q": "ttg-renamed"}, headers=h).json())
+    assert not any(x["id"] == e1 for x in client.get("/api/v2/experiments", params={"q": "ttg-old"}, headers=h).json())
     r = client.patch("/api/v2/teams/%d/tags/%d" % (A, tags["ttg-old"]), json={"tag": "ttg-target"},
                      headers=world.h("admin"))
     assert r.status_code == 400                                      # onto an existing tag: refused, not merged

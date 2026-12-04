@@ -146,6 +146,13 @@ def test_the_extended_search_never_finds_a_record_by_a_value_the_reader_cant_see
     assert found('extrafield."Plain":7') == {hidden, shown}           # a value that copies nothing stays findable
     assert found('"R117 test"') == {hidden, shown}                    # and the visible text finds both
 
+    def found_q(word):                                                # #103 R48: q reaches extra-field values as well
+        r = client.get("/api/v2/experiments", params={"q": word, "limit": 200}, headers=world.h("alice"))
+        assert r.status_code == 200, r.text
+        return {x["id"] for x in r.json()} & {hidden, shown}
+    assert found_q("8642") == {shown}                                 # so q never finds a value the reader can't see
+    assert found_q("R117 TEST") == {hidden, shown}
+
 
 def test_where_found_never_says_a_word_is_in_a_field_the_reader_cant_see(client, world, pool):
     secret = _id(client.post("/api/v2/items", json={"title": "R117 wf", "canread": json.dumps({"base": 10})},
