@@ -101,6 +101,21 @@ def test_a_sign_in_without_the_multi_factor_class_is_refused_and_makes_no_sessio
         assert tx.val("SELECT count(*) FROM oap.sessions") == before
 
 
+def test_a_sign_in_without_multi_factor_is_kept_as_a_refused_try(app, idp, pool):
+    """#103 R95 (3): the refused sign-in is recorded as a refused try (R108), by source address, never by who it named."""
+    from oap.audit import refused
+    with pool.tx(readonly=True) as tx:
+        top = tx.val("SELECT coalesce(max(id), 0) FROM oap.refused_tries")
+    b = browser(app)
+    req = start(b)
+    r = finish(b, idp, req.get("ID"), authn_class=PASSWORD_TRANSPORT)
+    assert r.status_code == 403 and "multi-factor" in r.json()["message"], r.text
+    with pool.tx(readonly=True) as tx:
+        rows = [dict(x) for x in tx.all("SELECT * FROM oap.refused_tries WHERE id > :t ORDER BY id", t=top)]
+    assert [x["kind"] for x in rows] == [refused.KIND_SIGNIN]
+    assert rows[0]["who_kind"] == "source" and rows[0]["route"].startswith("POST /auth/saml/")
+
+
 def test_an_empty_setting_never_turns_the_check_off(cfg, idp):
     from oap.main import create_app
     a = create_app(dataclasses.replace(cfg, saml_mfa_classes="   "))
