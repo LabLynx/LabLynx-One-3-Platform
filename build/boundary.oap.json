@@ -590,6 +590,7 @@
     "host/oap_host/package.py",
     "host/oap_host/provisioner.py",
     "host/oap_host/relay.py",
+    "host/oap_host/stack_update.py",
     "host/oap_host/store.py",
     "host/oap_host/swarm.py",
     "host/oap_host/units.py"
