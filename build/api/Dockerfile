@@ -62,7 +62,7 @@ COPY oap/ /opt/lablynx/oap/oap/
 # every layer, already lacks the held files, catalog entries and marked hooks, and the version is checked there. The
 # old step that copied the held work in and removed it in a later layer is gone (#114 R48 (4)). A demo-site build
 # stages without --release and keeps it. Only the package oap/ is copied, never the repository's other folders.
-COPY build/api/entry.sh /usr/local/bin/lablynxone-api-entry
+COPY --chmod=0755 build/api/entry.sh /usr/local/bin/lablynxone-api-entry
 # No 2.x migration tool, store or allow-list is in this image (#114 R48 (3); release step 3.4): 2.x to 3.x migration
 # is a separate tool and project, outside LabLynx OAP's release.
 

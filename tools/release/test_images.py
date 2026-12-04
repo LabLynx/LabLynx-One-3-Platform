@@ -63,6 +63,18 @@ def imported_files(path, src, pkgs):
     return out
 
 
+def start_programs(dockerfile):
+    """The first word of each ENTRYPOINT and CMD (JSON or shell form), outside HEALTHCHECK lines."""
+    out = []
+    for line in dockerfile.splitlines():
+        w = line.strip().split(None, 1)
+        if len(w) == 2 and w[0] in ("ENTRYPOINT", "CMD"):
+            arg = w[1].strip()
+            first = json.loads(arg)[0] if arg.startswith("[") else arg.split()[0]
+            out.append(first)
+    return out
+
+
 CTX_TOOL = os.path.join(TOOLS, "image_context.py")
 LAYER_TOOL = os.path.join(TOOLS, "layer_check.py")
 ID = ["-c", "user.name=test", "-c", "user.email=test@example.invalid"]
@@ -273,6 +285,27 @@ class Real(Base):
                         self.assertTrue(any(t in staged for t in target),
                                         "%s: %s imports %s, which is not on the list" % (name, f, " or ".join(target)))
         self.assertGreater(n, 0)
+
+    def test_real_start_programs_are_executable(self):
+        # 2026-12-03: the api image's ENTRYPOINT was copied from build/api/entry.sh, committed without its executable
+        # bit, and the container could not start ("OCI runtime create failed"). A program an image starts directly
+        # that a COPY puts there must be copied with --chmod=0755.
+        n = 0
+        for bpath in BOUNDARIES:
+            _, imgs = L.load_images(os.path.join(REPO, bpath))
+            for name, spec in imgs.items():
+                text = readb(os.path.join(REPO, spec["dockerfile"])).decode()
+                for prog in start_programs(text):
+                    for line in text.splitlines():
+                        w = line.split()
+                        if w[:1] == ["COPY"] and w[-1] == prog:
+                            n += 1
+                            self.assertIn("--chmod=0755", w, "%s starts %s, copied without --chmod=0755" % (name, prog))
+        self.assertGreater(n, 0)
+
+    def test_start_program_check_bites(self):
+        text = 'FROM x\nCOPY build/api/entry.sh /usr/local/bin/e\nENTRYPOINT ["/usr/local/bin/e"]\nCMD ["uvicorn"]\n'
+        self.assertEqual(start_programs(text), ["/usr/local/bin/e", "uvicorn"])
 
     def test_import_check_bites(self):
         repo = {"oap/__init__.py", "oap/db/__init__.py", "oap/db/lockwait.py", "oap/people/handover.py"}
