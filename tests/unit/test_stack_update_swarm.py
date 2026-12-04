@@ -1,0 +1,227 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
+# TARGETS: none (the Swarm driver is given a recording stand-in for the docker command; nothing is run on any server)
+"""The update procedure's Swarm driver (host/oap_host/stack_update.py, SwarmDriver), against a recording stand-in for
+the docker command that keeps a small Swarm's state (services, images, replicas, volumes as scratch folders, one-off
+tasks and their exit codes). It proves what the driver asks of Swarm, which the end-to-end tests
+(test_stack_update.py) cannot see:
+
+  * every command names only the stack's own services and volumes, and the applications the plan names;
+  * Swarm is never left to roll a service back or carry on past a failed task by itself (R68 (5)): every image move
+    carries --update-failure-action pause;
+  * the platform's steps run as one-off tasks of the API image with the database owner's secret file (a clean restore
+    remakes the whole schema), and the data change runs as the API's own account; the Host writes no database address;
+  * the maintenance page file is written into the routes volume when the update closes and removed when it reopens;
+  * a failed health check moves every changed service back to its earlier image.
+"""
+import json
+import os
+
+import pytest
+
+import stack_update_world  # noqa: F401  (puts host/ on the path)
+from oap_host import stack_update as SU
+
+STACK = "lablynxone"
+OLD = {s: "lablynx/lablynxone-%s@sha256:%s" % ("host" if s == "relay" else s, c * 64)
+       for s, c in (("api", "1"), ("worker", "2"), ("admin", "3"), ("host", "4"), ("relay", "4"), ("front", "5"),
+                    ("db", "6"))}
+OLD["backup"] = OLD["db"]
+OLD["backup-nightly"] = OLD["api"]
+NEW = dict(OLD, api="lablynx/lablynxone-api@sha256:" + "a" * 64, worker="lablynx/lablynxone-worker@sha256:" + "b" * 64,
+           **{"backup-nightly": "lablynx/lablynxone-api@sha256:" + "a" * 64})
+
+
+class R:
+    def __init__(self, rc=0, out="", err=""):
+        self.returncode, self.stdout, self.stderr = rc, out, err
+
+
+class FakeSwarm:
+    def __init__(self, tmp, fail_health=False):
+        self.calls, self.tasks, self.fail_health = [], [], fail_health
+        self.svcs = {"%s_%s" % (STACK, s): {"image": img, "replicas": 1} for s, img in OLD.items()}
+        self.svcs["srv1-lablynx-one--3.0.3"] = {"image": "lablynx/runner-python@sha256:" + "c" * 64, "replicas": 1}
+        self.vols = {}
+        for v in ("oap-files-1-0-0", "db-data-1-0-0", "host-routes", "update-sets", "update-shared", "app-one-data"):
+            os.makedirs(os.path.join(tmp, v))
+            self.vols["%s_%s" % (STACK, v)] = os.path.join(tmp, v)
+        self.task_state = {}
+
+    def __call__(self, argv, **kw):
+        assert argv[0] == "docker"
+        a = argv[1:]
+        self.calls.append(a)
+        if a[:2] == ["service", "ls"]:
+            return R(out="\n".join(n for n in self.svcs if n.startswith(STACK + "_")))
+        if a[:2] == ["service", "inspect"]:
+            s = self.svcs[a[2]]
+            spec = {"TaskTemplate": {"ContainerSpec": {"Image": s["image"], "Env": [
+                "OAP_ENV_FILE=/run/secrets/oap.env",
+                "OAP_DATABASE_URL=postgresql://oap_rt@db:5432/lablynx_one?sslmode=verify-full&sslrootcert=/etc/oap/db-tls/ca.crt",
+                "OAP_DATABASE_PASSWORD_FILE=/run/secrets/lablynxone_db_password"],
+                "Secrets": [{"SecretName": "lablynxone_db_runtime_password", "File": {"Name": "lablynxone_db_password"}}],
+                "Configs": [{"ConfigName": "lablynxone_db_tls_ca", "File": {"Name": "/etc/oap/db-tls/ca.crt"}}]},
+                "Networks": [{"Target": "lablynxone_db"}, {"Target": "lablynxone_edge"}]}}
+            return R(out=json.dumps([{"Spec": spec}]))
+        if a[:2] == ["service", "scale"]:
+            name, n = a[-1].split("=")
+            self.svcs[name]["replicas"] = int(n)
+            return R()
+        if a[:2] == ["service", "update"]:
+            self.svcs[a[-1]]["image"] = a[a.index("--image") + 1]
+            return R()
+        if a[:2] == ["service", "ps"]:
+            name = a[2]
+            if name in self.task_state:
+                return R(out=self.task_state[name])
+            on = self.svcs[name]["replicas"] > 0
+            if "-q" in a:
+                return R(out="task1" if on else "")
+            return R(out="Running 3 seconds ago" if on else "")
+        if a[:2] == ["service", "rm"]:
+            self.task_state.pop(a[2], None)
+            return R()
+        if a[:2] == ["service", "create"]:
+            return self.create(a[2:])
+        if a[:2] == ["volume", "inspect"]:
+            name = a[-1]
+            if name not in self.vols:
+                return R(1, err="no such volume")
+            return R(out=self.vols[name])
+        if a[:2] == ["volume", "create"]:
+            return R()
+        raise AssertionError("unexpected docker call: %s" % a)
+
+    def create(self, a):
+        flags, pos, i = [], [], 0
+        while i < len(a):
+            if a[i].startswith("--") and "=" in a[i]:
+                flags.append((a[i], None))
+                i += 1
+            elif a[i].startswith("--"):
+                flags.append((a[i], a[i + 1]))
+                i += 2
+            else:
+                pos = a[i:]
+                break
+        name = dict(flags)["--name"]
+        image, argv = pos[0], pos[1:]
+        self.tasks.append({"flags": flags, "image": image, "argv": argv})
+        code = 0
+        shared = self.vols[STACK + "_update-shared"]
+        if "platform-step" in argv:
+            step = argv[argv.index("platform-step") + 1]
+            word, _, arg = step.partition(":")
+            answer = {"read-only-state": {"read_only": False}, "counts": {"teams": 3},
+                      "db-sums": {"tables": {"teams": "x"}, "schema": "s"},
+                      "folder-tree": {"tree_sha256": "b" * 64, "entries": 1}}.get(word)
+            if word == "part-check":
+                answer = {"name": arg, "sha256": "e" * 64, "size": 1, "tree_sha256": "b" * 64, "entries": 1}
+            if answer is not None:
+                with open(os.path.join(shared, ("part-%s.json" % arg) if word == "part-check" else word + ".json"), "w") as fh:
+                    json.dump(answer, fh)
+        if argv[:2] == ["python", "-c"] and "readyz" in argv[2] and self.fail_health \
+                and self.svcs[STACK + "_api"]["image"] == NEW["api"]:
+            code = 1
+        self.task_state[name] = "Complete 1 second ago|" if code == 0 else "Failed 1 second ago|task: non-zero exit (%d)" % code
+        return R()
+
+
+def plan(**extra):
+    p = {"update_id": "u-swarm-1", "approved_by": "John Jones (test)", "downtime_notice": "Planned downtime.",
+         "starting_versions": ["1.0.0"], "from": {"version": "1.0.0", "images": dict(OLD, **{"one": "lablynx/runner-python@sha256:" + "c" * 64})},
+         "to": {"version": "1.0.1", "images": dict(NEW, **{"one": "lablynx/runner-python@sha256:" + "c" * 64})},
+         "folders": ["one"], "app_services": {"one": "srv1-lablynx-one--3.0.3"},
+         "volumes": {"one": "lablynxone_app-one-data"}}
+    p.update(extra)
+    return p
+
+
+def run(tmp_path, fail_health=False):
+    fake = FakeSwarm(str(tmp_path / "vols"), fail_health=fail_health)
+    p = plan()
+    d = SU.SwarmDriver(STACK, volumes=p["volumes"], apps=p["app_services"], run=fake, sleep=lambda s: None)
+    d.maintenance_seen = []
+    real = d.maintenance
+
+    def seen(on, notice):
+        real(on, notice)
+        d.maintenance_seen.append(os.path.exists(os.path.join(fake.vols[STACK + "_host-routes"], "maintenance.html")))
+    d.maintenance = seen
+    code = SU.Update(d, str(tmp_path / "state"), log=lambda *_: None).run(p)
+    return fake, d, code
+
+
+def test_the_driver_names_only_the_stacks_own_services_and_volumes(tmp_path):
+    fake, _d, code = run(tmp_path)
+    assert code == 0
+    for c in fake.calls:
+        for word in c:
+            for name in (w for w in word.replace(",", " ").replace("=", " ").split() if "_" in w or "--" in w):
+                if name.startswith(("lablynxone", "srv1-lablynx-one--", "--", "/", "{{", "label", "com.", "source",
+                                    "target", "OAP_", "postgresql", "lablynx/")):
+                    continue
+                raise AssertionError("a name outside the stack: %s in %s" % (name, c))
+
+
+def test_swarm_never_rolls_back_or_carries_on_by_itself(tmp_path):
+    fake, _d, _code = run(tmp_path)
+    moves = [c for c in fake.calls if c[:2] == ["service", "update"]]
+    assert moves and all(c[c.index("--update-failure-action") + 1] == "pause" for c in moves)
+    assert all("--rollback-parallelism" in c for c in moves)
+
+
+def test_platform_steps_run_as_the_owner_and_the_data_change_as_the_api(tmp_path):
+    fake, _d, _code = run(tmp_path)
+    steps = [t for t in fake.tasks if "platform-step" in t["argv"]]
+    mig = [t for t in fake.tasks if t["argv"][-1:] == ["migrate"]]
+    assert steps and len(mig) == 1
+    for t in steps:
+        env = [v for k, v in t["flags"] if k == "--env"]
+        # the Host hands over only the owner's secret file; the platform's step uses it on its own address
+        assert "OAP_STEP_OWNER_PASSWORD_FILE=/run/secrets/lablynxone_db_owner_password" in env, env
+        assert any(v.startswith("source=lablynxone_db_password,") for k, v in t["flags"] if k == "--secret")
+    env = [v for k, v in mig[0]["flags"] if k == "--env"]
+    assert any(e.startswith("OAP_DATABASE_URL=postgresql://oap_rt@") for e in env)
+    assert mig[0]["image"] == NEW["api"]
+    # the earlier version's code backs up, the next version's code checks and ends
+    backups = [t for t in steps if t["argv"][t["argv"].index("platform-step") + 1].startswith(("backup:", "folder-backup:"))]
+    assert backups and all(t["image"] == OLD["api"] for t in backups)
+    ends = [t for t in steps if t["argv"][t["argv"].index("platform-step") + 1].startswith("update-end:")]
+    assert [t["image"] for t in ends] == [NEW["api"]]
+    for t in steps:
+        mounts = [v for k, v in t["flags"] if k == "--mount"]
+        assert "type=volume,source=lablynxone_update-sets,target=/var/lib/oap-backups" in mounts
+        assert "type=volume,source=lablynxone_oap-files-1-0-0,target=/var/lib/oap" in mounts
+
+
+def test_everything_that_writes_stops_and_the_maintenance_page_comes_and_goes(tmp_path):
+    fake, d, code = run(tmp_path)
+    assert code == 0
+    stopped = [c[-1].split("=")[0] for c in fake.calls if c[:2] == ["service", "scale"] and c[-1].endswith("=0")]
+    for s in ("worker", "backup", "backup-nightly", "host", "relay", "admin", "api"):
+        assert STACK + "_" + s in stopped
+    assert "srv1-lablynx-one--3.0.3" in stopped
+    assert STACK + "_db" not in stopped and STACK + "_front" not in stopped
+    assert stopped.index(STACK + "_worker") < stopped.index(STACK + "_api")
+    assert d.maintenance_seen == [True, False]
+    assert fake.svcs[STACK + "_api"]["image"] == NEW["api"] and fake.svcs[STACK + "_worker"]["image"] == NEW["worker"]
+    assert all(s["replicas"] == 1 for s in fake.svcs.values())
+
+
+def test_a_failed_health_check_moves_every_changed_service_back(tmp_path):
+    fake, d, code = run(tmp_path, fail_health=True)
+    assert code == 1
+    restores = [t for t in fake.tasks if "platform-step" in t["argv"] and "restore-clean" in " ".join(t["argv"])]
+    assert len(restores) == 1 and restores[0]["image"] == OLD["api"]
+    assert {s: fake.svcs[STACK + "_" + s]["image"] for s in OLD} == OLD
+    assert all(s["replicas"] == 1 for s in fake.svcs.values())
+    assert d.maintenance_seen == [True, False]
+
+
+def test_a_plan_cannot_point_the_driver_at_another_stacks_volume():
+    with pytest.raises(SU.Refused):
+        SU.SwarmDriver(STACK, volumes={"files": "otherstack_oap-files"})
+    with pytest.raises(SU.Refused):
+        SU.SwarmDriver(STACK, apps={"api": "lablynxone_api"})
