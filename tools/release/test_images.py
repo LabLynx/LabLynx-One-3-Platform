@@ -31,6 +31,38 @@ else:                                                                       # Pr
 sys.path.insert(0, TOOLS)
 import imagelib as L  # noqa: E402
 
+def imported_files(path, src, pkgs):
+    """The modules a Python file imports from its own packages (pkgs), as (module.py, module/__init__.py) pairs.
+    Imports anywhere in the file count, inside functions too. A name that is an attribute rather than a module gives
+    a pair no repository file matches; callers keep only pairs that name a committed file."""
+    import ast
+    here = path.split("/")[:-1]
+    out = []
+
+    def pair(parts):
+        p = "/".join(parts)
+        return (p + ".py", p + "/__init__.py")
+
+    for node in ast.walk(ast.parse(src, path)):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                parts = a.name.split(".")
+                if parts[0] in pkgs:
+                    out += [pair(parts[:i]) for i in range(1, len(parts) + 1)]
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                base = here[:len(here) - (node.level - 1)] if node.level > 1 else list(here)
+            elif node.module and node.module.split(".")[0] in pkgs:
+                base = []
+            else:
+                continue
+            mod = base + (node.module.split(".") if node.module else [])
+            if node.module:
+                out += [pair(mod[:i]) for i in range(len(base) + 1, len(mod) + 1)]
+            out += [pair(mod + [a.name]) for a in node.names if a.name != "*"]
+    return out
+
+
 CTX_TOOL = os.path.join(TOOLS, "image_context.py")
 LAYER_TOOL = os.path.join(TOOLS, "layer_check.py")
 ID = ["-c", "user.name=test", "-c", "user.email=test@example.invalid"]
@@ -206,6 +238,53 @@ class Real(Base):
                 text = readb(os.path.join(REPO, spec["dockerfile"])).decode()
                 self.assertEqual(L.dockerfile_reasons(name, spec, text, bi), [])
         self.assertGreater(n, 0)
+
+    def test_real_lists_take_every_file_of_a_copied_folder(self):
+        # 2026-12-03: 33 Platform files written after the lists were approved (oap/db/lockwait.py, eight migrations, ...)
+        # were never added to the api and worker lists; both images were built without them and the worker stopped at
+        # start ("cannot import name 'lockwait' ... circular import"). A list that copies a folder must name all of it;
+        # held work stays on the list and is taken out while staging (strip_holds), so it is no exception here.
+        tracked = run("git", "-C", REPO, "ls-files").stdout.split()
+        for bpath in BOUNDARIES:
+            _, imgs = L.load_images(os.path.join(REPO, bpath))
+            for name, spec in imgs.items():
+                for d in [c["from"] for c in spec.get("copies", []) if c["from"].endswith("/")]:
+                    left = [f for f in tracked if f.startswith(d) and f not in spec["files"]]
+                    self.assertEqual(left, [], "%s copies %s but its list leaves out %s" % (name, d, left))
+
+    def test_real_contexts_import_only_staged_modules(self):
+        # Every Python import inside a staged image that names the image's own package must resolve to a staged file,
+        # including imports written inside functions (the worker loads several only when it starts).
+        clone = os.path.join(self.tmp, "clone-imports")
+        self.assertEqual(run("git", "clone", "-q", REPO, clone).returncode, 0)
+        tracked = set(run("git", "-C", clone, "ls-files").stdout.split())
+        n = 0
+        for bpath in BOUNDARIES:
+            _, imgs = L.load_images(os.path.join(clone, bpath))
+            for name, spec in sorted(imgs.items()):
+                staged = set(spec["files"])
+                pys = [f for f in staged if f.endswith(".py")]
+                pkgs = {f.split("/")[0] for f in pys if "/" in f}
+                for f in sorted(pys):
+                    for target in imported_files(f, readb(os.path.join(clone, f)).decode(), pkgs):
+                        if not any(t in tracked for t in target):
+                            continue            # an attribute, not a module
+                        n += 1
+                        self.assertTrue(any(t in staged for t in target),
+                                        "%s: %s imports %s, which is not on the list" % (name, f, " or ".join(target)))
+        self.assertGreater(n, 0)
+
+    def test_import_check_bites(self):
+        repo = {"oap/__init__.py", "oap/db/__init__.py", "oap/db/lockwait.py", "oap/people/handover.py"}
+        src = "from . import lockwait\n\ndef go():\n    from ..people import handover\n    import oap.db.lockwait\n"
+
+        def missing(listed):
+            return sorted({t for t in imported_files("oap/db/__init__.py", src, {"oap"})
+                           if any(x in repo for x in t) and not any(x in listed for x in t)})
+        self.assertEqual(missing({"oap/__init__.py", "oap/db/__init__.py"}),
+                         [("oap/db/lockwait.py", "oap/db/lockwait/__init__.py"),
+                          ("oap/people/handover.py", "oap/people/handover/__init__.py")])
+        self.assertEqual(missing(repo), [])
 
     def test_real_contexts(self):
         clone = os.path.join(self.tmp, "clone")
