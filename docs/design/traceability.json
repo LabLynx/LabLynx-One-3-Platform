@@ -777,13 +777,14 @@
   },
   {
    "requirement": "#103 R48",
-   "state": "no checks yet",
-   "checks": [],
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_r111_r48_search.py::",
+    "tests/unit/test_search_grammar.py::"
+   ],
    "partial": [],
    "owed": [],
-   "still_owed": [
-    "its approved 3-only test is not written yet"
-   ]
+   "still_owed": ""
   },
   {
    "requirement": "#103 A42",

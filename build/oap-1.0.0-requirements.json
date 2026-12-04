@@ -167,7 +167,7 @@
    "approved_by": "John Jones",
    "approved_at": "2026-12-03",
    "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
-   "replacement": "a 3-only test, to be written (DECISIONS.md)"
+   "replacement": "Replaced by a 3-only test: seeded records with expected id lists for q (title, body, custom id, elabid, date), the bare extended token (also tags and extra-field values), every grammar form, 400 for an unreadable search, and the permission filter before limit and offset; the grammar tests stay beside it."
   },
   "R54": {
    "state": "replaced",
@@ -1006,11 +1006,11 @@
    "note": "Approved 3-only replacement; the test is still to be written."
   },
   "R48": {
-   "checks": [],
-   "still_owed": [
-    "its approved 3-only test is not written yet"
+   "checks": [
+    "tests/unit/test_r111_r48_search.py::",
+    "tests/unit/test_search_grammar.py::"
    ],
-   "note": "Approved 3-only replacement; the test is still to be written."
+   "note": "Replaced by a 3-only test: seeded records with expected id lists for q (title, body, custom id, elabid, date), the bare extended token (also tags and extra-field values), every grammar form, 400 for an unreadable search, and the permission filter before limit and offset; the grammar tests stay beside it."
   },
   "A42": {
    "checks": [],
