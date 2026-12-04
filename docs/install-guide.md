@@ -173,8 +173,21 @@ only to `--to` (mode 600), prints only its number, and names it as the current o
 images. Under the service driver, run it as root with `--to /etc/oap/write-lock/credential`: the file is root's, mode
 600, and the application root step (`oap-app-step.py account`) hands it to Core's instance (`lablynx-one`) alone,
 read-only, as the credential file named by `OAP_WRITE_LOCK_CREDENTIAL_FILE`; no other application's account can read it,
-and Core needn't be installed first. Under the Swarm driver, LimStudio adds it as Core's one read-only secret. Core sends
-it as `Authorization: Bearer <credential>` to `GET` and `PUT /api/v2/oap/installation-write-lock`.
+and Core needn't be installed first. Under the Swarm driver, the Host attaches it: when it makes or changes Core's service
+(`lablynx-one`), and no other application's, it adds one existing Swarm secret, read-only (mode 0400, owned by the
+application's user), at `/run/secrets/oap_write_lock`, and sets `OAP_WRITE_LOCK_CREDENTIAL_FILE` to that path. The Host
+names the secret and never makes, reads or logs its value. The secret's name is `swarm.core_write_lock_secret` in
+`host.json`, by default `<stack>_core_write_lock` (`lablynxone_core_write_lock` for the default stack). Your one step, on
+a Swarm manager, right after the setup command: make the secret from the `--to` file, then remove the file.
+
+    docker secret create lablynxone_core_write_lock <protected file>
+    shred -u <protected file>
+
+Neither command prints the value. If the secret doesn't exist when Core starts, the Host starts Core without it and its
+report says so: Core can't set the lock, so the installation stays locked. Make the secret, then have the Host start Core
+again (a repair or a restart), and it is attached. A Swarm secret never changes, so a replacement credential is a new
+secret under a new name, named in `swarm.core_write_lock_secret`, and Core is started again. Core sends the credential as
+`Authorization: Bearer <credential>` to `GET` and `PUT /api/v2/oap/installation-write-lock`.
 
 Every later use (a replacement, or a lost credential) needs `--grant <number>`, an approved access grant in force whose
 `access.details.command` is `setup-write-lock-credential`, approved by someone other than the operator. Making a

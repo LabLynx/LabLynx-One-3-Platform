@@ -433,6 +433,7 @@ addresses those names hold differ.
 | `relay` | The relay service, as its name and port on each application's network (the stack runs it on port 8719). The name is the relay's own Swarm service name, `<stack>_relay` (for the lablynxone stack, `lablynxone_relay`): a service joined to a network later answers there by that name, and the provisioning service adds no other alias. The runner image's local forwarder carries the application's relay calls there and nowhere else, so the application's relay address is the same under both drivers. |
 | `cpus` | Every application's CPU limit. One CPU when left out. |
 | `app_user` | The one user, never root, that every version of every application runs as. |
+| `core_write_lock_secret`, `stack` | The Swarm secret holding Core's write-lock credential, which the Host attaches read-only to Core's service (`lablynx-one`) and no other, at `/run/secrets/oap_write_lock`. By default `<stack>_core_write_lock`, with `stack` defaulting to `lablynxone`. The Host names it and never reads it; see the install guide's *The write-lock credential*. |
 | `health_wait_seconds`, `dns_wait_seconds`, `poll_seconds` | How long the Host waits for a health check and an address record, and how often it asks. |
 | `commands.web_reload` | Waits for the web front's answer about the route files the Host has just written (below). It exits 0 when the front loaded them and 1, with the reason, when it refused them or did not answer within 60 seconds (`--timeout`). |
 
