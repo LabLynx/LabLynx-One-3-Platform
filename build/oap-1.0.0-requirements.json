@@ -284,7 +284,7 @@
    "approved_by": "John Jones",
    "approved_at": "2026-12-03",
    "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
-   "replacement": "a 3-only test, to be written (DECISIONS.md)"
+   "replacement": "its approved 3-only test, written: see 'checks' of A8"
   },
   "A16": {
    "state": "moved",
@@ -991,11 +991,10 @@
    "note": "Approved 3-only replacement; the test is still to be written."
   },
   "A8": {
-   "checks": [],
-   "still_owed": [
-    "its approved 3-only test is not written yet"
+   "checks": [
+    "tests/unit/test_r111_a8_added_entries.py::"
    ],
-   "note": "Approved 3-only replacement; the test is still to be written."
+   "note": "3-only replacement (R111, task 1222 q573): the contract and the endpoint catalog hold X-01, X-02, X-05, X-06 and WEB-04 with their probes, the running platform serves each route, and every probe the contract names (oap.lookup-reorder, oap.audit-read, oap.team-switch, oap.signout) runs on a scratch platform with its read-back, its refusals and its audit entry. The clause that none of their paths exists in another API compared two systems and is dropped."
   },
   "A84": {
    "checks": [
