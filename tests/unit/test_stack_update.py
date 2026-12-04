@@ -175,6 +175,8 @@ def undone_exactly(w, uid, before, why_word, driver):
     (lambda p: p.update(approved_by=""), "no approval"),
     (lambda p: p.update(downtime_notice=""), "planned downtime"),
     (lambda p: p["to"].update(version="0.9.0"), "does not come after"),
+    (lambda p: (p["from"]["images"].update(host="local/host@sha256:" + "4" * 64),
+                p["to"]["images"].update(host="local/host@sha256:" + "5" * 64)), "Host is updated first"),
 ])
 def test_an_update_that_cannot_be_checked_is_refused_and_nothing_changes(world, change, word):
     before = snapshot(world)

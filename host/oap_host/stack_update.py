@@ -142,6 +142,10 @@ def check_plan(plan):
             why.append("the next state must name the same services as the starting state")
         if t["images"] == f["images"]:
             why.append("the next state is the starting state: nothing to update")
+        moved = {s for s in t["images"] if t["images"][s] != f["images"].get(s)}
+        if moved & {"host", "relay"} and moved - {"host", "relay"}:
+            why.append("the Host is updated first, as its own update, with nothing else in it (R69): this plan also "
+                       "changes %s" % ", ".join(sorted(moved - {"host", "relay"})))
     for p in plan.get("folders") or []:
         if not PART.match(str(p)):
             why.append("%r is not a folder part name" % p)
