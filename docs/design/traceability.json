@@ -744,12 +744,16 @@
   },
   {
    "requirement": "#103 A35",
-   "state": "no checks yet",
+   "state": "partial",
    "checks": [],
-   "partial": [],
+   "partial": [
+    "tests/unit/test_r111_a35_reproduced_behaviors.py::",
+    "tests/unit/test_plan1_rulings.py::",
+    "tests/unit/test_review_r2_records.py::test_f012_procurement_requests_name_an_owner_only_record_only_to_its_readers"
+   ],
    "owed": [],
    "still_owed": [
-    "its approved 3-only test is not written yet"
+    "a probe on the platform alone for each divergence D01 to D33 and S01 to S02 showing it doing what was asked (D31 is proved by A84's test; the rest are not yet written), and the batch and import count in Q02's id position"
    ]
   },
   {
