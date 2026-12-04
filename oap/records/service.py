@@ -387,7 +387,7 @@ def _list_records(tx, p, kind, q, as_text=False):
         # identifier, which is what search_text holds, served by its trigram index (records_trgm_ix). It is the extended
         # search's bare token, compiled by the same code, so the two agree, and #103 R117 holds for it the same way: on a
         # record where something is hidden from the reader, only the title, body and identifiers are matched.
-        match, qp = grammar.compile_word(text, private=True)
+        match, qp, _names = grammar.compile_extended(text, private=True, whole_word=True)
         params.update(qp)
         from . import private_links
         params["l_r117_any"] = private_links.hidden_rids(tx, p, kind.id, like=qp["q0"])[0]

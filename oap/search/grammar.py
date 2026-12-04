@@ -227,18 +227,16 @@ def _date(v):
 
 
 @sql_fragment
-def compile_extended(text, private=False):
+def compile_extended(text, private=False, whole_word=False):
     """(SQL condition, params, [(extra-field name, param key)]) for an `extended` expression. With private, the caller
-    fills in :l_r117_any and each name's hidden rids (#103 R117); without, the list is empty."""
+    fills in :l_r117_any and each name's hidden rids (#103 R117); without, the list is empty.
+
+    whole_word: the list search q (#103 R48): the whole text as ONE word, exactly as a bare token in `extended` matches
+    it, so the two agree: a case-insensitive substring of search_text (title, plain body, extra-field values, tags,
+    custom id, elabid and identifier), which the trigram index records_trgm_ix serves. Its parameters are named :qN,
+    apart from extended's :sN, so both can share one statement."""
+    if whole_word:
+        c = Compiler(private, prefix="q")
+        return c.word(text), c.params, c.hidden_names
     c = Compiler(private)
     return c.parse(text), c.params, c.hidden_names
-
-
-@sql_fragment
-def compile_word(text, private=False):
-    """(SQL condition, params) for the list search q (#103 R48): the whole text as ONE word, exactly as a bare token in
-    `extended` matches it, so the two agree. It is a case-insensitive substring of search_text (title, plain body,
-    extra-field values, tags, custom id, elabid and identifier), which the trigram index records_trgm_ix serves. With
-    private, the caller fills in :l_r117_any (#103 R117). Its parameters are named :qN, apart from extended's :sN."""
-    c = Compiler(private, prefix="q")
-    return c.word(text), c.params
