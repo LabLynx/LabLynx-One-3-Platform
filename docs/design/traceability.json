@@ -533,6 +533,344 @@
    "partial": [],
    "owed": [],
    "still_owed": ""
+  },
+  {
+   "requirement": "#103 R11",
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_catalog_answers.py::"
+   ],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R13",
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_catalog_answers.py::"
+   ],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 A7",
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_catalog_answers.py::"
+   ],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R57",
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_r57_answers.py::"
+   ],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 A51",
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_r57_answers.py::"
+   ],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R64",
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_charter_v11_gaps.py::test_a61_a_batch_over_a_locked_record_answers_423_and_changes_nothing",
+    "tests/unit/test_charter_v11_gaps.py::test_a61_the_refusal_says_how_many_chosen_records_are_locked",
+    "tests/unit/test_charter_v11_gaps.py::test_a61_a_locked_resource_refuses_a_batch_chosen_across_both_kinds",
+    "tests/unit/test_charter_v11_gaps.py::test_a61_a_lock_the_batch_did_not_choose_does_not_stop_it",
+    "tests/unit/test_charter_v11_gaps.py::test_a61_the_four_lock_actions_over_that_selection_behave_as_before"
+   ],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 A61",
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_charter_v11_gaps.py::test_a61_a_batch_over_a_locked_record_answers_423_and_changes_nothing",
+    "tests/unit/test_charter_v11_gaps.py::test_a61_the_refusal_says_how_many_chosen_records_are_locked",
+    "tests/unit/test_charter_v11_gaps.py::test_a61_a_locked_resource_refuses_a_batch_chosen_across_both_kinds",
+    "tests/unit/test_charter_v11_gaps.py::test_a61_a_lock_the_batch_did_not_choose_does_not_stop_it",
+    "tests/unit/test_charter_v11_gaps.py::test_a61_the_four_lock_actions_over_that_selection_behave_as_before"
+   ],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R68",
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_charter_v12_gaps.py::test_a67_a_duplicate_shows_its_sources_flags_and_its_row_says_so",
+    "tests/unit/test_charter_v12_gaps.py::test_a67_a_member_is_refused_a_flagged_permission_on_the_duplicate_and_an_admins_change_is_recorded"
+   ],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 A67",
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_charter_v12_gaps.py::test_a67_a_duplicate_shows_its_sources_flags_and_its_row_says_so",
+    "tests/unit/test_charter_v12_gaps.py::test_a67_a_member_is_refused_a_flagged_permission_on_the_duplicate_and_an_admins_change_is_recorded"
+   ],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R69",
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_charter_v12_gaps.py::test_a68_a_site_administrator_gets_every_open_request_with_its_team",
+    "tests/unit/test_charter_v12_gaps.py::test_a68_a_filter_narrows_the_whole_list",
+    "tests/unit/test_charter_v12_gaps.py::test_a68_both_person_filters_narrow_the_whole_list",
+    "tests/unit/test_charter_v12_gaps.py::test_a68_the_action_filter_works_with_no_scope_too",
+    "tests/unit/test_charter_v12_gaps.py::test_a68_an_action_the_request_route_does_not_accept_answers_400",
+    "tests/unit/test_charter_v12_gaps.py::test_a68_anyone_else_gets_403_and_never_a_shorter_list",
+    "tests/unit/test_charter_v12_gaps.py::test_a68_with_no_scope_a_site_administrator_still_gets_only_their_own",
+    "tests/unit/test_charter_v12_gaps.py::test_a68_every_answer_gains_the_team_of_the_requests_record",
+    "tests/unit/test_charter_v12_gaps.py::test_a68_the_list_on_one_record_keeps_its_shape"
+   ],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 A68",
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_charter_v12_gaps.py::test_a68_a_site_administrator_gets_every_open_request_with_its_team",
+    "tests/unit/test_charter_v12_gaps.py::test_a68_a_filter_narrows_the_whole_list",
+    "tests/unit/test_charter_v12_gaps.py::test_a68_both_person_filters_narrow_the_whole_list",
+    "tests/unit/test_charter_v12_gaps.py::test_a68_the_action_filter_works_with_no_scope_too",
+    "tests/unit/test_charter_v12_gaps.py::test_a68_an_action_the_request_route_does_not_accept_answers_400",
+    "tests/unit/test_charter_v12_gaps.py::test_a68_anyone_else_gets_403_and_never_a_shorter_list",
+    "tests/unit/test_charter_v12_gaps.py::test_a68_with_no_scope_a_site_administrator_still_gets_only_their_own",
+    "tests/unit/test_charter_v12_gaps.py::test_a68_every_answer_gains_the_team_of_the_requests_record",
+    "tests/unit/test_charter_v12_gaps.py::test_a68_the_list_on_one_record_keeps_its_shape"
+   ],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R70",
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_charter_v12_gaps.py::test_a69_the_answer_equals_what_every_record_holds",
+    "tests/unit/test_charter_v12_gaps.py::test_a69_a_team_narrows_the_answer_to_that_team",
+    "tests/unit/test_charter_v12_gaps.py::test_a69_nothing_shows_from_a_record_the_caller_cannot_read",
+    "tests/unit/test_charter_v12_gaps.py::test_a69_a_team_the_caller_cannot_read_shows_nothing",
+    "tests/unit/test_charter_v12_gaps.py::test_a69_a_long_list_is_cut_at_the_most_common_and_says_so_with_every_record_counted",
+    "tests/unit/test_charter_v12_gaps.py::test_a69_one_database_read_serves_a_call_however_many_records_or_teams",
+    "tests/unit/test_charter_v12_gaps.py::test_a69_an_unknown_kind_is_not_an_area"
+   ],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 A69",
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_charter_v12_gaps.py::test_a69_the_answer_equals_what_every_record_holds",
+    "tests/unit/test_charter_v12_gaps.py::test_a69_a_team_narrows_the_answer_to_that_team",
+    "tests/unit/test_charter_v12_gaps.py::test_a69_nothing_shows_from_a_record_the_caller_cannot_read",
+    "tests/unit/test_charter_v12_gaps.py::test_a69_a_team_the_caller_cannot_read_shows_nothing",
+    "tests/unit/test_charter_v12_gaps.py::test_a69_a_long_list_is_cut_at_the_most_common_and_says_so_with_every_record_counted",
+    "tests/unit/test_charter_v12_gaps.py::test_a69_one_database_read_serves_a_call_however_many_records_or_teams",
+    "tests/unit/test_charter_v12_gaps.py::test_a69_an_unknown_kind_is_not_an_area"
+   ],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R26",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": [
+    "its approved 3-only test is not written yet"
+   ]
+  },
+  {
+   "requirement": "#103 A20",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": [
+    "its approved 3-only test is not written yet"
+   ]
+  },
+  {
+   "requirement": "#103 R10",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": [
+    "its approved 3-only test is not written yet"
+   ]
+  },
+  {
+   "requirement": "#103 R41",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": [
+    "its approved 3-only test is not written yet"
+   ]
+  },
+  {
+   "requirement": "#103 A35",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": [
+    "its approved 3-only test is not written yet"
+   ]
+  },
+  {
+   "requirement": "#103 A8",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": [
+    "its approved 3-only test is not written yet"
+   ]
+  },
+  {
+   "requirement": "#103 A84",
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_r111_a84_list_parameters.py::"
+   ],
+   "partial": [],
+   "owed": [],
+   "still_owed": ""
+  },
+  {
+   "requirement": "#103 R48",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": [
+    "its approved 3-only test is not written yet"
+   ]
+  },
+  {
+   "requirement": "#103 A42",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": [
+    "its approved 3-only test is not written yet"
+   ]
+  },
+  {
+   "requirement": "#103 R22",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": [
+    "its approved 3-only test is not written yet"
+   ]
+  },
+  {
+   "requirement": "#103 A37",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": [
+    "its approved 3-only test is not written yet"
+   ]
+  },
+  {
+   "requirement": "#103 R78",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": [
+    "its approved 3-only test is not written yet"
+   ]
+  },
+  {
+   "requirement": "#103 R3",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": [
+    "its approved 3-only test is not written yet"
+   ]
+  },
+  {
+   "requirement": "#103 R54",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": [
+    "its approved 3-only test is not written yet"
+   ]
+  },
+  {
+   "requirement": "#103 R55",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": [
+    "its approved 3-only test is not written yet"
+   ]
+  },
+  {
+   "requirement": "#103 A36",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": [
+    "its approved 3-only test is not written yet"
+   ]
+  },
+  {
+   "requirement": "#103 A81",
+   "state": "no checks yet",
+   "checks": [],
+   "partial": [],
+   "owed": [],
+   "still_owed": [
+    "its approved 3-only test is not written yet"
+   ]
   }
  ]
 }
