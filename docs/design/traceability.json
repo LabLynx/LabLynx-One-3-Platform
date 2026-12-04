@@ -734,13 +734,16 @@
   },
   {
    "requirement": "#103 R41",
-   "state": "no checks yet",
-   "checks": [],
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_r111_r41_published_api.py::",
+    "tests/unit/test_r57_answers.py::",
+    "tests/unit/test_list_parameters.py::",
+    "tests/unit/test_catalog_answers.py::"
+   ],
    "partial": [],
    "owed": [],
-   "still_owed": [
-    "its approved 3-only test is not written yet"
-   ]
+   "still_owed": ""
   },
   {
    "requirement": "#103 A35",

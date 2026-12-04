@@ -143,7 +143,7 @@
    "approved_by": "John Jones",
    "approved_at": "2026-12-03",
    "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
-   "replacement": "a 3-only test, to be written (DECISIONS.md)"
+   "replacement": "Replaced by a 3-only test: one probe per reproduced behavior (Q01 to Q16) written from the catalog's sentence, plus the error envelope, the creation answer, the catalog's field names and the team-group list's form, all run on a scratch Platform with no other product's answers; the divergences' own tests are listed with it."
   },
   "R45": {
    "state": "moved",
@@ -976,11 +976,13 @@
    "note": "Replaced by a 3-only test: the contract is made from the Platform's own catalog and checked against its own served routes, shipped contract, OpenAPI description, published copy, divergence list and request-number rule; nothing is only for AI. The capability-list cross-check belongs to the copy kept with the product built on the Platform."
   },
   "R41": {
-   "checks": [],
-   "still_owed": [
-    "its approved 3-only test is not written yet"
+   "checks": [
+    "tests/unit/test_r111_r41_published_api.py::",
+    "tests/unit/test_r57_answers.py::",
+    "tests/unit/test_list_parameters.py::",
+    "tests/unit/test_catalog_answers.py::"
    ],
-   "note": "Approved 3-only replacement; the test is still to be written."
+   "note": "Replaced by a 3-only test: one probe per reproduced behavior (Q01 to Q16) written from the catalog's sentence, plus the error envelope, the creation answer, the catalog's field names and the team-group list's form, all run on a scratch Platform with no other product's answers; the divergences' own tests are listed with it."
   },
   "A35": {
    "checks": [],
