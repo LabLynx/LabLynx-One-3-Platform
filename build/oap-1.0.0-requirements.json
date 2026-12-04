@@ -436,7 +436,7 @@
    "approved_by": "John Jones",
    "approved_at": "2026-12-03",
    "source": "Home task 1222, question 573 (John Jones approved every recommendation in the #94 list, step-r111b/DECISIONS.md)",
-   "replacement": "a 3-only test, to be written (DECISIONS.md)"
+   "replacement": "its approved 3-only test, written: see 'checks' of A81"
   },
   "A84": {
    "state": "replaced",
@@ -1066,11 +1066,11 @@
    "note": "Approved 3-only replacement; the test is still to be written."
   },
   "A81": {
-   "checks": [],
-   "still_owed": [
-    "its approved 3-only test is not written yet"
+   "checks": [
+    "tests/unit/test_signup.py::",
+    "tests/unit/test_r111_a81_home_team.py::"
    ],
-   "note": "Approved 3-only replacement; the test is still to be written."
+   "note": "3-only replacement (R111, task 1222 q573): a first sign-in at the local test identity provider makes one minimal account in the named team only (not a team admin or owner, not a site administrator, not write-exempt, no key), audited; a second sign-in makes nothing; read-only on changes nothing; saml_user_default 0, a team setting naming no team and an archived or deleted account's address make nothing; a site whose settings are 1 and a team called Home team puts the newcomer there. The replication clause (another number, memberships, reconciliation) moves to #118 with the migration tool."
   }
  },
  "left_out": {}
