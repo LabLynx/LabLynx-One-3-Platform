@@ -141,6 +141,7 @@ def create_app(cfg=None):
                               user_id=request.state.user_id, team=request.state.team)
         response.headers["X-Request-Id"] = rid
         response.headers["Cross-Origin-Resource-Policy"] = "same-origin"      # a page elsewhere cannot load any answer
+        response.headers["X-Content-Type-Options"] = "nosniff"     # ASVS V3.4.4: a browser never guesses an answer's type
         if "content-security-policy" not in response.headers:
             response.headers["Content-Security-Policy"] = pagepolicy.DEFAULT_POLICY     # #103 R101: no answer is framed or loads anything
         if "cache-control" not in response.headers and "/api/" in request.url.path:
