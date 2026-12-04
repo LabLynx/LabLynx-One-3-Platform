@@ -308,7 +308,7 @@
    "approved_by": "John Jones",
    "approved_at": "2026-12-03",
    "source": "Home task 1207, question 556 (P18 option A)",
-   "replacement": "a 3-only test, to be written (DECISIONS.md)"
+   "replacement": "its approved 3-only test, written: see 'checks' of A20"
   },
   "A29": {
    "state": "moved",
@@ -963,11 +963,10 @@
    "note": "Approved 3-only replacement; the test is still to be written."
   },
   "A20": {
-   "checks": [],
-   "still_owed": [
-    "its approved 3-only test is not written yet"
+   "checks": [
+    "tests/unit/test_r111_a20_scope_list.py::"
    ],
-   "note": "Approved 3-only replacement; the test is still to be written."
+   "note": "3-only replacement (R111, task 1207 q556 option A): every name on the frozen function list (docs/oap-1x-promise.json) is a live catalog function the platform serves or carries its own recorded decision (withdrawn or held out, with the reason); the list, the catalog and the running route table name the same functions, each once; the release leaves nothing out, names no parity check, and its release check has no step that judges a function missing by comparison. The Projects module's required 3.x line is the workspace's own test, not this repository's."
   },
   "R10": {
    "checks": [],
