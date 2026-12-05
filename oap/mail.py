@@ -17,7 +17,7 @@ import email.utils
 import smtplib
 import ssl
 
-from . import connections, settings as settings_mod
+from . import connections, outbound, settings as settings_mod
 
 NAMES = ("smtp_address", "smtp_port", "smtp_encryption", "smtp_username", "smtp_verify_cert", "mail_from",
          "email_send_grouped", "mail_subject_prefix")
@@ -66,7 +66,7 @@ def settings(tx, cfg=None):
         out = {"host": host, "port": port, "encryption": "", "username": "", "verify": True,
                 "mail_from": (v["mail_from"] or "").strip() or "notifications@localhost",
                 "grouped": str(v["email_send_grouped"] or "0") in ("1", "true"),
-                "prefix": (v["mail_subject_prefix"] or "").strip(), "password": None}
+                "prefix": (v["mail_subject_prefix"] or "").strip(), "password": None, "catcher": True}
         _release_rule(out, connections.is_release(cfg))
         return out
     if not (v["smtp_address"] or "").strip():
@@ -139,6 +139,27 @@ def reason(exc):
     return "The mail server said: %s %s" % (code, text) if code else "The mail server could not be reached: %s" % text
 
 
+def _checked_smtp(implicit_tls, ctx):
+    """An SMTP connection made only to an address the outbound filter allows (D.4010, 6.0 review P-L1).
+
+    smtp_address is a stored setting a site administrator changes through the API, so, like an identity provider's
+    metadata address, it is never let reach inside the server's own network unless OAP_OUTBOUND_ALLOW names it: the
+    name is resolved, each address checked and the connection made to that same checked address
+    (outbound.connect). The mail test then cannot be used to find which internal ports answer. TLS still checks the
+    certificate against the name the administrator typed."""
+    base = smtplib.SMTP_SSL if implicit_tls else smtplib.SMTP
+
+    class Checked(base):
+        def _get_socket(self, host, port, timeout):
+            if timeout is not None and not timeout:
+                raise ValueError("Non-blocking socket (timeout=0) is not supported")
+            sock = outbound.connect((host, port), timeout, self.source_address)
+            if implicit_tls:
+                sock = ctx.wrap_socket(sock, server_hostname=self._host)
+            return sock
+    return Checked
+
+
 def send(cfg, msg):
     """Deliver one message; raises on any failure (smtplib's and ssl's own exceptions)."""
     _release_rule(cfg)
@@ -146,10 +167,14 @@ def send(cfg, msg):
     if not cfg["verify"]:
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
-    if cfg["encryption"] == "ssl":
-        s = smtplib.SMTP_SSL(cfg["host"], cfg["port"], timeout=TIMEOUT_S, context=ctx)
+    if cfg.get("catcher"):
+        # the process settings' own catcher on this machine (OAP_MAIL_CATCHER): an operator's setting, never the API's
+        if cfg["encryption"] == "ssl":
+            s = smtplib.SMTP_SSL(cfg["host"], cfg["port"], timeout=TIMEOUT_S, context=ctx)
+        else:
+            s = smtplib.SMTP(cfg["host"], cfg["port"], timeout=TIMEOUT_S)
     else:
-        s = smtplib.SMTP(cfg["host"], cfg["port"], timeout=TIMEOUT_S)
+        s = _checked_smtp(cfg["encryption"] == "ssl", ctx)(cfg["host"], cfg["port"], timeout=TIMEOUT_S)
     try:
         if cfg["encryption"] == "tls":
             s.starttls(context=ctx)

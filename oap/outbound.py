@@ -2,18 +2,18 @@
 # Copyright (c) 2026 LabLynx, Inc.
 """Requests the platform makes to an address an administrator set.
 
-An identity provider's metadata source and the timestamping authority are addresses a site administrator types. The
-platform may fetch them, but never an address inside the server's own network: this machine (loopback), a cloud
-provider's instance metadata (link-local, 169.254.169.254), private and shared ranges, or any other address that is
-not on the public internet. The check is made on the address the name resolves to, at the moment of connecting, and
-the connection is made to that same checked address, so a name that resolves differently a second later gains
-nothing. A redirect is followed only to http or https (https only, when the first address had to be https), and every
-hop is checked the same way. A login (an Authorization header) is never carried onto a redirect (security code review
-of the 0.3.0 test copy, round 2, F-017). No proxy from the environment is used.
+An identity provider's metadata source, the timestamping authority and the mail server are addresses a site
+administrator types. The platform may reach them, but never an address inside the server's own network: this machine
+(loopback), a cloud provider's instance metadata (link-local, 169.254.169.254), private and shared ranges, or any
+other address that is not on the public internet. The check is made on the address the name resolves to, at the
+moment of connecting, and the connection is made to that same checked address, so a name that resolves differently a
+second later gains nothing. A redirect is followed only to http or https (https only, when the first address had to
+be https), and every hop is checked the same way. A login (an Authorization header) is never carried onto a redirect
+(security code review of the 0.3.0 test copy, round 2, F-017). No proxy from the environment is used.
 
-An installation that runs its own identity provider or timestamping authority on its private network names those
-networks in OAP_OUTBOUND_ALLOW (the server's environment file: an operator's setting, never one the API can change),
-as a comma-separated list of single addresses or networks in CIDR form (address/prefix)."""
+An installation that runs its own identity provider, timestamping authority or mail relay on its private network
+names those networks in OAP_OUTBOUND_ALLOW (the server's environment file: an operator's setting, never one the API
+can change), as a comma-separated list of single addresses or networks in CIDR form (address/prefix)."""
 import http.client
 import ipaddress
 import os
@@ -95,6 +95,12 @@ def _connect(address, timeout=socket._GLOBAL_DEFAULT_TIMEOUT, source_address=Non
     if err is not None:
         raise err
     raise Refused("Refused: %s (%s)." % (why or "no address", host))
+
+
+def connect(address, timeout=socket._GLOBAL_DEFAULT_TIMEOUT, source_address=None):
+    """A TCP connection to (host, port) for an address an administrator set that is not a web address: the mail
+    server (oap/mail.py). Resolved, checked and connected exactly as urlopen's connections are."""
+    return _connect(address, timeout, source_address)
 
 
 class _HTTP(http.client.HTTPConnection):
