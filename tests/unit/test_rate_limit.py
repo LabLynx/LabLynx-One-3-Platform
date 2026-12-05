@@ -52,6 +52,12 @@ def test_the_site_key_class_is_read_from_the_settings_and_counted_on_metrics(cfg
                                     "rate_site_burst": 400, "rate_site_sustained": 100})
     with TestClient(create_app(real)) as client:
         assert client.app.state.limiter.site_burst == 400 and client.app.state.limiter.site_sustained == 100
+        # D.3987: the allowances refill with time, so on a busy run (the full suite) 90 calls could take long enough
+        # for alice's bucket to refill and never refuse. The limiter's clock is held still for these counts: the
+        # test is about the classes and the metrics, not about how fast this machine answers.
+        frozen = Clock()
+        frozen.t = client.app.state.limiter.clock()
+        client.app.state.limiter.clock = frozen
         site = world.h("sys_site")
         codes = [client.get("/api/v2/info", headers=site).status_code for _ in range(150)]
         assert codes.count(429) == 0, codes.count(429)          # a burst under the site class is not refused
