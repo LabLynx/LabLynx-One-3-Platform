@@ -9,6 +9,11 @@ release change C24: every update has planned downtime, and the first release is 
     python3 -m oap_host.stack_update --state DIR [--driver swarm --stack NAME] run PLAN.json
     python3 -m oap_host.stack_update --state DIR [--driver ...] resume        carry on, or undo, after a restart
     python3 -m oap_host.stack_update --state DIR status                       where it is, and every step so far
+    python3 -m oap_host.stack_update --state DIR sets                         the complete backup sets kept (R68 (9), (11))
+    python3 -m oap_host.stack_update --state DIR goback-preview --set UPDATE_ID      what going back to that set would lose
+    python3 -m oap_host.stack_update --state DIR goback --set UPDATE_ID --approved-by NAME --done-by NAME --confirm SHA256
+                                                                              going back later, a person's choice (R68 (10))
+    python3 -m oap_host.stack_update --state DIR resume --put-back-newest     a go-back that stopped: put the newest set back
 
 One update runs at a time, under the update ID its plan names. The plan says which images run now (the starting state),
 which run after (the next state), the starting versions the release lists, who approved it, and the downtime notice.
@@ -38,9 +43,28 @@ The steps, each saved before it starts and after it finishes, so a restart carri
     nothing rolls back by itself (R12).
 
 Every step and its result goes into the update's journal, and the outcome into the lasting record of updates (R14,
-R68 (12)), both in the state folder, which no update or restore replaces (R13).
+R68 (12)), both in the state folder, which no update or restore replaces (R13). Each outcome is also kept in the
+state folder's outbox and sent into the platform's audit log once writes are open again (`oap platform-step
+update-record`, one entry per update ID and result, never two); one the platform can't take yet stays in the outbox and
+is sent by the next run, resume or `send-records` (R68 (12): "the Host keeps it and sends it once").
+
+GOING BACK LATER (R68 (10); R12; #103 R90 (d); R72 (5)) is a person's choice, made at the server: `goback-preview`
+compares the installation now with a kept complete set and says what each part would lose (the records counted, the
+tables that differ, and every file added or changed since in the file store and each application's data folder);
+`goback` needs that preview's fingerprint, an approver and the person doing it (two different people), and is refused
+if the preview is older than 30 minutes. Writes are closed as in (2), and the comparison is taken again: if more would
+be lost than was shown, nothing is changed and everything starts as it was. Then a new complete set is made of the
+current data and state, every write-lock credential is marked ended (R72 (5), before anything is restored), and the
+old set is restored together with the complete earlier state it belongs to (its images, version and read_only), into
+clean places, and checked as in (7). The audit chain's verification is run and recorded: after an older database is
+put back it fails until the restore record of #103 R90 (d) is added (`oap audit-restore-record`), which is said, never
+taken as a pass. Then one permanent record makes that state active, and only then do writes reopen; the installation
+starts locked, and a new write-lock credential is made under a grant (R72 (5)). If it stops or fails before that
+record, everything stays closed: `resume` finishes it, or `resume --put-back-newest` puts the newest set back with its
+own state and checks.
 """
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -56,6 +80,8 @@ PART = re.compile(r"^[a-z][a-z0-9-]{0,40}$")
 # reverse order. db stays up (the update's own steps use it); the front stays up to show the maintenance page.
 STOP_ORDER = ("worker", "backup", "backup-nightly", "host", "relay", "admin", "api")
 KEPT_UP = ("db", "front")
+WRITE_LOCK_TABLES = ("write_lock", "write_lock_credentials")
+PREVIEW_MAX_AGE = 1800      # seconds a go-back's preview stays good for its confirmation
 
 
 class Refused(Exception):
@@ -143,6 +169,17 @@ def check_plan(plan):
         if t["images"] == f["images"]:
             why.append("the next state is the starting state: nothing to update")
         moved = {s for s in t["images"] if t["images"][s] != f["images"].get(s)}
+        if "db" in moved:
+            fm, tm = f.get("postgres_major"), t.get("postgres_major")
+            if not isinstance(fm, int) or not isinstance(tm, int):
+                why.append("the plan changes the database image and does not name both PostgreSQL major versions, so "
+                           "the change can't be checked (R67 (4))")
+            elif fm != tm:
+                why.append("the plan would change PostgreSQL's major version from %d to %d; that needs its own approved "
+                           "procedure (R67 (4))" % (fm, tm))
+            else:
+                why.append("the plan moves the database image; this procedure keeps the database running and never "
+                           "moves it, so the plan is refused before anything changes")
         if moved & {"host", "relay"} and moved - {"host", "relay"}:
             why.append("the Host is updated first, as its own update, with nothing else in it (R69): this plan also "
                        "changes %s" % ", ".join(sorted(moved - {"host", "relay"})))
@@ -187,12 +224,58 @@ class Update:
         p = st["plan"]
         row = {"at": _now(), "update_id": p["update_id"], "plan_sha256": st["fingerprint"], "from": p["from"]["version"],
                "to": p["to"]["version"], "approved_by": p["approved_by"], "result": result, "reason": reason,
-               "set": {k: v.get("sha256") for k, v in (st.get("set") or {}).get("parts", {}).items()}}
+               "set": {k: v.get("sha256") for k, v in (st.get("set") or {}).get("parts", {}).items()},
+               "kind": p.get("kind") or "update"}
+        if p.get("kind") == "goback":
+            row.update(done_by=p.get("done_by"), went_back_to=p.get("goback_of"))
+        if isinstance(st.get("postgres_major"), int):
+            row["postgres_major"] = st["postgres_major"]
+        if isinstance(p.get("records"), dict):
+            row["records"] = p["records"]
         with open(os.path.join(self.root, "records.jsonl"), "a") as fh:
             fh.write(json.dumps(row, sort_keys=True) + "\n")
             fh.flush()
             os.fsync(fh.fileno())
+        self.keep_for_audit(row)
         self.d.report(row)
+
+    # ------------------------------------------------------------------------- the audit log, once (R14, R68 (12))
+    def outbox(self):
+        path = os.path.join(self.root, "outbox")
+        os.makedirs(path, mode=0o700, exist_ok=True)
+        return path
+
+    def keep_for_audit(self, row):
+        row = dict(row)
+        row["record_sha256"] = hashlib.sha256(json.dumps(row, sort_keys=True).encode()).hexdigest()
+        tag = row["record_sha256"][:12]
+        if not row.get("update_id"):
+            row["update_id"] = "refused-" + tag
+        _write_json(os.path.join(self.outbox(), "%s.%s.%s.json" % (row["update_id"], row["result"], tag)), row)
+
+    def send_records(self):
+        """Every kept outcome not yet in the platform's audit log, oldest first, through the platform's own step run
+        from the API image that runs now. One the platform can't take stays kept; nothing here changes an update."""
+        if self.d is None or self.open_update():
+            return {"sent": [], "kept": sorted(os.listdir(self.outbox()))}
+        sent, kept = [], []
+        for name in sorted(os.listdir(self.outbox()), key=lambda n: os.stat(os.path.join(self.outbox(), n)).st_mtime_ns):
+            path = os.path.join(self.outbox(), name)
+            with open(path) as fh:
+                row = json.load(fh)
+            text = base64.urlsafe_b64encode(json.dumps(row, sort_keys=True, separators=(",", ":")).encode()).decode().rstrip("=")
+            try:
+                image = self.d.running().get("api")
+                if not image:
+                    raise RuntimeError("the API is not running")
+                self.d.platform_step("update-record:" + text, image)
+            except Exception as e:  # noqa: BLE001 - kept, and sent by the next run
+                self.log("the record of %s stays kept until the platform can take it: %s" % (name, e))
+                kept.append(name)
+                continue
+            os.unlink(path)
+            sent.append(name)
+        return {"sent": sent, "kept": kept}
 
     def active(self):
         try:
@@ -210,6 +293,12 @@ class Update:
 
     # ---------------------------------------------------------------------------------------------------- run
     def run(self, plan):
+        self.send_records()
+        code = self._run(plan)
+        self.send_records()
+        return code
+
+    def _run(self, plan):
         why = check_plan(plan)
         uid = str(plan.get("update_id") or "") if isinstance(plan, dict) else ""
         busy = self.open_update()
@@ -220,10 +309,13 @@ class Update:
         if not why:
             why += self.preflight(plan)
         if why:
+            plan.pop("_postgres_major", None)
             self.refusal(plan, why)
             return 2
         os.makedirs(self.folder(uid), mode=0o700)
-        st = {"plan": plan, "fingerprint": plan_fingerprint(plan), "phase": "close", "done": [], "started": _now()}
+        major = plan.pop("_postgres_major", None)
+        st = {"plan": plan, "fingerprint": plan_fingerprint(plan), "phase": "close", "done": [], "started": _now(),
+              "postgres_major": major}
         self.save(st)
         with open(os.path.join(self.root, "open"), "w") as fh:
             fh.write(uid)
@@ -233,10 +325,13 @@ class Update:
     def refusal(self, plan, why):
         """Refused before anything changed (R67 (5)): recorded, with every reason."""
         uid = plan.get("update_id") if isinstance(plan, dict) else None
-        row = {"at": _now(), "update_id": uid, "result": "refused", "reasons": why,
-               "plan_sha256": plan_fingerprint(plan) if isinstance(plan, dict) else None}
+        row = {"at": _now(), "update_id": uid if isinstance(uid, str) and UPDATE_ID.match(uid) else None,
+               "result": "refused", "reasons": [str(w)[:500] for w in why][:40],
+               "plan_sha256": plan_fingerprint(plan) if isinstance(plan, dict) else None,
+               "kind": (plan.get("kind") if isinstance(plan, dict) and plan.get("kind") in ("update", "goback") else "update")}
         with open(os.path.join(self.root, "records.jsonl"), "a") as fh:
             fh.write(json.dumps(row, sort_keys=True) + "\n")
+        self.keep_for_audit(row)
         for w in why:
             self.log("refused: " + w)
 
@@ -252,6 +347,7 @@ class Update:
         act = self.active()
         if act and act.get("version") != plan["from"]["version"]:
             why.append("the active state is version %s, not %s" % (act.get("version"), plan["from"]["version"]))
+        why += self.postgres_check(plan)
         try:
             free, need = self.d.room()
             if free < need:
@@ -260,7 +356,30 @@ class Update:
             why.append("the room for the backup set cannot be read: %s" % e)
         return why
 
-    def resume(self):
+    def postgres_check(self, plan):
+        """R67 (4): the running database server's PostgreSQL major version is read (a missing answer is a refusal), and
+        a plan that names one for either state must name that one."""
+        try:
+            got = self.d.platform_step("db-version", plan["from"]["images"]["api"])
+            major = int(got["major"])
+        except Exception as e:  # noqa: BLE001 - can't be checked, so refused
+            return ["the database server's PostgreSQL version cannot be read, so the update can't be checked (R67 (4)): %s" % e]
+        plan.setdefault("_postgres_major", major)
+        why = []
+        for side in ("from", "to"):
+            named = plan[side].get("postgres_major")
+            if named is not None and named != major:
+                why.append("the database server runs PostgreSQL %d and the plan's %s state names %s; an update never "
+                           "changes PostgreSQL's major version (R67 (4))" % (major, side, named))
+        return why
+
+    def resume(self, put_back_newest=False):
+        self.send_records()
+        code = self._resume(put_back_newest)
+        self.send_records()
+        return code
+
+    def _resume(self, put_back_newest=False):
         uid = self.open_update()
         if not uid:
             self.log("no update is open")
@@ -273,6 +392,15 @@ class Update:
             st["why"], st["phase"] = "the update stopped during its %s (restart); nothing had changed" % st["phase"], "unchanged"
         elif st["phase"] in ("change", "check"):
             st["why"], st["phase"] = "the update stopped during its %s (restart), so it is undone" % st["phase"], "rollback"
+        elif st["phase"] == "goback" and put_back_newest:
+            # R68 (10): a go-back that stopped before its permanent record can be finished, or the newest set put back
+            # with its own state, checks and permanent record. A person at the server chose the second.
+            st["why"], st["phase"] = "the go-back was stopped and the newest set put back by %s's choice" % (
+                st["plan"].get("done_by") or "the person at the server"), "rollback"
+            st.pop("stuck", None)
+        elif put_back_newest:
+            self.log("--put-back-newest is only for a go-back that stopped before its permanent record")
+            return 2
         self.save(st)
         self.note(st, "resume", "phase", phase=st["phase"])
         return self.carry_on(st)
@@ -285,7 +413,13 @@ class Update:
                 self.save(st)
             if st["phase"] == "backup":
                 self.backup(st)
-                st["phase"] = "change"
+                st["phase"] = "goback" if st["plan"].get("kind") == "goback" else "change"
+                self.save(st)
+            if st["phase"] == "goback":
+                code = self.go_back(st)
+                if code:
+                    return code
+                st["phase"] = "reopen"
                 self.save(st)
             if st["phase"] in ("change", "check"):
                 self.change(st)
@@ -357,6 +491,17 @@ class Update:
             if left:
                 raise StepFailed("close", "still running: %s" % ", ".join(left))
         self.step(st, "closed", confirm)
+        if plan.get("kind") == "goback":
+            def compare_again():
+                # R68 (10): the person approved what the preview showed. Taken again with writes closed; if more
+                # would be lost now, nothing is changed and everything starts as it was.
+                again = self.compare(plan["goback_of"], plan["from"]["images"]["api"])
+                shown = plan["preview"]
+                if again["database"]["counts_now"] != shown["database"]["counts_now"] or again["folders"] != shown["folders"]:
+                    raise StepFailed("close", "more would be lost than the preview showed (something was saved after it): "
+                                     "nothing is changed; take a new preview")
+                return {"lost": again["summary"]}
+            self.step(st, "compare_again", compare_again)
 
     def start_as_was(self, st):
         """Nothing changed: the earlier images start again, read_only goes back, the maintenance page comes down."""
@@ -494,9 +639,12 @@ class Update:
 
         def accept():
             # One permanent record: the new state is active and automatic rollback ends (R68 (8), R12).
-            _write_json(os.path.join(self.root, "active.json"),
-                        {"version": plan["to"]["version"], "images": plan["to"]["images"], "update_id": plan["update_id"],
-                         "since": _now(), "automatic_rollback": "ended", "set": st["set"]["parts"]})
+            rec = {"version": plan["to"]["version"], "images": plan["to"]["images"], "update_id": plan["update_id"],
+                   "since": _now(), "automatic_rollback": "ended", "set": st["set"]["parts"]}
+            if plan.get("kind") == "goback":
+                rec.update(went_back_to=plan["goback_of"], set_restored=st["old_set"]["parts"],
+                           approved_by=plan["approved_by"], done_by=plan["done_by"])
+            _write_json(os.path.join(self.root, "active.json"), rec)
         self.step(st, "accept", accept)
         self.step(st, "update_end", lambda: self.ps(st, "update-end:%s" % ("on" if st["read_only_was"] else "off"), "to"))
         for svc in reversed(self.stop_list(plan)):
@@ -514,7 +662,7 @@ class Update:
         self.step(st, "maintenance_off", lambda: self.d.maintenance(False, ""))
         st["phase"] = "done"
         self.save(st)
-        self.lasting(st, "ok")
+        self.lasting(st, "gone_back" if plan.get("kind") == "goback" else "ok", st.get("audit_note", ""))
         os.unlink(os.path.join(self.root, "open"))
         return 0
 
@@ -582,12 +730,264 @@ class Update:
                           "`stack_update resume` tries again once the cause is fixed (R68 (9))")
                 self.d.alert("update %s could not be undone: %s" % (plan["update_id"], why))
             return 3
+        if plan.get("kind") == "goback" and s.get("earlier", {}).get("active"):
+            # the newest set was put back with its own state: one permanent record says that state is active again
+            _write_json(os.path.join(self.root, "active.json"),
+                        dict(s["earlier"]["active"], since=_now(), put_back_by=plan["update_id"]))
         st["phase"] = "done"
         st.pop("stuck", None)
         self.save(st)
         self.lasting(st, "rolled_back", st.get("why", ""))
         os.unlink(os.path.join(self.root, "open"))
         return 1
+
+    # ------------------------------------------------------------------------------------- going back later (R68 (10))
+    def sets(self):
+        """The complete backup sets kept, newest first: each one's update, the state it goes back to, and its parts."""
+        out = []
+        for uid in os.listdir(os.path.join(self.root, "updates")):
+            try:
+                st = self.load(uid)
+            except (OSError, ValueError):
+                continue
+            s = st.get("set") or {}
+            if st.get("phase") == "done" and s.get("complete"):
+                out.append({"update_id": uid, "made": st.get("started"), "kind": st["plan"].get("kind") or "update",
+                            "goes_back_to": s["earlier"]["version"], "images": s["earlier"]["images"],
+                            "parts": {k: v.get("sha256") for k, v in s["parts"].items()}})
+        return sorted(out, key=lambda r: r["made"] or "", reverse=True)
+
+    def old_set(self, set_uid):
+        if not UPDATE_ID.match(str(set_uid or "")):
+            raise Refused("%r is not an update ID" % set_uid)
+        try:
+            old = self.load(set_uid)
+        except (OSError, ValueError):
+            raise Refused("there is no update %s, so there is no set to go back to" % set_uid)
+        s = old.get("set") or {}
+        if old.get("phase") != "done" or not s.get("complete") or not (s.get("earlier") or {}).get("images"):
+            raise Refused("update %s has no complete backup set with its earlier state, so nothing goes back to it" % set_uid)
+        return old
+
+    def compare(self, set_uid, image):
+        """A fresh comparison of the installation now with the kept set: what each part would lose (R68 (10))."""
+        old = self.old_set(set_uid)
+        s = old["set"]
+        counts_now = self.d.platform_step("counts", image)
+        sums_now = self.d.platform_step("db-sums", image)
+        then = s["db_sums"]["tables"]
+        database = {"counts_now": counts_now, "counts_then": s["counts"],
+                    "counts_lost": {k: (counts_now.get(k) or 0) - (s["counts"].get(k) or 0) for k in sorted(counts_now)},
+                    "tables_that_differ": sorted(t for t in set(then) | set(sums_now["tables"])
+                                                 if then.get(t) != sums_now["tables"].get(t)),
+                    "tables_only_now": sorted(set(sums_now["tables"]) - set(then)),
+                    "schema_differs": sums_now["schema"] != s["db_sums"]["schema"]}
+        folders = {}
+        for part in self.folders(old["plan"]):
+            got = self.d.folder_step("folder-compare:" + s["parts"][part]["name"], part, image)
+            folders[part] = {k: got[k] for k in ("lost", "lost_paths", "lost_sha256", "comes_back", "entries_now",
+                                                 "entries_then")}
+        summary = ["%s %+d" % (k, -v) for k, v in database["counts_lost"].items() if v] + \
+                  ["%s: %d files added or changed since would be lost" % (p, f["lost"]) for p, f in folders.items() if f["lost"]]
+        return {"set": set_uid, "back_to": s["earlier"]["version"], "database": database, "folders": folders,
+                "summary": summary or ["nothing counted would be lost"]}
+
+    def goback_preview(self, set_uid):
+        old = self.old_set(set_uid)
+        act = self.active()
+        if not act:
+            raise Refused("no state is recorded as active, so there is nothing to go back from")
+        cmp_ = self.compare(set_uid, act["images"]["api"])
+        prev = {"at": _now(), "at_epoch": int(time.time()), "set": set_uid, "from": {"version": act["version"],
+                "images": act["images"]}, "to": {"version": old["set"]["earlier"]["version"],
+                "images": old["set"]["earlier"]["images"]}, "comparison": cmp_}
+        prev["fingerprint"] = plan_fingerprint({k: v for k, v in prev.items() if k not in ("at", "at_epoch")})
+        folder = os.path.join(self.root, "goback-previews")
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        _write_json(os.path.join(folder, set_uid + ".json"), prev)
+        return prev
+
+    def goback(self, set_uid, approved_by, done_by, confirm, notice=None):
+        """R68 (10). Refused, recorded, with every reason and nothing changed, unless every check passes."""
+        self.send_records()
+        ts = time.strftime("%Y%m%d%H%M%S", time.gmtime())
+        why, plan = [], {"update_id": "back-%s" % ts, "kind": "goback", "goback_of": str(set_uid)[:61]}
+        try:
+            old = self.old_set(set_uid)
+        except Refused as e:
+            old, why = None, [str(e)]
+        approved_by, done_by = str(approved_by or "").strip(), str(done_by or "").strip()
+        if not approved_by or not done_by:
+            why.append("going back later needs the person who approved it and the person doing it (R68 (10))")
+        elif approved_by.lower() == done_by.lower():
+            why.append("the person doing the go-back can't approve it; a different person does (R68 (10))")
+        busy = self.open_update()
+        if busy:
+            why.append("update %s is not finished; resume it first (only one update runs at a time)" % busy)
+        act = self.active()
+        if not act:
+            why.append("no state is recorded as active, so there is nothing to go back from")
+        prev = None
+        try:
+            with open(os.path.join(self.root, "goback-previews", "%s.json" % set_uid)) as fh:
+                prev = json.load(fh)
+        except (OSError, ValueError):
+            why.append("there is no preview of going back to %s: run goback-preview first and read what would be lost" % set_uid)
+        if prev is not None:
+            if confirm != prev.get("fingerprint"):
+                why.append("--confirm is not the fingerprint of the latest preview, so it does not show this choice")
+            elif time.time() - int(prev.get("at_epoch") or 0) > PREVIEW_MAX_AGE:
+                why.append("the preview is older than %d minutes; take a new one" % (PREVIEW_MAX_AGE // 60))
+            elif act and (prev["from"]["images"] != act["images"] or prev["from"]["version"] != act["version"]):
+                why.append("the active state changed after the preview; take a new one")
+        if not why:
+            earlier = old["set"]["earlier"]
+            plan = {"kind": "goback", "update_id": "back-%s" % ts, "goback_of": set_uid, "approved_by": approved_by,
+                    "done_by": done_by, "downtime_notice": notice or ("LabLynx.One is being returned to an earlier "
+                    "version. This is planned downtime, and no changes can be made until it finishes."),
+                    "starting_versions": [act["version"]], "from": {"version": act["version"], "images": act["images"]},
+                    "to": {"version": earlier["version"], "images": earlier["images"]},
+                    "folders": old["plan"].get("folders") or [], "volumes": old["plan"].get("volumes"),
+                    "app_services": old["plan"].get("app_services"), "count_changes": {},
+                    "preview": prev["comparison"], "confirm": confirm}
+            if os.path.exists(self.folder(plan["update_id"])):
+                why.append("another go-back started this second; try again")
+        if not why:
+            try:
+                now = self.d.running()
+                for svc, img in sorted(act["images"].items()):
+                    if now.get(svc) != img:
+                        why.append("%s runs %s, not the active state's %s" % (svc, now.get(svc) or "nothing", img))
+            except Exception as e:  # noqa: BLE001
+                why.append("what runs now cannot be read: %s" % e)
+            try:
+                free, need = self.d.room()
+                if free < need:
+                    why.append("there is room for %d bytes, and a new set and the restore need %d" % (free, need))
+            except Exception as e:  # noqa: BLE001
+                why.append("the room for the new set cannot be read: %s" % e)
+            why += self.postgres_check(plan)
+            for part in ["db"] + self.folders(old["plan"]):
+                try:
+                    self.d.platform_step("part-check:" + old["set"]["parts"][part]["name"], act["images"]["api"])
+                except Exception as e:  # noqa: BLE001
+                    why.append("the kept set's %s part can't be used: %s" % (part, e))
+        if why:
+            plan.pop("_postgres_major", None)
+            self.refusal(dict(plan, approved_by=approved_by), why)
+            self.send_records()
+            return 2
+        uid = plan["update_id"]
+        os.makedirs(self.folder(uid), mode=0o700)
+        major = plan.pop("_postgres_major", None)
+        st = {"plan": plan, "fingerprint": plan_fingerprint(plan), "phase": "close", "done": [], "started": _now(),
+              "postgres_major": major, "old_set": old["set"]}
+        self.save(st)
+        with open(os.path.join(self.root, "open"), "w") as fh:
+            fh.write(uid)
+        self.note(st, "check", "passed", plan_sha256=st["fingerprint"], went_back_to=set_uid,
+                  approved_by=approved_by, done_by=done_by)
+        code = self.carry_on(st)
+        self.send_records()
+        return code
+
+    def go_back(self, st):
+        """The old set and the complete earlier state it belongs to, put back together and checked (R68 (10), (7)).
+        Any failure keeps everything closed (exit 3): `resume` finishes it, `resume --put-back-newest` undoes it."""
+        plan, o = st["plan"], st["old_set"]
+        back = plan["to"]["images"]
+        try:
+            def credentials():
+                # R72 (5): before anything is restored, every write-lock credential is marked ended and the running
+                # installation is locked; if that can't be saved, the restore doesn't start.
+                if not self.d.write_lock_before_restore(plan["from"]["images"]["api"]):
+                    raise Stuck("the write-lock credentials could not be marked ended, so nothing is restored (R72 (5))")
+            self.step(st, "gb:write_lock", credentials)
+            st["audit_note"] = ("every write-lock credential was marked ended and the installation locked before the "
+                                "restore (R72 (5)); a new credential is made under a grant")
+
+            def restore_db():
+                self.d.platform_step("restore-clean:" + o["parts"]["db"]["name"], back["api"])
+                got = self.d.platform_step("db-sums", back["api"])
+                # Every table and the schema are the kept set's, except the write lock's own two tables: the restore
+                # keeps the lock as it stands now (locked, every credential ended: R72 (5)) and never as it was then.
+                bad = sorted(t for t in set(got["tables"]) | set(o["db_sums"]["tables"]) if t not in WRITE_LOCK_TABLES
+                             and got["tables"].get(t) != o["db_sums"]["tables"].get(t))
+                if bad or got["schema"] != o["db_sums"]["schema"]:
+                    raise Stuck("the database put back is not the kept set's (schema %s; tables %s)"
+                                % ("same" if got["schema"] == o["db_sums"]["schema"] else "differs", ", ".join(bad) or "none"))
+                return {"schema": got["schema"], "tables": len(got["tables"])}
+            self.step(st, "gb:restore:db", restore_db)
+            for part in self.folders(plan):
+                def restore_folder(part=part):
+                    self.d.folder_step("folder-restore:" + o["parts"][part]["name"], part, back["api"])
+                    t = self.d.folder_step("folder-tree", part, back["api"])
+                    if t["tree_sha256"] != o["parts"][part]["tree_sha256"]:
+                        raise Stuck("the %s folder put back is not the kept set's" % part)
+                    return {"tree_sha256": t["tree_sha256"]}
+                self.step(st, "gb:restore:" + part, restore_folder)
+
+            def earlier():
+                if not self.d.start("api", back["api"]):
+                    raise Stuck("the earlier API image would not start")
+                ok, why = self.d.health("api")
+                if not ok:
+                    raise Stuck("the earlier version did not come back healthy: %s" % why)
+                return {"health": why}
+            self.step(st, "gb:earlier", earlier)
+            for svc in self.check_services(plan):
+                if svc == "api":
+                    continue
+                def app(svc=svc):
+                    if not self.d.start(svc, back[svc]):
+                        raise Stuck("%s did not start on its earlier image" % svc)
+                    ok, why = self.d.health(svc)
+                    if not ok:
+                        raise Stuck("%s failed its health check: %s" % (svc, why))
+                    return {"health": why}
+                self.step(st, "gb:check:" + svc, app)
+
+            def images():
+                now = self.d.running()
+                wrong = ["%s runs %s" % (svc, now.get(svc)) for svc in self.check_services(plan) if now.get(svc) != back[svc]]
+                if wrong:
+                    raise Stuck("not the earlier state's images: " + "; ".join(wrong))
+            self.step(st, "gb:check:images", images)
+
+            def counts():
+                now = self.d.platform_step("counts", back["api"])
+                if now != o["counts"]:
+                    raise Stuck("the counts after the go-back are not the kept set's")
+                return {"counts": now}
+            self.step(st, "gb:counts", counts)
+
+            def audit():
+                code, answer = self.d.audit_verify(back["api"])
+                lock = ("every write-lock credential was marked ended and the installation locked before the restore "
+                        "(R72 (5)); a new credential is made under a grant")
+                if code == 1:
+                    # #103 R90 (d): an older database put back fails the whole-chain verification until the restore
+                    # record is on record. Said here and in the lasting record; never taken as a pass.
+                    st["audit_note"] = lock + ("; audit verification FAIL after the go-back, as #103 R90 (d) expects for "
+                                               "an older database: the restore-key holder adds the restore record (oap "
+                                               "audit-restore-record) after the restore is approved as a controlled change")
+                elif code != 0:
+                    st["audit_note"] = lock + "; audit verification INCOMPLETE after the go-back (recorded, not a pass)"
+                else:
+                    st["audit_note"] = lock + "; audit verification PASS"
+                return {"audit": {0: "PASS", 1: "FAIL (#103 R90 (d))"}.get(code, "INCOMPLETE"), "exit": code}
+            self.step(st, "gb:audit", audit)
+        except Exception as e:  # noqa: BLE001 - Stuck, or any other failure: everything stays closed (R68 (10))
+            why = str(e) if isinstance(e, Stuck) else "%s: %s" % (type(e).__name__, e)
+            if st.get("stuck") != why:
+                st["stuck"] = why
+                self.save(st)
+                self.note(st, "goback", "stuck", why=why, action="everything stays closed; `stack_update resume` "
+                          "finishes the go-back, or `stack_update resume --put-back-newest` puts the newest set back")
+                self.d.alert("going back with %s could not finish: %s" % (plan["update_id"], why))
+            return 3
+        st.pop("stuck", None)
+        return 0
 
     # ------------------------------------------------------------------------------------------------- status
     def status(self):
@@ -616,7 +1016,8 @@ class SwarmDriver:
     # keeps the backup sets (mounted at the platform's own backup folder, so it is the platform account's alone);
     # "shared" is where a step writes its answer.
     VOLUMES = {"files": "{stack}_oap-files-1-0-0", "db": "{stack}_db-data-1-0-0", "routes": "{stack}_host-routes",
-               "sets": "{stack}_update-sets", "shared": "{stack}_update-shared"}
+               "sets": "{stack}_update-sets", "shared": "{stack}_update-shared",
+               "write_lock_record": "{stack}_write-lock-record"}
 
     def __init__(self, stack, volumes=None, run=None, docker="docker", timeout=900, sleep=time.sleep, apps=None):
         import subprocess
@@ -777,7 +1178,7 @@ class SwarmDriver:
     def folder_step(self, step, part, image):
         if part == "files":
             return self._step(step, image, source="/var/lib/oap/files")
-        if part not in self.volumes or part in ("db", "routes", "sets", "shared"):
+        if part not in self.volumes or part in ("db", "routes", "sets", "shared", "write_lock_record"):
             raise StepFailed("backup", "the plan names no volume for the folder part %s" % part)
         vol = self.volumes[part]
         return self._step(step, image, source="/srv/part", mounts=("type=volume,source=%s,target=/srv/part" % vol,))
@@ -799,7 +1200,15 @@ class SwarmDriver:
         return self.task(image, ["python", "-m", "oap.cli", "audit-verify"]), ""
 
     def report(self, row):
-        pass
+        """The lasting record goes into the platform's audit log through the procedure's outbox (Update.send_records),
+        run as the platform's own step; nothing else is sent anywhere."""
+
+    def write_lock_before_restore(self, image):
+        """R72 (5) under the Swarm driver, where LimStudio's part is this root job's: the platform's own command locks
+        the running installation and marks every write-lock credential ended in the protected record, the stack's
+        write-lock-record volume, mounted for this one task (the API mounts it read-only)."""
+        return self.task(image, ["python", "-m", "oap.cli", "write-lock-before-restore"],
+                         ("type=volume,source=%s,target=/etc/oap/write-lock" % self.volumes["write_lock_record"],)) == 0
 
     def alert(self, text):
         print("ALERT: " + text, file=sys.stderr)
@@ -813,26 +1222,59 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run")
     r.add_argument("plan")
-    sub.add_parser("resume")
+    rs = sub.add_parser("resume")
+    rs.add_argument("--put-back-newest", action="store_true",
+                    help="a go-back that stopped before its permanent record: put the newest set back instead (R68 (10))")
     sub.add_parser("status")
+    sub.add_parser("sets")
+    sub.add_parser("send-records")
+    gp = sub.add_parser("goback-preview")
+    gp.add_argument("--set", required=True)
+    gb = sub.add_parser("goback")
+    gb.add_argument("--set", required=True)
+    gb.add_argument("--approved-by", required=True)
+    gb.add_argument("--done-by", required=True)
+    gb.add_argument("--confirm", required=True, help="the fingerprint goback-preview printed")
+    gb.add_argument("--notice")
     a = ap.parse_args(argv)
     if a.cmd == "status":
         print(json.dumps(Update(None, a.state).status(), indent=1, sort_keys=True))
         return 0
-    if a.cmd == "resume":
-        uid = Update(None, a.state).open_update()
-        plan = Update(None, a.state).load(uid)["plan"] if uid else {}
-    else:
-        with open(a.plan) as fh:
-            plan = json.load(fh)
+    if a.cmd == "sets":
+        print(json.dumps(Update(None, a.state).sets(), indent=1, sort_keys=True))
+        return 0
+    bare = Update(None, a.state)
+    plan = {}
     try:
+        if a.cmd == "resume":
+            uid = bare.open_update()
+            plan = bare.load(uid)["plan"] if uid else {}
+        elif a.cmd == "run":
+            with open(a.plan) as fh:
+                plan = json.load(fh)
+        elif a.cmd in ("goback-preview", "goback"):
+            plan = bare.old_set(a.set)["plan"]
         p = plan if isinstance(plan, dict) else {}
         driver = SwarmDriver(a.stack, volumes=p.get("volumes"), apps=p.get("app_services"))
     except Refused as e:
         print("refused: %s" % e)
         return 2
     u = Update(driver, a.state)
-    return u.resume() if a.cmd == "resume" else u.run(plan)
+    if a.cmd == "resume":
+        return u.resume(put_back_newest=a.put_back_newest)
+    if a.cmd == "send-records":
+        print(json.dumps(u.send_records(), indent=1, sort_keys=True))
+        return 0
+    if a.cmd == "goback-preview":
+        try:
+            print(json.dumps(u.goback_preview(a.set), indent=1, sort_keys=True))
+        except Refused as e:
+            print("refused: %s" % e)
+            return 2
+        return 0
+    if a.cmd == "goback":
+        return u.goback(a.set, a.approved_by, a.done_by, a.confirm, a.notice)
+    return u.run(plan)
 
 
 if __name__ == "__main__":

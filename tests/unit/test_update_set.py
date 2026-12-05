@@ -247,3 +247,59 @@ def test_an_update_step_reaches_the_database_as_the_owner_only_from_the_owners_s
     assert got == dict(tcp, user="oap", password=pw.read_text().strip())
     with pytest.raises(SystemExit):
         cli.owner_params({"database": "x", "user": "u", "unix_sock": "/tmp/s/.s.PGSQL.5432"})
+
+
+# ------------------------------------------------------------- what going back compares, and the lasting record
+def test_folder_compare_says_what_going_back_would_lose_and_changes_nothing(tmp_path, shared, keep):
+    src = str(tmp_path / "files")
+    fill(src)
+    U.backup_folder(keep, "u-1-files.tar", src, shared)
+    with open(os.path.join(src, "ab", "cd", "abcd0001"), "wb") as fh:
+        fh.write(b"changed since")
+    with open(os.path.join(src, "new.txt"), "w") as fh:
+        fh.write("added since")
+    os.unlink(os.path.join(src, "top.txt"))
+    before = U.tree_sum(U.tree(src))
+    got = U.folder_compare(keep, "u-1-files.tar", src, shared)
+    assert got["lost_paths"] == ["ab/cd/abcd0001", "new.txt"] and got["lost"] == 2 and got["comes_back"] == 1
+    assert U.tree_sum(U.tree(src)) == before
+
+
+def test_db_version_reads_the_major_version(scratch_params, shared):
+    U.run(scratch_params, "db-version", shared)
+    got = json.load(open(os.path.join(shared, "db-version.json")))
+    assert got["major"] == got["server_version_num"] // 10000 >= 16
+
+
+def _rec(**row):
+    import base64
+    base = {"update_id": "u-rec-1", "result": "ok", "from": "1.0.0", "to": "1.0.1", "approved_by": "John Jones (test)",
+            "plan_sha256": "a" * 64, "record_sha256": "b" * 64, "set": {"db": "c" * 64}, "postgres_major": 18}
+    base.update(row)
+    return base64.urlsafe_b64encode(json.dumps(base).encode()).decode().rstrip("=")
+
+
+def test_the_update_record_is_one_audit_entry_and_one_report_sent_once(scratch_params, shared):
+    """#111 R14, R68 (12): the outcome, its approver, versions, plan and set fingerprints, in the audit log; sending the
+    same kept record again writes nothing."""
+    assert U.update_record(scratch_params, _rec())["sent"] == "now"
+    assert U.update_record(scratch_params, _rec())["sent"] == "before"
+    assert U.update_record(scratch_params, _rec(record_sha256="d" * 64, result="rolled_back"))["sent"] == "now"
+    con = db.connect(scratch_params)
+    try:
+        audit = con.run("SELECT category, detail->>'approved_by', detail->>'plan_sha256', detail->>'app' FROM "
+                        "oap.audit_events WHERE detail->>'update_id' = 'u-rec-1' ORDER BY id")
+        reports = con.run("SELECT app, version, result, approved_by FROM oap.host_reports WHERE step = 'update u-rec-1' "
+                          "ORDER BY id")
+    finally:
+        con.close()
+    assert [list(r) for r in audit] == [["package.update", "John Jones (test)", "a" * 64, "lablynx-oap"]] * 2
+    assert [list(r) for r in reports] == [["lablynx-oap", "1.0.1", "ok", "John Jones (test)"],
+                                          ["lablynx-oap", "1.0.0", "rolled_back", "John Jones (test)"]]
+
+
+@pytest.mark.parametrize("text", [_rec(update_id="../x"), _rec(result="approved"), _rec(sql="DROP"), "not base64 !",
+                                  _rec(approved_by=["a list"])])
+def test_an_update_record_that_is_not_one_is_refused(scratch_params, shared, text):
+    with pytest.raises(S.StepError):
+        U.update_record(scratch_params, text)

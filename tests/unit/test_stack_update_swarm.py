@@ -115,7 +115,9 @@ class FakeSwarm:
             word, _, arg = step.partition(":")
             answer = {"read-only-state": {"read_only": False}, "counts": {"teams": 3},
                       "db-sums": {"tables": {"teams": "x"}, "schema": "s"},
-                      "folder-tree": {"tree_sha256": "b" * 64, "entries": 1}}.get(word)
+                      "folder-tree": {"tree_sha256": "b" * 64, "entries": 1},
+                      "db-version": {"server_version_num": 180007, "major": 18},
+                      "update-record": {"sent": "now"}}.get(word)
             if word == "part-check":
                 answer = {"name": arg, "sha256": "e" * 64, "size": 1, "tree_sha256": "b" * 64, "entries": 1}
             if answer is not None:
@@ -218,6 +220,34 @@ def test_a_failed_health_check_moves_every_changed_service_back(tmp_path):
     assert {s: fake.svcs[STACK + "_" + s]["image"] for s in OLD} == OLD
     assert all(s["replicas"] == 1 for s in fake.svcs.values())
     assert d.maintenance_seen == [True, False]
+
+
+def test_the_lasting_record_goes_into_the_audit_log_once_from_the_running_api(tmp_path):
+    """R14, R68 (12): after writes reopen, one platform step of the API image that now runs sends the outcome."""
+    import base64
+    fake, _d, code = run(tmp_path)
+    assert code == 0
+    sent = [t for t in fake.tasks if "platform-step" in t["argv"]
+            and t["argv"][t["argv"].index("platform-step") + 1].startswith("update-record:")]
+    assert len(sent) == 1 and sent[0]["image"] == NEW["api"]
+    text = sent[0]["argv"][sent[0]["argv"].index("platform-step") + 1].split(":", 1)[1]
+    row = json.loads(base64.urlsafe_b64decode(text + "=" * (-len(text) % 4)))
+    assert row["update_id"] == "u-swarm-1" and row["result"] == "ok" and row["approved_by"] == "John Jones (test)"
+    assert row["postgres_major"] == 18 and row["record_sha256"]
+    assert not os.listdir(str(tmp_path / "state" / "outbox"))
+
+
+def test_going_back_marks_the_credentials_in_the_stacks_own_record_volume(tmp_path):
+    """R72 (5) under the Swarm driver: the platform's own command, with the stack's write-lock-record volume mounted
+    for that one task, as the API's account (not the database owner)."""
+    fake = FakeSwarm(str(tmp_path / "vols"))
+    d = SU.SwarmDriver(STACK, run=fake, sleep=lambda s: None)
+    assert d.write_lock_before_restore(OLD["api"])
+    t = fake.tasks[-1]
+    assert t["image"] == OLD["api"] and t["argv"] == ["python", "-m", "oap.cli", "write-lock-before-restore"]
+    mounts = [v for k, v in t["flags"] if k == "--mount"]
+    assert "type=volume,source=lablynxone_write-lock-record,target=/etc/oap/write-lock" in mounts
+    assert not any(v.startswith("source=lablynxone_db_password,") for k, v in t["flags"] if k == "--secret")
 
 
 def test_a_plan_cannot_point_the_driver_at_another_stacks_volume():
