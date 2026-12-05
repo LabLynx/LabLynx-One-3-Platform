@@ -13,6 +13,7 @@ from fastapi.responses import StreamingResponse
 
 from ... import errors
 from ...exports import importer, queue as exq, render
+from ...files import filetype
 from ...files import store as fstore
 from ...files import uploads as U
 from ...records import kinds as K
@@ -28,6 +29,16 @@ def _chunks(upload: UploadFile):
     fh = upload.file
     fh.seek(0)
     return iter(lambda: fh.read(fstore.CHUNK), b"")
+
+
+def _kept_type(upload: UploadFile):
+    """SE13 (V5.2.2): the type kept is decided from the file's own first bytes and its name, never the type the
+    sender stated; a name claiming a signed type over other bytes is refused (415) before anything is stored."""
+    fh = upload.file
+    fh.seek(0)
+    head = fh.read(filetype.HEAD)
+    fh.seek(0)
+    return filetype.decide(upload.filename, head)
 
 
 def _stored(c: Ctx, upload: UploadFile):
@@ -53,12 +64,13 @@ def add_upload(kind: KindName, rec_id: int, c: Ctx = Depends(ctx), file: UploadF
                comment: Optional[str] = Form(None)):
     with c.pool.tx(readonly=True) as tx:
         U.may_add(tx, c.principal, K.get(kind), rec_id)
+    mime = _kept_type(file)
     sha, size = _stored(c, file)
     content = {"sha256": sha.hex(), "size": size, "name": file.filename, "type": file.content_type, "comment": comment}
     with c.pool.tx() as tx:
         uid = RN.create_once(c, tx, "POST /api/v2/{kind}/{id}/uploads %s %d" % (kind, rec_id), c.principal.team_id, content,
                              lambda: U.add(tx, c.settings, c.principal, c.actor, K.get(kind), rec_id, file.filename,
-                                           file.content_type, sha, size, comment=comment or None),
+                                           mime, sha, size, comment=comment or None),
                              lambda i: U.for_download(tx, c.principal, K.get(kind), rec_id, i))
     return Response(status_code=201, headers={"Location": c.location("%s/%d/uploads/%d" % (kind, rec_id, uid))})
 
@@ -88,13 +100,14 @@ def replace_upload(kind: KindName, rec_id: int, upload_id: int, c: Ctx = Depends
             # A repeat under a request number finds the version it replaced already gone; the number decides (R37).
             if ex.status != 404 or c.request.headers.get(RN.HEADER) is None:
                 raise
+    mime = _kept_type(file)
     sha, size = _stored(c, file)
     content = {"sha256": sha.hex(), "size": size, "name": file.filename, "type": file.content_type}
     with c.pool.tx() as tx:
         uid = RN.create_once(c, tx, "POST /api/v2/{kind}/{id}/uploads/{upload_id} %s %d %d" % (kind, rec_id, upload_id),
                              c.principal.team_id, content,
                              lambda: U.replace(tx, c.settings, c.principal, c.actor, K.get(kind), rec_id, upload_id,
-                                               file.filename, file.content_type, sha, size),
+                                               file.filename, mime, sha, size),
                              lambda i: U.for_download(tx, c.principal, K.get(kind), rec_id, i))
     return Response(status_code=201, headers={"Location": c.location("%s/%d/uploads/%d" % (kind, rec_id, uid))})
 

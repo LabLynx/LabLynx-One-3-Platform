@@ -17,6 +17,7 @@ import os
 
 from .. import errors, timefmt
 from ..audit import writer as audit
+from ..files import filetype
 from ..files import store as fstore
 from ..files import uploads as U
 from ..records import kinds as K
@@ -72,6 +73,8 @@ def _create(tx, cfg, p, actor, kind, body, owner, files=(), zf=None, budget=None
                                   "Unpacked, its attachments may hold up to %d bytes in all." % budget["limit"])
         if budget is not None:
             budget["left"] -= size
+        with zf.open(member) as fh:                  # SE13 (V5.2.2): the type kept comes from the bytes, not the archive's word
+            mime = filetype.decide(name, fh.read(filetype.HEAD), strict=False)
         U.attach(tx, cfg, actor, kind, row, name, mime, sha, size, user_id=p.user_id)
     audit.write(tx, actor, "record.update", kind_id=kind.id, record_id=new_id, rid=row["rid"], team_id=row["team_id"],
                 target="import", new="imported", detail={"files": len(files)})
