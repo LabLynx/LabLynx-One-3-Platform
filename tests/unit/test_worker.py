@@ -374,7 +374,10 @@ def no_smtp_password(pool):
 
 
 @pytest.fixture
-def smtp(pool, no_smtp_password):
+def smtp(pool, no_smtp_password, monkeypatch):
+    # the test mail server is on this machine, so it is named in the outbound allow list as a private relay would be
+    # (D.4010: a stored mail server is otherwise refused inside the server's own network)
+    monkeypatch.setenv("OAP_OUTBOUND_ALLOW", "127.0.0.1/32")
     srv = socketserver.ThreadingTCPServer(("127.0.0.1", 0), _SMTP)
     srv.daemon_threads = True
     srv.received, srv.refuse, srv.auth = [], False, []
@@ -518,11 +521,11 @@ def test_ins01_test_email(client, world, pool, smtp):
 
 
 def test_ins01_reports_a_mail_server_it_cannot_reach(pool, client, world, smtp, monkeypatch):
-    import smtplib
+    from oap import outbound
 
     def refused(*_a, **_k):
         raise ConnectionRefusedError(111, "Connection refused")
-    monkeypatch.setattr(smtplib, "SMTP", refused)
+    monkeypatch.setattr(outbound, "connect", refused)
     r = client.post("/api/v2/instance", json={"action": "test", "email": "a@example.com"}, headers=world.h("sys"))
     assert r.status_code == 400 and r.json()["message"] == "The mail server could not be reached: Connection refused"
 
