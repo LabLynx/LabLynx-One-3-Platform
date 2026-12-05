@@ -30,7 +30,7 @@ OCTET = "application/octet-stream"
 # family -> (the type kept when only the family is known, the signatures it may start with)
 _ZIP = (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")
 FAMILIES = {
-    "pdf": ("application/pdf", (b"%PDF-",)),
+    "pdf": ("application/pdf", (b"%PDF",)),
     "png": ("image/png", (b"\x89PNG\r\n\x1a\n",)),
     "jpeg": ("image/jpeg", (b"\xff\xd8\xff",)),
     "gif": ("image/gif", (b"GIF87a", b"GIF89a")),
