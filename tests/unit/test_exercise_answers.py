@@ -114,16 +114,26 @@ DISGUISED = (
 )
 
 
-def test_ws05_a_disguised_upload_is_always_a_download_never_a_page(client, world):
+# SE13 (ASVS V5.2.2, 2026-12-05): a name claiming a type with a fixed signature over other bytes is refused, nothing attached
+REFUSED = ("report.pdf", "photo.png", "page.png")
+
+
+def test_ws05_a_disguised_upload_is_refused_or_is_always_a_download_never_a_page(client, world):
     h = world.h("alice")
     rec = _id(client.post(ENTRIES, json={"title": "Disguised uploads"}, headers=h))
     for name, data, claimed in DISGUISED:
-        up = _id(client.post("%s/%d/uploads" % (ENTRIES, rec), files={"file": (name, data, claimed)}, headers=h))
+        r = client.post("%s/%d/uploads" % (ENTRIES, rec), files={"file": (name, data, claimed)}, headers=h)
+        if name in REFUSED:
+            assert r.status_code == 415, (name, r.text)
+            continue
+        up = _id(r)
         r = client.get("%s/%d/uploads/%d?format=binary" % (ENTRIES, rec, up), headers=h)
         assert r.status_code == 200, name
         assert r.headers["content-disposition"].startswith("attachment;"), name
         assert r.headers["x-content-type-options"] == "nosniff", name
         assert r.content == data, name
+        assert not r.headers["content-type"].startswith(("text/html", "application/pdf", "image/png")), name
+    assert len(client.get("%s/%d/uploads" % (ENTRIES, rec), headers=h).json()) == len(DISGUISED) - len(REFUSED)
 
 
 # ---------------------------------------------------------------------------------- DI-17
