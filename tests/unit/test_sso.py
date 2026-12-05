@@ -144,7 +144,7 @@ def test_email_is_matched_without_regard_to_case(app, idp, world):
     b = browser(app)
     _r, _l, _q, req = start(b)
     r = finish(b, idp, req.get("ID"), email="BOB@Example.COM")
-    assert r.status_code == 302 and r.headers["location"] == "/"
+    assert r.status_code == 302 and r.headers["location"] == "/admin/"      # no next: LabLynx OAP Admin (D.4030)
     assert b.get("/api/v2/oap/session").json()["userid"] == world.users["bob"]
 
 
