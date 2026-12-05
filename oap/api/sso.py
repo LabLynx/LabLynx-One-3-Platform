@@ -81,6 +81,9 @@ def _send(sp, request, binding, location, param, xml_text, relay_state, sign_id,
     return resp
 
 
+ADMIN_HOME = "/admin/"        # D.4030: where LabLynx OAP Admin is, under the Platform's root path
+
+
 @router.get("/login", summary="Start single sign-on", response_class=Response,
             responses={302: {"description": "to the identity provider"}})
 def login(request: Request, idp: int = Query(None), next: str = Query(""), passive: int = Query(0), team: int = Query(None),
@@ -101,8 +104,13 @@ def login(request: Request, idp: int = Query(None), next: str = Query(""), passi
             if not handoff.BIND_HASH.fullmatch(bind or ""):
                 raise saml.SamlError(400, "A sign-in for LabLynx.One's site starts on that site.")
             dest = handoff.site_url(cfg, saml.safe_next(page, cfg.base_url))
-        else:
+        elif (next or "").strip():
             dest = saml.safe_next(next, cfg.base_url)
+        else:
+            # D.4030: a sign-in started at the Platform's own address with no page to return to goes to LabLynx OAP Admin,
+            # the one page that address has. Sent to its root, the person landed on a 404 (the stack's front serves the
+            # Platform's API there, which has no page).
+            dest = (cfg.root_path or "") + ADMIN_HOME
         with request.app.state.pool.tx(readonly=True) as tx:
             provider = saml.load_idp(tx, idp_id=idp)
     except saml.SamlError as e:
