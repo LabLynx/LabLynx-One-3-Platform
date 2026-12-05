@@ -290,7 +290,10 @@ def fit_next(page):
 
 
 def _with_marker(path, key, value):
-    return path + ("&" if "?" in path else "?") + urlencode({key: value})
+    """path with key=value added to its query. The marker goes before a #fragment, never inside it (D.1272: appended
+    to the end, a page carrying a # took the marker into the fragment, where the server never sees it)."""
+    page, hash_, fragment = (path or "").partition("#")
+    return page + ("&" if "?" in page else "?") + urlencode({key: value}) + hash_ + fragment
 
 
 # ------------------------------------------------------------------- the request cookie
