@@ -488,6 +488,7 @@ from oap.main import create_app
 from oap.records import service as S
 cfg = settings_mod.Settings(database_url=a["db"], api_key_pepper_file=a["pepper"], files_root=a["files"],
                             base_url="http://testserver", timezone="America/Chicago", pool_size=2, rate_burst=0)
+cfg.write_lock_record_file = a["write_lock"]     # the tests' installation is open for writes (tests/conftest.py cfg)
 def hold():
     sys.stdout.write("held\n")
     sys.stdout.flush()
@@ -517,8 +518,11 @@ def _killed_during(cfg, key, path, body, at):
     """Run the request in a process of its own, hold it inside its transaction at the point named, and kill it (SIGKILL):
     what a power loss or a killed API process does to a request in flight."""
     here = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    a = {"db": cfg.database_url, "pepper": cfg.api_key_pepper_file, "files": cfg.files_root, "key": key, "path": path,
-         "body": body, "at": at}
+    # the database as this process reaches it (the run's private cluster), so the child needs no redirect of its own
+    sock = cfg.db_params().get("unix_sock")
+    url = "%s?host=%s" % (cfg.database_url.split("?")[0], os.path.dirname(sock)) if sock else cfg.database_url
+    a = {"db": url, "pepper": cfg.api_key_pepper_file, "files": cfg.files_root, "key": key, "path": path,
+         "body": body, "at": at, "write_lock": cfg.write_lock_record_file}
     p = subprocess.Popen([sys.executable, "-c", KILLED, json.dumps(a)], cwd=here, stdout=subprocess.PIPE, text=True)
     try:
         said = p.stdout.readline().strip()
@@ -529,8 +533,10 @@ def _killed_during(cfg, key, path, body, at):
 
 
 def _record_trail(pool, rec):
+    """The record's audit entries other than reads: the test's own GET after the kill is recorded as a read
+    (read.access) by design, and a killed request must leave nothing else."""
     with pool.tx(readonly=True) as tx:
-        return tx.val("SELECT count(*) FROM oap.audit_events WHERE record_id = :r", r=rec)
+        return tx.val("SELECT count(*) FROM oap.audit_events WHERE record_id = :r AND category NOT LIKE 'read.%'", r=rec)
 
 
 def test_dr17_a_save_killed_part_way_leaves_the_whole_record_as_it_was(client, world, pool, cfg):

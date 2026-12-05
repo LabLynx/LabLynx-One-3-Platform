@@ -15,7 +15,9 @@ def _settings(url, password_file=""):
 
 
 def test_the_socket_is_peer_only_as_before():
-    p = _settings("postgresql:///lablynx_one").db_params()
+    # the product's own answer, not the test run's redirect to its private cluster (tests/private_cluster_guard.py)
+    db_params = getattr(S.Settings.db_params, "unredirected", S.Settings.db_params)
+    p = db_params(_settings("postgresql:///lablynx_one"))
     assert p["unix_sock"] == "/var/run/postgresql/.s.PGSQL.5432" and "password" not in p and "host" not in p
 
 

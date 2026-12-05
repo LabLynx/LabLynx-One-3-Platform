@@ -96,7 +96,10 @@ def _redirect_tools():
     original = subprocess.Popen.__init__
 
     def init(self, args, *a, **k):
-        if isinstance(args, (list, tuple)) and args and os.path.basename(os.fspath(args[0])) in PG_TOOLS:
+        if isinstance(args, (list, tuple)) and args and os.path.basename(os.fspath(args[0])) in PG_TOOLS and any(
+                isinstance(w, str) and w.startswith("--host=") and w[7:] in SHARED_SOCKET_DIRS for w in args):
+            # only a command aimed at the shared server is rewritten; one aimed at a server a test made (a TCP port,
+            # its own socket) keeps its own host and role
             args = list(args)
             for i, word in enumerate(args):
                 if isinstance(word, str) and word.startswith("--host=") and word[7:] in SHARED_SOCKET_DIRS:

@@ -17,8 +17,9 @@ import subprocess
 SHARED_DIRS = ("/var/run/postgresql", "/run/postgresql")
 LOCAL_NAMES = ("localhost", "127.0.0.1", "::1")
 TOOLS = ("pg_dump", "pg_restore", "psql", "pg_dumpall")
-HOW = ("Point the run at a private PostgreSQL cluster (socket only): start one with its own data folder and socket "
-       "folder, and set OAP_DATABASE_URL=postgresql:///<database>?host=<its socket folder> and "
+HOW = ("Run the tests with tests/run_tests.py, which starts a private cluster of its own (tests/scratch_pg.py), or point "
+       "the run at a private PostgreSQL cluster (socket only, trust authentication, because the tests sign in as roles "
+       "they make): start one with its own data folder and socket folder, and set OAP_DATABASE_URL=postgresql:///<database>?host=<its socket folder> and "
        "OAP_TEST_PG_SOCKET_DIR=<its socket folder>. Never use the shared PostgreSQL.")
 
 
@@ -117,4 +118,5 @@ def redirect_default_socket():
         if p.get("unix_sock") and _shared_dir(os.path.dirname(p["unix_sock"])):
             p["unix_sock"] = os.path.join(folder, os.path.basename(p["unix_sock"]))
         return p
+    db_params.unredirected = real          # a test of the product's own setting reads the product's answer
     s.Settings.db_params = db_params

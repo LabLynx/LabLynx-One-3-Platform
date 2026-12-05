@@ -2,8 +2,8 @@
 # Copyright (c) 2026 LabLynx, Inc.
 """The test safety guard (release step 5.4): a test must not reach, or change, a live system without permission.
 
-Every test runner in this repository loads this FIRST (a conftest.py for pytest, run_tests.py for the script-style
-tests). Once installed, and unless a test is marked live AND a recorded permission is present:
+Every test runner in this repository loads this FIRST (a conftest.py for pytest, run_tests.py, which runs every
+test file under pytest). Once installed, and unless a test is marked live AND a recorded permission is present:
 
   * a network connection is refused unless it goes to 127.0.0.1 or ::1 AND the port is either not listening at all or
     is listened on by this test run's own process tree (a server the test started); a name other than "localhost" is
@@ -456,7 +456,7 @@ def require_live(what, module_name="__main__"):
     if not approval():
         text = "needs permission (%s): %s [%s]" % (APPROVAL_VAR, what, os.path.basename(sys.argv[0] or module_name))
         _record("skipped", text)
-        if module_name == "__main__":
+        if module_name == "__main__" and "pytest" not in sys.modules:      # under pytest (run_tests.py), a skip
             print("SKIPPED " + text)
             sys.exit(77)
         raise unittest.SkipTest(text)

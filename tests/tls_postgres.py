@@ -16,6 +16,7 @@ import shutil
 import socket
 import subprocess
 import tempfile
+import time
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -142,9 +143,20 @@ class TlsCluster:
             "ssl_cert_file=server.crt", "ssl_key_file=server.key", "ssl_min_protocol_version=TLSv1.2",
             "fsync=off", "synchronous_commit=off", "max_connections=60", "shared_buffers=32MB",
             "password_encryption=scram-sha-256", "log_min_messages=warning", "log_connections=authorization"))
-        subprocess.run([os.path.join(self.bin, "pg_ctl"), "-D", self.data, "-w", "-t", "60", "-l",
-                        os.path.join(self.root, "server.log"), "-o", opts, "start"], check=True, capture_output=True, env=env)
+        # The server runs as a child of this process, not daemonized by pg_ctl: the test safety guard lets a test reach a
+        # loopback port only when a process of the run's own tree listens there, and pg_ctl's server leaves the tree.
+        args = [os.path.join(self.bin, "postgres"), "-D", self.data]
+        for o in opts.split():
+            if o != "-c":
+                args += ["-c", o]
+        with open(os.path.join(self.root, "server.log"), "ab") as log:
+            self.proc = subprocess.Popen(args, stdout=log, stderr=log, stdin=subprocess.DEVNULL, env=env)
         self.started = True
+        deadline = time.time() + 60
+        while not self._ready():
+            if self.proc.poll() is not None or time.time() > deadline:
+                raise RuntimeError("the private PostgreSQL 18 cluster did not start (exit %s)" % self.proc.poll())
+            time.sleep(0.1)
         self._make_roles()
 
     def _make_roles(self):
@@ -156,10 +168,23 @@ class TlsCluster:
         finally:
             con.close()
 
+    def _ready(self):
+        """postmaster.pid's last line says "ready" once the server accepts connections."""
+        try:
+            with open(os.path.join(self.data, "postmaster.pid")) as fh:
+                lines = fh.read().splitlines()
+        except OSError:
+            return False
+        return len(lines) >= 8 and lines[7].strip() == "ready"
+
     def stop(self):
         if self.started:
             subprocess.run([os.path.join(self.bin, "pg_ctl"), "-D", self.data, "-m", "immediate", "-w", "stop"],
                            capture_output=True)
+            try:
+                self.proc.wait(timeout=30)
+            except Exception:      # noqa: BLE001 - stopping never fails a test; the folder goes either way
+                self.proc.kill()
             self.started = False
         shutil.rmtree(self.root, ignore_errors=True)
 

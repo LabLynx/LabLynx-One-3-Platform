@@ -165,8 +165,11 @@ class GuardTest(unittest.TestCase):
         import sqlite3
         with self.assertRaises(G.GuardRefusal):
             sqlite3.connect("/var/lib/shared-app.db")
+        home = os.path.expanduser("~")
+        if G._under(os.path.realpath(home), G._temp_roots()):     # a run whose home is itself a scratch folder
+            home = "/home/oap-test-not-a-scratch-folder"
         with self.assertRaises(G.GuardRefusal):
-            sqlite3.connect(os.path.join(os.path.expanduser("~"), "real.db"))
+            sqlite3.connect(os.path.join(home, "real.db"))
         with tempfile.TemporaryDirectory() as d:
             with self.assertRaises(Reached):
                 sqlite3.connect(os.path.join(d, "mine.db"))
