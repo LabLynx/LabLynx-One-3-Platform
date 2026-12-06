@@ -303,13 +303,18 @@ class NoAdministrator(Exception):
     """An installation in use has no active site administrator (#103 R92 (2)); the platform does not start."""
 
 
-def administrator_check(pool):
+def administrator_check(pool, first_admin_email=""):
     """R92 (2): before any step changes anything, an installation in use must have an active site administrator. A first
-    start (no one but the Host's own account yet) follows R81 and is let through. Reads only."""
+    start (no one but the Host's own account yet) follows R81 and is let through. So is a start whose first_admin step
+    will make one (#103 R93; a demo data copy has none, #137 R71 (4)): OAP_FIRST_ADMIN_EMAIL is a valid address and the
+    first administrator has never been made here. Every other case is refused. Reads only."""
     from .people import lastadmin
     with pool.tx(readonly=True) as tx:
         used = tx.val("SELECT 1 FROM oap.users WHERE lower(email) <> :h AND deleted_at IS NULL LIMIT 1", h=HOST_EMAIL)
         if used and lastadmin.counts(tx)[0] < 1:
+            email = (first_admin_email or "").strip().lower()
+            if "@" in email and not tx.val("SELECT 1 FROM oap.site_config WHERE name = :n", n=FIRST_ADMIN_DONE):
+                return
             raise NoAdministrator("This installation is in use and has no active site administrator, so it does not "
                                   "start and nothing was changed (#103 R92 (2)).")
 
@@ -370,7 +375,7 @@ def run(cfg, pool, pepper, fetcher=None):
     """Every step, each on its own. Returns what each did, for the log and the tests."""
     done = {}
     first_provider_check(pool)         # raises ChoiceNeeded before any step changes anything
-    administrator_check(pool)          # R92 (2): raises NoAdministrator before any step changes anything
+    administrator_check(pool, cfg.first_admin_email)    # R92 (2): raises NoAdministrator before any step changes anything
     from .people import setup_record as SR
     try:
         release = SR.load(cfg) is not None
