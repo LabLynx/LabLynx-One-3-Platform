@@ -129,7 +129,8 @@ SETUP_WRITE_LOCK_COMMAND = "setup-write-lock-credential"      # the same name oa
 
 def check_access(tx, access, served):
     """The exact access a grant gives, checked and in one form: routes [{method, path}], scope {site: true} or
-    {team: N}, and, for a key, account (the person the key is made for). Other details (a command and what it must
+    {team: N}, and, for a key, account (the person the key is made for: their number, or their address, which is
+    stored as the number). Other details (a command and what it must
     match, R114 (1)) are kept as given under details."""
     if not isinstance(access, dict):
         raise errors.bad("Incorrect value for access: an object with routes, scope and, for a key, account")
@@ -157,6 +158,14 @@ def check_access(tx, access, served):
         raise errors.bad("Incorrect value for access.scope: {\"site\": true} or {\"team\": <team number>}")
     out = {"routes": clean, "scope": scope}
     account = access.get("account")
+    if isinstance(account, str):
+        # #103 R92 (4), (5): in a lockout nobody can sign in to look up an account's number, so the grant may name the
+        # account by its address. It must be exactly one account; the grant stores its number, as before.
+        found = tx.all("SELECT id FROM oap.users WHERE lower(email) = lower(:e)", e=account.strip()) \
+            if "@" in account else []
+        if len(found) != 1:
+            raise errors.bad("Incorrect value for access.account: the number or the address of one existing account")
+        account = found[0]["id"]
     if account is not None:
         if not isinstance(account, int) or isinstance(account, bool) or \
                 not tx.val("SELECT 1 FROM oap.users WHERE id = :u", u=account):

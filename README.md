@@ -93,7 +93,8 @@ Create the pepper API keys are hashed with, and the key stored secrets are seale
 .venv/bin/python -m oap.cli migrate          # build or update the schema
 .venv/bin/python -m oap.cli status           # which migrations are applied
 .venv/bin/python -m oap.cli bootstrap --email admin@example.com --firstname Ada --lastname Admin \
-    --team "First team" --key-file ./admin.key  # the first administrator and an API key (file mode 0600)
+    --team "First team" --key-file ./admin.key  # the first administrator and an API key (file mode 0600);
+                                                # refused on an installation with a setup record (#103 R93)
 .venv/bin/uvicorn oap.main:app --host 127.0.0.1 --port 8710
 ```
 

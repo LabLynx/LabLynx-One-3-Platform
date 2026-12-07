@@ -10,11 +10,14 @@
     oap init-secret-key            create the secret-sealing key file (OAP_SECRET_KEY_FILE) if it is
                                    missing (32 random bytes, 0600); without it, secrets cannot be set or read
     oap bootstrap --email E --firstname F --lastname L --team T --key-file PATH
-                                   first sysadmin, first team and an API key, on an empty database
+                                   first sysadmin, first team and an API key, on an empty database (refused on a
+                                   release installation, #103 R92 (1), R93 (1))
     oap mint-key --user N --team N --name NAME --key-file PATH [--read-only] [--site-scope] [--expect-email ADDRESS] [--operator NAME]
+                                   (refused on a release installation, one with a setup record: there only
+                                   --grant makes a key, #103 R92 (1))
                                    --expect-email refuses unless user N has that address, so a wrong id
-                                   cannot give a person's name to a service's key. With a setup record the key
-                                   ends (the site's most days) and --site-scope is refused: use --grant.
+                                   cannot give a person's name to a service's key. --operator names who ran it in
+                                   the audit entry (default: the server account that ran it)
     oap audit-verify [--checkpoint]
                                    walk the whole audit chain and compare it with its outside copy;
                                    --checkpoint records the result in oap.audit_checkpoints (the nightly
@@ -122,11 +125,60 @@ def _write_key(path, key):
         fh.write(key + "\n")
 
 
+def _operator_name(operator):
+    """Who ran the command, as the audit row names them: the name given, else the server account that ran it."""
+    if operator and operator.strip():
+        return operator.strip()[:200]
+    import getpass
+    try:
+        return getpass.getuser()
+    except Exception:       # noqa: BLE001 - no account name to read: say so, never leave it out
+        return "unknown"
+
+
+def _key_detail(command, operator, user=None, team=None, site_scope=False, can_write=None, **more):
+    """The one shape of a server command's key entry (apikey.create and apikey.refused): which command, who ran it,
+    for which account and team, whether site-wide and whether it may write. Never key text or a key file's path."""
+    d = {"command": command, "by": "command", "operator": operator, "userid": user, "team_id": team,
+         "site_scope": bool(site_scope), "can_write": can_write}
+    d.update(more)
+    return d
+
+
+class NoKeyOnRelease(SystemExit):
+    """#103 R92 (1), R93 (11): on a release installation only `oap mint-key --grant` (and the write-lock setup command,
+    which makes only Core's credential) makes a key. A key made any other way would be a standing site key, or a first
+    administrator made on the server, outside any grant: the hidden way in that R92 (1) and R93 (1) forbid."""
+
+
+def _refuse_on_release(cfg, command, detail):
+    """On a release installation (it has a setup record, settings.is_release): record the refused try in the audit log
+    (no key, no account is made, so none is named) and stop with a plain refusal. Elsewhere (a demonstration server or a
+    test) the command keeps its present rules. A refusal that can't be recorded still refuses."""
+    if not settings_mod.is_release(cfg):
+        return
+    why = ("%s makes no key on a release installation (#103 R92 (1)): a key is made only under an approved access grant "
+           "in force, with `oap mint-key --grant <number> --expect-email <address> --key-file <file>`" % command)
+    try:
+        pool = db.Pool(cfg.db_params(), size=1)
+        try:
+            with pool.tx() as tx:
+                tx.val("SELECT oap.audit_append(CAST(:p AS jsonb))", p=db.jsonb({
+                    "actor_kind": "system", "category": "apikey.refused", "target": "api_key",
+                    "detail": dict(detail, command=command, refused=True, why="no grant on a release installation")}))
+        finally:
+            pool.close()
+    except Exception:  # noqa: BLE001  (the refusal stands whether or not it could be recorded)
+        why += " (the refusal could not be recorded in the audit log)"
+    raise NoKeyOnRelease(why)
+
+
 SITE_DEFAULTS = {"read_only": "0", "min_delta_revisions": "100", "max_revisions": "10", "min_days_revisions": "23",
                  "allow_purge": "0"}
 
 
 def bootstrap(cfg, email, firstname, lastname, team_name, key_file):
+    _refuse_on_release(cfg, "oap bootstrap", _key_detail("oap bootstrap", _operator_name(None), email=email))
     pepper = apikeys.read_pepper(cfg.api_key_pepper_file)
     pool = db.Pool(cfg.db_params(), size=1)
     try:
@@ -150,32 +202,16 @@ def bootstrap(cfg, email, firstname, lastname, team_name, key_file):
         pool.close()
 
 
-def _operator_name(operator):
-    """Who ran the command, as the audit row names them: the name given, else the server account that ran it."""
-    if operator and operator.strip():
-        return operator.strip()[:200]
-    import getpass
-    try:
-        return getpass.getuser()
-    except Exception:       # noqa: BLE001 - no account name to read: say so, never leave it out
-        return "unknown"
-
-
 def mint_key(cfg, user, team, name, key_file, read_only=False, site_scope=False, expect_email=None, operator=None):
-    """A key made on the server (#103 R92 (1), R97 (1), R121). On a release installation (one with a setup record) a
-    site-scope key is made only under an approved access grant (`oap mint-key --grant`), so this command refuses it;
-    every key it does make ends (the site's most days, 365 when the site allows none), and its audit row names the
-    operator, whether the key is site-wide and when it ends. On an installation with no setup record the command works
-    as before, but its audit row names the operator and the scope too."""
-    from . import settings as S
-    from .people import me
-    release = S.is_release(cfg)
-    if release and site_scope:
-        raise SystemExit("On this installation a site-wide key is made only under an approved access grant: "
-                         "`oap grant-request`, `oap grant-approve`, then `oap mint-key --grant <number>`.")
+    """A key made on the server (#103 R92 (1), R97 (1), R121). On a release installation (one with a setup record) this
+    command makes no key at all, site-wide or not: only `oap mint-key --grant` does, so the try is refused and recorded
+    (_refuse_on_release). On an installation with no setup record (a demonstration server or a test) the command works
+    as before, and its audit entry names the operator and the scope. Both entries have the one shape of _key_detail."""
+    who = _operator_name(operator)
+    _refuse_on_release(cfg, "oap mint-key without --grant",
+                       _key_detail("oap mint-key without --grant", who, user, team, site_scope, not read_only))
     pepper = apikeys.read_pepper(cfg.api_key_pepper_file)
     pool = db.Pool(cfg.db_params(), size=1)
-    who = _operator_name(operator)
     try:
         with pool.tx() as tx:
             if expect_email is not None:
@@ -184,18 +220,11 @@ def mint_key(cfg, user, team, name, key_file, read_only=False, site_scope=False,
                     raise SystemExit("user %d is not %s" % (user, expect_email))
             if not tx.val("SELECT 1 FROM oap.memberships WHERE user_id = :u AND team_id = :t", u=user, t=team):
                 raise SystemExit("that user is not a member of that team")
-            end = None
-            if release:
-                import datetime as dt
-                days = me.key_max_days(tx) or me.DEFAULT_MAX_DAYS
-                end = tx.val("SELECT now()") + dt.timedelta(days=days)
-            kid, key = apikeys.create(tx, pepper, user, team, name, can_write=not read_only, site_scope=site_scope,
-                                      expires_at=end)
+            kid, key = apikeys.create(tx, pepper, user, team, name, can_write=not read_only, site_scope=site_scope)
             tx.val("SELECT oap.audit_append(CAST(:p AS jsonb))", p=db.jsonb({
                 "actor_kind": "system", "category": "apikey.create", "team_id": team, "target": "api_key",
-                "new_value": name, "detail": {"userid": user, "api_key_id": kid, "site_scope": bool(site_scope),
-                                              "can_write": not read_only, "operator": who, "by": "command",
-                                              "valid_until": end.isoformat() if end is not None else None}}))
+                "new_value": name, "detail": dict(_key_detail("oap mint-key", who, user, team, site_scope, not read_only),
+                                                  api_key_id=kid, valid_until=None)}))
         _write_key(key_file, key)
         return {"api_key_id": kid, "key_file": key_file}
     finally:
