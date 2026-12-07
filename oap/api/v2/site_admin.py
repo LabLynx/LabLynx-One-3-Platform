@@ -175,10 +175,19 @@ def team_stats(team_id: int, c: Ctx = Depends(ctx)):
 
 @router.post("/api/v2/oap/teams/{team_id}/purge", summary="Permanently remove a team's records (demo reset)")
 def purge(team_id: int, c: Ctx = Depends(ctx), body: Any = Body(None)):
+    orphans = []
     with c.pool.tx() as tx:
         if isinstance(body, dict) and "kinds" in body:
             body = dict(body, kinds=old_names.kinds_list(c.request.app, body["kinds"]))
-        return B.purge(tx, c.principal, c.actor, team_id, body, CFG.flag(tx, "allow_purge"))
+        out = B.purge(tx, c.principal, c.actor, team_id, body, CFG.flag(tx, "allow_purge"), orphans)
+    if orphans:      # the purge has committed: the files nothing names any more go too (H-15); a failure leaves them to the sweep
+        store = _store(c)
+        for sha in orphans:
+            try:
+                store.delete(sha)
+            except Exception:
+                pass
+    return out
 
 
 @router.post("/api/v2/oap/teams/{team_id}/archive", summary="Archive or restore a whole team (sysadmin)")

@@ -289,13 +289,30 @@ def _record_purged_events(tx, actor, team_id, rids):
                                             "title": e["title"], "user_id": e["user_id"]})
 
 
-def purge(tx, p, actor, team_id, body, allowed):
+def _release_blobs(tx, shas, orphans):
+    """After a purge: every file the removed records held that nothing else points at loses its oap.file_blobs row (H-15:
+    a purge left the file contents stored for good). The row goes here, in the purge's own transaction; the bytes are
+    named in `orphans` so the caller removes them once the purge has committed (a purge that rolls back loses no file).
+    A blob an export, a site asset, a package or another record's upload still names stays."""
+    for sha in shas:
+        if any(tx.val("SELECT 1 FROM oap.%s WHERE sha256 = :s LIMIT 1" % t, s=sha) for t in _BLOB_TABLES):
+            continue
+        tx.run("DELETE FROM oap.file_blobs WHERE sha256 = :s", s=sha)
+        orphans.append(sha)
+
+
+_BLOB_TABLES = ("uploads", "exports", "site_assets", "packages")     # the tables whose sha256 names a blob (files/store.py)
+
+
+def purge(tx, p, actor, team_id, body, allowed, orphans=None):
     """Permanently removes a team's records of the kinds named (demo reset). Sysadmin only, only
     while site setting allow_purge is 1, the team's name typed as confirm; refuses when any chosen
     record is signed or timestamped. Every purge is audited (the audit log keeps the records'
     history; its rows are never removed): before anything goes, one purge.record row per record and
     one purge.event row per scheduled event removed with a record, then the summary row of counts. An application's key
-    alone holding api:team_purge.write stands in for the sysadmin here and nowhere else."""
+    alone holding api:team_purge.write stands in for the sysadmin here and nowhere else. The files of the removed
+    records go with them: a file nothing else names loses its registration and, when `orphans` is a list, its sha256
+    is appended so the caller removes the stored bytes after the commit (H-15)."""
     if not p.is_sysadmin and not p.stands_in_for("api:team_purge.write"):
         raise errors.forbidden("Only a sysadmin can do that.")
     if not p.can_write:
@@ -321,11 +338,21 @@ def purge(tx, p, actor, team_id, body, allowed):
     chosen = {k: _record_purge(tx, actor, team_id, k) for k in sorted(kinds)}
     _record_purged_events(tx, actor, team_id, [rid for rids in chosen.values() for rid in rids])
     removed = {}
+    shas = set()
+    for rids in chosen.values():
+        if rids:
+            shas.update(bytes(r["sha256"]) for r in tx.all(
+                "SELECT DISTINCT sha256 FROM oap.uploads WHERE rid = ANY(CAST(:r AS bigint[]))", r=rids))
     for k, rids in chosen.items():
         if rids:
             # A record's parts, links, scheduled events and uploads go by ON DELETE CASCADE (or SET NULL);
             # signatures and timestamps restrict, and were refused above.
             tx.run("DELETE FROM oap.records WHERE rid = ANY(CAST(:r AS bigint[]))", r=rids)
         removed[k] = len(rids)
-    audit.write(tx, actor, "purge", team_id=team_id, target="team", detail={"removed": removed, "team_name": name})
+    gone = []
+    _release_blobs(tx, sorted(shas), gone)
+    if orphans is not None:
+        orphans.extend(gone)
+    audit.write(tx, actor, "purge", team_id=team_id, target="team",
+                detail={"removed": removed, "team_name": name, "files_removed": len(gone)})
     return {"removed": removed}
