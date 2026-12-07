@@ -496,7 +496,8 @@ the account the grant names, working only on the grant's routes and ending at it
 work is done with `oap grant-end --grant <number> --operator <name>`. `oap grant-list` shows the grants on the server,
 read-only and with no key text.
 
-On an installation with a setup record, `oap mint-key` makes a key only with `--grant`: the plain form
+On an installation with a setup record, and on a release image even before its setup record is written, `oap mint-key`
+makes a key only with `--grant`: the plain form
 `oap mint-key --user <id> --team <id> --name <name>`, site-wide or not, and `oap bootstrap` are refused, and the refused try
 is in the audit log. On a demonstration or test server without a setup record the plain form still works; its audit entry
 names the operator (`--operator <name>`, or the server account that ran the command), the account, the team and whether

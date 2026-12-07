@@ -151,11 +151,19 @@ class NoKeyOnRelease(SystemExit):
     administrator made on the server, outside any grant: the hidden way in that R92 (1) and R93 (1) forbid."""
 
 
+def _is_release_for_keys(cfg):
+    """True where the setup record OR the release image's flag file says release (step 5.12)."""
+    from .people import handover
+    return bool(settings_mod.is_release(cfg) or handover.is_release(cfg))
+
+
 def _refuse_on_release(cfg, command, detail):
     """On a release installation (it has a setup record, settings.is_release): record the refused try in the audit log
     (no key, no account is made, so none is named) and stop with a plain refusal. Elsewhere (a demonstration server or a
-    test) the command keeps its present rules. A refusal that can't be recorded still refuses."""
-    if not settings_mod.is_release(cfg):
+    test) the command keeps its present rules. A refusal that can't be recorded still refuses. Release means either test
+    says so (the stricter of the two): a setup record named in the settings (settings.is_release), or a release image's
+    flag file (handover.is_release), so a release image whose setup record isn't written yet makes no key either."""
+    if not _is_release_for_keys(cfg):
         return
     why = ("%s makes no key on a release installation (#103 R92 (1)): a key is made only under an approved access grant "
            "in force, with `oap mint-key --grant <number> --expect-email <address> --key-file <file>`" % command)

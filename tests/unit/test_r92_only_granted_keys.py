@@ -106,7 +106,7 @@ def test_the_refusal_stands_when_the_audit_log_cannot_be_written(cfg, pool, worl
 def test_planted_fault_without_the_release_check_a_standing_key_is_made(cfg, pool, world, record, tmp_path, monkeypatch):
     """The deliberate break: with the release check taken out, the same call makes a key. So the refusal above comes
     from the check, not from something else in the test."""
-    monkeypatch.setattr(settings_mod, "is_release", lambda s: False)
+    monkeypatch.setattr(cli, "_is_release_for_keys", lambda s: False)      # the one check (setup record or flag file)
     before = _counts(pool)[0]
     out = cli.mint_key(cfg, world.users["sys"], world.teams["C"], "planted", str(tmp_path / "planted.key"))
     assert out["api_key_id"] and _counts(pool)[0] == before + 1
@@ -157,3 +157,40 @@ def test_an_address_that_is_no_account_or_not_an_address_makes_no_grant(run, wor
         assert rc != 0 and "the number or the address of one existing account" in out, (bad, out)
     with pool.tx(readonly=True) as tx:
         assert tx.val("SELECT count(*) FROM oap.access_grants") == before
+
+
+# ------------------------------------------------------------------ a release image whose setup record isn't written yet
+@pytest.fixture
+def flag_only(cfg, tmp_path, monkeypatch):
+    """A release image's flag file says release, and no setup record is named yet."""
+    from oap.people import handover
+    saved = cfg.extra.pop("OAP_SETUP_RECORD_FILE", None)
+    flag = tmp_path / "release_flag.txt"
+    flag.write_text("# staged release image\nrelease\n")
+    monkeypatch.setattr(handover, "RELEASE_FLAG", str(flag))
+    assert not settings_mod.is_release(cfg) and handover.is_release(cfg)
+    yield cfg
+    if saved is not None:
+        cfg.extra["OAP_SETUP_RECORD_FILE"] = saved
+
+
+def test_a_release_image_without_its_setup_record_makes_no_key_either(flag_only, pool, world, tmp_path):
+    before, refused = _counts(pool), len(_refusals(pool))
+    for site_scope in (False, True):
+        with pytest.raises(cli.NoKeyOnRelease, match=r"mint-key --grant"):
+            cli.mint_key(flag_only, world.users["sys"], world.teams["C"], "k", str(tmp_path / "flag.key"),
+                         site_scope=site_scope)
+    with pytest.raises(cli.NoKeyOnRelease, match="oap bootstrap makes no key"):
+        cli.bootstrap(flag_only, "flag@example.com", "F", "L", "T", str(tmp_path / "boot.key"))
+    assert _counts(pool) == before and not (tmp_path / "flag.key").exists()
+    assert len(_refusals(pool)) == refused + 3
+
+
+def test_planted_fault_with_only_the_setup_record_test_the_flag_only_image_makes_a_key(flag_only, pool, world, tmp_path,
+                                                                                         monkeypatch):
+    """The deliberate break: if the refusal asked only the setup-record test (the rule before this change), a release
+    image without its record would make a standing key. So the refusal above comes from asking the flag file too."""
+    monkeypatch.setattr(cli, "_is_release_for_keys", lambda c: settings_mod.is_release(c))
+    before = _counts(pool)[0]
+    out = cli.mint_key(flag_only, world.users["sys"], world.teams["C"], "planted", str(tmp_path / "planted.key"))
+    assert out["api_key_id"] and _counts(pool)[0] == before + 1
