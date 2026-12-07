@@ -9,7 +9,7 @@ added or changed in one place; tests/unit/test_permissions.py proves the two agr
 record/person pairs. reach() deals the same sql forms into two halves, so a list can look through
 each with its own index; it is a way of looking, and list_filter() still decides.
 
-    allowed(right) = owner
+    allowed(right) = owner, while a member of the record's team
                   OR base >= 40                                   (40 every signed-in person, 50 link)
                   OR (base >= 30 AND record.team IN member_teams)
                   OR (base >= 20 AND record.team IN admin_teams)
@@ -52,9 +52,12 @@ def _base(rec, right):
 
 
 RULES = (
+    # The owner rule asks for a current membership in the record's team (#103 R36, step 5.12, H-06): a person who has left a
+    # team keeps no access to the records they own there. Their account is not touched; a record shared with them by name
+    # stays shared (that is a grant of its own, recorded and shown); the team's administrators reach the record as before.
     Rule("owner",
-         lambda p, r, right: r["owner_id"] == p.user_id,
-         lambda a, right: "%s.owner_id = :p_uid" % a),
+         lambda p, r, right: r["owner_id"] == p.user_id and r["team_id"] in p.member_teams,
+         lambda a, right: "(%s.owner_id = :p_uid AND %s.team_id = ANY(CAST(:p_members AS int[])))" % (a, a)),
     Rule("organization",
          lambda p, r, right: _base(r, right) >= 40,
          lambda a, right: "%s.%s >= 40" % (a, _BASE_COL[right])),
@@ -197,7 +200,7 @@ def write_block(p, rec, unlocking=False):
     """
     if rec.get("locked"):
         if unlocking and (rec.get("locked_by") == p.user_id or rec["owner_id"] == p.user_id
-                          or rec["team_id"] in p.admin_teams):
+                          or rec["team_id"] in p.admin_teams) and rec["team_id"] in p.member_teams:
             return None
         return (423, "This entry is locked.")
     return None
