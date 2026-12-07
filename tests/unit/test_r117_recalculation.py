@@ -38,6 +38,10 @@ def setup(client, world, pool):
                                                         "canread": json.dumps({"base": 10})}, headers=world.h("bea")))
         rid = _id(client.post("/api/v2/experiments", json={"title": "R117 recalc"}, headers=world.h("sys")))
         with pool.tx() as tx:
+            # The record is moved into team A by hand, so its owner (the system administrator) must belong to team A: an owner
+            # who is not a member of the record's team has no access to it (#103 R36, step 5.12, H-06).
+            tx.run("INSERT INTO oap.memberships (user_id, team_id) VALUES (:u, :t) ON CONFLICT DO NOTHING",
+                   u=world.users["sys"], t=world.teams["A"])
             tx.run("UPDATE oap.records SET metadata = CAST(:m AS jsonb), team_id = :t, canread_base = 30, "
                    "canwrite_base = 30 WHERE kind_id = 1 AND id = :i",
                    m=json.dumps(_meta(secret, frozen)), t=world.teams["A"], i=rid)

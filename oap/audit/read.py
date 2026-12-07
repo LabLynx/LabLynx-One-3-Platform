@@ -44,6 +44,14 @@ _PERSONAL = ("(a.rid IS NULL AND (a.category LIKE 'todo.%' OR a.category LIKE 'f
              "OR a.target IN ('default_read', 'default_write')))))")
 
 
+# A person's own events, while they belong to the team the event is in (an event's team is its own, or for a row that carries
+# none, its record's). Once someone has left a team, the contents of what they did there are no longer theirs to read
+# (#103 R38, step 5.12, H-06). Events that belong to no team (their own sign-ins) stay theirs.
+_OWN = ("(a.actor_user_id = :me AND (COALESCE(a.team_id, (SELECT rt0.team_id FROM oap.records rt0 WHERE rt0.rid = a.rid)) "
+        "IS NULL OR COALESCE(a.team_id, (SELECT rt1.team_id FROM oap.records rt1 WHERE rt1.rid = a.rid)) "
+        "= ANY(CAST(:mine AS int[]))))")
+
+
 def list_events(tx, p, q):
     q = q or {}
     limit = _int(q.get("limit") or 100, "limit")
@@ -55,14 +63,15 @@ def list_events(tx, p, q):
         pass
     else:
         cond, fp = engine.list_filter(p, engine.READ, alias="r")
-        shown = ("(a.actor_user_id = :me OR (NOT " + _PERSONAL + " AND (a.rid IS NULL OR EXISTS (SELECT 1 FROM "
+        shown = ("(" + _OWN + " OR (NOT " + _PERSONAL + " AND (a.rid IS NULL OR EXISTS (SELECT 1 FROM "
                  "oap.records r WHERE r.rid = a.rid AND " + cond + "))))")
         params.update(fp)
         where.append("(a.team_id = ANY(CAST(:adm AS int[])) OR (a.team_id IS NULL AND EXISTS (SELECT 1 FROM oap.records rt "
-                     "WHERE rt.rid = a.rid AND rt.team_id = ANY(CAST(:adm AS int[])))) OR a.actor_user_id = :me OR EXISTS "
+                     "WHERE rt.rid = a.rid AND rt.team_id = ANY(CAST(:adm AS int[])))) OR " + _OWN + " OR EXISTS "
                      "(SELECT 1 FROM oap.records r WHERE r.rid = a.rid AND " + cond + "))")
         params["adm"] = sorted(p.admin_teams)
         params["me"] = p.user_id
+        params["mine"] = sorted(p.member_teams)
     if q.get("cursor"):
         where.append("a.id < :cur")
         params["cur"] = _int(q["cursor"], "cursor")

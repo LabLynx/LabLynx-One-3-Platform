@@ -249,13 +249,16 @@
   },
   {
    "requirement": "#103 R97",
-   "state": "partial",
-   "checks": [],
-   "partial": [
-    "tests/unit/test_r93_handover.py::"
+   "state": "checked",
+   "checks": [
+    "tests/unit/test_r93_handover.py::",
+    "tests/unit/test_r97_no_standing_access.py::",
+    "tests/unit/test_r97_server_keys.py::",
+    "tests/unit/test_access_grants.py::"
    ],
+   "partial": [],
    "owed": [],
-   "still_owed": "R97 (5): built: the record holds the emergency process (name, owner, date, uses grants) and the handover check refuses without it (test_r93_handover.py). Left: the rest of R97 (the test that no account, key, role, setting or route kept by LabLynx can read hosted records)."
+   "still_owed": ""
   },
   {
    "requirement": "#103 R98",

@@ -38,6 +38,10 @@ def _change_as_one_who_can_see(client, world, pool, rid, item, m):
 def _experiment(client, world, pool, link_id):
     rid = _id(client.post("/api/v2/experiments", json={"title": "R117 test"}, headers=world.h("sys")))
     with pool.tx() as tx:                    # as the module saved it (a formula is a system administrator's to write)
+        # The record is moved into team A by hand, so its owner (the system administrator) must belong to team A: an owner
+        # who is not a member of the record's team has no access to it (#103 R36, step 5.12, H-06).
+        tx.run("INSERT INTO oap.memberships (user_id, team_id) VALUES (:u, :t) ON CONFLICT DO NOTHING",
+               u=world.users["sys"], t=world.teams["A"])
         tx.run("UPDATE oap.records SET metadata = CAST(:m AS jsonb), team_id = :t, canread_base = 30 "
                "WHERE kind_id = 1 AND id = :i", m=json.dumps(_meta(link_id)), t=world.teams["A"], i=rid)
     return rid

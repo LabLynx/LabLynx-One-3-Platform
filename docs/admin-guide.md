@@ -263,6 +263,11 @@ routes. When one is on, only a person with the matching right may change those r
   only (`allow_permission_useronly`). Each is on unless set to 0. With one off, the platform refuses to give
   that access to an entry or item, whether it is being created or changed. A record that already has it
   keeps it.
+  **On a new installation that has a setup record, "anyone with the link" and "every signed-in person" start
+  off** (the first start turns them off once, and records it). They share records across teams, so a site
+  administrator turns either on deliberately, in these settings, and the change is recorded in the audit log.
+  While one is off, a new entry takes the next narrower access even if a person's or a template's default
+  names it. Sharing with a named person, team or group is unaffected; it is shown on the entry and recorded.
 * **People may change their own first and last name** (`allow_users_change_identity`). Off, a person
   cannot change their own first or last name, and a site administrator still can. An email address is a site
   administrator's change either way. It is off unless set (see *People*).
@@ -476,6 +481,11 @@ Once approved, `oap mint-key --grant <number> --expect-email <address> --key-fil
 the account the grant names, working only on the grant's routes and ending at its end time. Revoke it as soon as the
 work is done with `oap grant-end --grant <number> --operator <name>`. `oap grant-list` shows the grants on the server,
 read-only and with no key text.
+
+On an installation with a setup record, `oap mint-key --site-scope` without a grant is refused: a site-wide key comes only from an
+approved grant. The plain form `oap mint-key --user <id> --team <id> --name <name>` still makes a key for one account, but the key
+ends (after the site's most days, 365 when the site sets none) and its audit entry names the operator (`--operator <name>`, or the server
+account that ran the command), the scope and the end.
 
 Every use of a grant's key, and every refused try, is in the audit log under the grant, and so are the request, each
 code sent, the approval and the end. Each record a grant's key reads is recorded like any other access (below), and
