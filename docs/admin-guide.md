@@ -458,7 +458,8 @@ A team administrator may give a leaver's records to a current member of the team
 read; the answer names the record, its team and its new owner, never its contents. Each reassignment is in the audit
 log: who did it, from whom, to whom and which record. It is refused for anyone who does not administer the record's team,
 for a record whose owner is still a member, for a new owner who is not a member, and for a move to another team. A
-locked or deleted record keeps its own rules and isn't reassigned this way.
+locked record is reassigned too and stays locked: the administrator cannot read it, so cannot unlock it, and only its owner
+changes. A deleted record keeps its own rule and isn't reassigned this way.
 
 ## When the installation is read-only
 
