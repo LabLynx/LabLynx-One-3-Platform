@@ -24,7 +24,7 @@ a team admin unlocks first, as on one record. The answer is 201 with the number 
 # oap-vocabulary: end
 import json
 
-from .. import errors, timefmt
+from .. import db, errors, timefmt
 from ..perms import engine
 from ..audit import writer as audit
 from . import kinds as K
@@ -295,7 +295,7 @@ def _release_blobs(tx, shas, orphans):
     named in `orphans` so the caller removes them once the purge has committed (a purge that rolls back loses no file).
     A blob an export, a site asset, a package or another record's upload still names stays."""
     for sha in shas:
-        if any(tx.val("SELECT 1 FROM oap.%s WHERE sha256 = :s LIMIT 1" % t, s=sha) for t in _BLOB_TABLES):
+        if any(tx.val("SELECT 1 FROM oap.%s WHERE sha256 = :s LIMIT 1" % db.ident(t, _BLOB_TABLES), s=sha) for t in _BLOB_TABLES):
             continue
         tx.run("DELETE FROM oap.file_blobs WHERE sha256 = :s", s=sha)
         orphans.append(sha)
