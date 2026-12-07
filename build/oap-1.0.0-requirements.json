@@ -647,11 +647,13 @@
    "note": "The platform's side of R96: (1) a person and a site administrator list and end sessions (X-42 to X-45, X-90, X-91), a reason is audited, it works on a read-only installation; (2) the server draft store (X-92 to X-95): private to person and record, no version, not activity, conflict shown, removed on save or discard, retention setting with no automatic end, back only to the same person while they can open the record. The page's side (warnings, the encrypted in-page fallback, no lasting browser storage) is #105 R52 and #105 A56."
   },
   "R97": {
-   "checks": [],
-   "partial": [
-    "tests/unit/test_r93_handover.py::"
+   "checks": [
+    "tests/unit/test_r93_handover.py::",
+    "tests/unit/test_r97_no_standing_access.py::",
+    "tests/unit/test_r97_server_keys.py::",
+    "tests/unit/test_access_grants.py::"
    ],
-   "still_owed": "R97 (5): built: the record holds the emergency process (name, owner, date, uses grants) and the handover check refuses without it (test_r93_handover.py). Left: the rest of R97 (the test that no account, key, role, setting or route kept by LabLynx can read hosted records)."
+   "note": "R97 (1): no account, key, role, setting or route kept by LabLynx reads hosted records (test_r97_no_standing_access.py: the Host's key reads no record on any reading route, no catalog route is reserved to support or staff, no setting names a support account, the release check refuses a shipped site-wide key); a site-wide key from the command line is made only under an approved grant on a release installation (test_r97_server_keys.py). R97 (2)-(4): grants, their end by themselves and every use recorded (test_access_grants.py). R97 (5): the emergency process in the setup record and the handover check (test_r93_handover.py). R97 (6) is hosting's and is not claimed."
   },
   "R98": {
    "checks": [
