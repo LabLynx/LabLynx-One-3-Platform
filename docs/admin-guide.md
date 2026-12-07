@@ -263,6 +263,11 @@ routes. When one is on, only a person with the matching right may change those r
   only (`allow_permission_useronly`). Each is on unless set to 0. With one off, the platform refuses to give
   that access to an entry or item, whether it is being created or changed. A record that already has it
   keeps it.
+  **On a new installation that has a setup record, "anyone with the link" and "every signed-in person" start
+  off** (the first start turns them off once, and records it). They share records across teams, so a site
+  administrator turns either on deliberately, in these settings, and the change is recorded in the audit log.
+  While one is off, a new entry takes the next narrower access even if a person's or a template's default
+  names it. Sharing with a named person, team or group is unaffected; it is shown on the entry and recorded.
 * **People may change their own first and last name** (`allow_users_change_identity`). Off, a person
   cannot change their own first or last name, and a site administrator still can. An email address is a site
   administrator's change either way. It is off unless set (see *People*).

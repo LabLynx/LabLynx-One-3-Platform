@@ -946,6 +946,21 @@ BASE_SETTINGS = {50: "allow_permission_full", 40: "allow_permission_organization
 # oap-vocabulary: end
 
 
+def _base_is_on(tx, base):
+    return str(_site(tx, BASE_SETTINGS[base], "1")).strip().lower() not in ("0", "false", "no", "off")
+
+
+def narrowest_allowed(tx, base):
+    """The base a new record starts with when it takes the person's or the template's default: that base if the site allows
+    it, otherwise the next narrower one the site allows (#103 R36, C59: 'every connected user' and 'anyone with the link'
+    are off on a new installation, so a default of either never makes a wide record). A record given a base in the request is
+    refused by _base_allowed instead, as before."""
+    for b in (50, 40, 30, 20, 10):
+        if b <= base and _base_is_on(tx, b):
+            return b
+    return base
+
+
 def _base_allowed(tx, name, base):
     setting = BASE_SETTINGS[base]
     if str(_site(tx, setting, "1")).strip().lower() in ("0", "false", "no", "off"):
@@ -1654,6 +1669,7 @@ def create(tx, p, actor, kind, body):
     # lxnum-123: instead
     #> fields_in = {k: v for k, v in body.items() if k not in ("template", "team", "tags")}
     # lxnum-123: end
+    read_base, write_base = narrowest_allowed(tx, read_base), narrowest_allowed(tx, write_base)
     stub = {"team_id": team_id, "access": [], **fixed}      # so the create body is held to the flags it just took
     fields = validate_fields(tx, p, kind, stub, fields_in)      # all checked before anything is written
     vals = {"title": "Untitled", "date": None if kind.is_template else timefmt.today(), "body": tpl_body,

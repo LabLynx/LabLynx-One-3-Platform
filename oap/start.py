@@ -219,6 +219,34 @@ def first_provider_check(pool):
         return binding.first_provider(tx)
 
 
+SHARING_DEFAULTS_DONE = "oap_sharing_defaults_made"
+WIDE_SHARING_SETTINGS = ("allow_permission_organization", "allow_permission_full")      # 40 and 50
+
+
+def sharing_defaults(pool):
+    """#103 R36, C59: on a new release installation the two cross-team sharing levels, 'every connected user' (40) and
+    'anyone with the link' (50), start OFF. A site administrator turns either on through the settings route, and that is
+    recorded like every settings change. Once only: a flag in site_config says it was done, so turning one on later is
+    never undone by a start. An installation that already holds records is not new, so its choices stand. Returns the
+    settings turned off, or None when nothing was done."""
+    with pool.tx() as tx:
+        _locked(tx, 5)
+        if tx.val("SELECT 1 FROM oap.site_config WHERE name = :n", n=SHARING_DEFAULTS_DONE):
+            return None
+        tx.run("INSERT INTO oap.site_config (name, value) VALUES (:n, '1')", n=SHARING_DEFAULTS_DONE)
+        if tx.val("SELECT 1 FROM oap.records LIMIT 1"):
+            return None
+        turned_off = []
+        for name in WIDE_SHARING_SETTINGS:
+            if tx.val("SELECT 1 FROM oap.site_config WHERE name = :n", n=name):
+                continue
+            tx.run("INSERT INTO oap.site_config (name, value) VALUES (:n, '0')", n=name)
+            audit.write(tx, SYSTEM, "config.update", target=name, old="1", new="0",
+                        detail={"by": "start", "why": "cross-team sharing is off on a new installation (C59)"})
+            turned_off.append(name)
+        return turned_off or None
+
+
 def handover_audit(pool, record):
     """#103 R93 (12): the approval of the first records' fingerprints, kept in the setup record, goes into the audit log once."""
     from .people import handover
@@ -244,6 +272,7 @@ def run(cfg, pool, pepper, fetcher=None):
     steps = (("first_admin", lambda: first_admin(pool, cfg.first_admin_email)),
              ("host_key", lambda: host_key(pool, pepper(), cfg.host_key, cfg)),
              ("first_records", lambda: bool(record) and handover_audit(pool, record)),
+             ("sharing_defaults", lambda: release and sharing_defaults(pool)),
              ("sign_in_provider", lambda: [] if release else sign_in_provider(pool, cfg.idp_metadata_url, fetcher=fetcher)))
     for name, step in steps:
         try:
