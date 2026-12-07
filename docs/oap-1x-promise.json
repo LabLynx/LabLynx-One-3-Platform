@@ -1624,7 +1624,7 @@
    "response": "200"
   },
   {
-   "body": "{kinds:[...], confirm: '<team name>'}",
+   "body": "{kinds:[...], confirm: '<team name>', mode?: 'handover'|'end_of_service', archive_sha256?, receipt_ref?, receipt_sha256?}",
    "codes": "200,400,401,403",
    "covered": true,
    "id": "X-20",
@@ -1632,7 +1632,7 @@
    "params": "",
    "path": "/api/v2/oap/teams/{team_id}/purge",
    "reason": null,
-   "response": "200 {removed:{...}}"
+   "response": "200 {removed:{...}} (mode handover: {handover:{...}})"
   },
   {
    "body": "",
