@@ -43,6 +43,7 @@ What these fix, for whoever builds it:
 
 Scratch database and scratch files only. Nothing here reaches a live installation.
 """
+import ast
 import atexit
 import copy
 import importlib.util
@@ -53,13 +54,17 @@ import re
 import shutil
 import sys
 import tempfile
+import textwrap
 import types
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
 from oap import settings as settings_mod
+from oap.api.platform import additions
+from oap.audit import report as audit_report
 from oap.auth import apikeys, saml, sessions
+from oap.records import field_names
 
 HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SCRIPT = os.path.join(HERE, "deploy", "oap-web-apply.py")
@@ -639,9 +644,117 @@ def test_a_get_that_changes_data_is_only_single_logout(client):
     gets = [r for r in api_routes(client) if "GET" in r.methods]
     assert len(gets) > 50, "the walk saw %d GET routes" % len(gets)
     writing = {r.path for r in gets if re.search(r"\.tx\(\s*\)", inspect.getsource(r.endpoint))}
-    # The audit log's reads open a writing transaction for one thing only: the entry that records the search or export
-    # itself (H-03, release row 5.10c), saved before anything is sent. They change no customer data.
-    assert writing <= {"/auth/saml/sls", "/api/v2/oap/audit", "/api/v2/oap/audit/access-report"}, sorted(writing)
+    # A few reads open a writing transaction for one thing only: the audit entry that records the read itself (the audit
+    # log's searches and exports, H-03; the field names report, D.2935), saved before anything is sent. That is proved
+    # below, not taken on trust: each may call only its named recording function inside the transaction, and that
+    # function's module writes nothing but audit entries.
+    assert writing <= {"/auth/saml/sls"} | set(READS_THAT_RECORD_THEMSELVES), sorted(writing)
+    by_path = {r.path: r for r in gets}
+    for path, (allowed, module) in READS_THAT_RECORD_THEMSELVES.items():
+        assert path in by_path, "%s is not served as a GET" % path
+        assert writing_block_problems(inspect.getsource(by_path[path].endpoint), allowed) == [], path
+        assert report_module_problems(inspect.getsource(module)) == [], module.__name__
+
+
+# The reads that may open a writing transaction, the one call each may make inside it, and the module that call lives
+# in, which must write nothing but audit entries. The audit log's two reads record each search and export (H-03,
+# release row 5.10c); the report of field names across every team records each run (D.2935, release step 5.3).
+READS_THAT_RECORD_THEMSELVES = {
+    "/api/v2/oap/audit": ({"audit_report.record_list_search"}, audit_report),
+    "/api/v2/oap/audit/access-report": ({"audit_report.access_report"}, audit_report),
+    "/api/v2/oap/{kind:ownkind}/field-names": ({"field_names.read"}, field_names),
+}
+# Calls allowed inside that call's arguments: reading the request's query, naming the kind of record and counting, nothing else.
+ARGUMENT_CALLS = {"query_dict", "K.own", "len"}
+# SQL that changes data or structure. A string of the module that holds one of these words fails the check.
+CHANGING_SQL = re.compile(r"\b(INSERT|UPDATE|DELETE|MERGE|TRUNCATE|COPY|CREATE|ALTER|DROP|GRANT|REVOKE|CALL|DO)\b")
+
+
+def _dotted(node):
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        inner = _dotted(node.value)
+        return inner + "." + node.attr if inner else None
+    return None
+
+
+def writing_block_problems(source, allowed):
+    """Each writing transaction (`with <pool>.tx() as tx:`, tx() with no arguments) in a handler's source must hold
+    exactly one statement: a call to one of `allowed`, whose arguments call nothing but ARGUMENT_CALLS. A writing
+    transaction opened any other way is a problem too. Returns the problems, empty when there are none."""
+    tree = ast.parse(textwrap.dedent(source))
+    problems, blocks = [], 0
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.With):
+            continue
+        for item in node.items:
+            call = item.context_expr
+            if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr == "tx"
+                    and not call.args and not call.keywords):
+                continue
+            blocks += 1
+            if len(node.body) != 1:
+                problems.append("a writing transaction holds %d statements" % len(node.body))
+                continue
+            st = node.body[0]
+            inner = st.value if isinstance(st, (ast.Expr, ast.Assign, ast.Return)) else None
+            if not (isinstance(inner, ast.Call) and _dotted(inner.func) in allowed):
+                problems.append("not an allowed call: " + ast.unparse(st))
+                continue
+            for arg in list(inner.args) + [k.value for k in inner.keywords]:
+                for sub in ast.walk(arg):
+                    if isinstance(sub, ast.Call) and _dotted(sub.func) not in ARGUMENT_CALLS:
+                        problems.append("a call inside the arguments: " + ast.unparse(sub))
+    if blocks != len(re.findall(r"\.tx\(\s*\)", source)):
+        problems.append("a writing transaction opened outside a with block")
+    return problems
+
+
+def report_module_problems(source):
+    """A recording read's module writes nothing but audit entries: its transaction is used only to read (tx.all), handed
+    only to its own functions and to audit.write, and none of its strings holds SQL that changes data. Docstrings
+    are prose and are not read as SQL."""
+    tree = ast.parse(source)
+    local = {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
+    docstrings = set()
+    for n in [tree] + [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.ClassDef))]:
+        if n.body and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant):
+            docstrings.add(id(n.body[0].value))
+    problems = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstrings:
+            if CHANGING_SQL.search(node.value):
+                problems.append("a string with SQL that changes data: %r" % node.value[:60])
+        if not isinstance(node, ast.Call):
+            continue
+        name = _dotted(node.func) or ""
+        if name.startswith("tx.") and name != "tx.all":
+            problems.append("the transaction is used for more than reading: " + name)
+        hands_tx = any(isinstance(a, ast.Name) and a.id == "tx" for a in list(node.args) + [k.value for k in node.keywords])
+        if hands_tx and name not in local and name != "audit.write":
+            problems.append("the transaction is handed to " + name)
+    return problems
+
+
+def test_the_recording_reads_check_refuses_a_planted_write():
+    """Bites for the check above: each planted fault is one the check must name."""
+    endpoint = inspect.getsource(additions.audit_access_report)
+    allowed = READS_THAT_RECORD_THEMSELVES["/api/v2/oap/audit/access-report"][0]
+    assert writing_block_problems(endpoint, allowed) == []
+    call = "how, answer = audit_report.access_report("
+    assert call in endpoint
+    indent = re.search(r"\n( *)" + re.escape(call), endpoint).group(1)
+    planted = endpoint.replace(call, "tx.all(\"UPDATE oap.users SET firstname = 'x'\")\n" + indent + call)
+    assert writing_block_problems(planted, allowed) != []                       # a second statement in the transaction
+    assert writing_block_problems(endpoint.replace("audit_report.access_report(", "audit_report.other("), allowed) != []
+    assert writing_block_problems(endpoint.replace("query_dict(request)", "touch(request)"), allowed) != []
+    assert writing_block_problems(endpoint.replace("with c.pool.tx() as tx:", "tx = c.pool.tx()\n" + indent[:-4] + "with tx:"), allowed) != []
+    module = inspect.getsource(audit_report)
+    assert report_module_problems(module) == []
+    assert report_module_problems(module + "\n\ndef f(tx):\n    tx.run('SELECT 1')\n") != []          # not a read
+    assert report_module_problems(module + "\n\ndef f(tx):\n    tx.all('DELETE FROM oap.users')\n") != []
+    assert report_module_problems(module + "\n\ndef f(tx):\n    other.save(tx)\n") != []              # handed elsewhere
 
 
 def test_no_websocket_route_exists_to_skip_the_origin_check(client):
