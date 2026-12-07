@@ -946,6 +946,21 @@ BASE_SETTINGS = {50: "allow_permission_full", 40: "allow_permission_organization
 # oap-vocabulary: end
 
 
+def _base_is_on(tx, base):
+    return str(_site(tx, BASE_SETTINGS[base], "1")).strip().lower() not in ("0", "false", "no", "off")
+
+
+def narrowest_allowed(tx, base):
+    """The base a new record starts with when it takes the person's or the template's default: that base if the site allows
+    it, otherwise the next narrower one the site allows (#103 R36, C59: 'every connected user' and 'anyone with the link'
+    are off on a new installation, so a default of either never makes a wide record). A record given a base in the request is
+    refused by _base_allowed instead, as before."""
+    for b in (50, 40, 30, 20, 10):
+        if b <= base and _base_is_on(tx, b):
+            return b
+    return base
+
+
 def _base_allowed(tx, name, base):
     setting = BASE_SETTINGS[base]
     if str(_site(tx, setting, "1")).strip().lower() in ("0", "false", "no", "off"):
@@ -1468,11 +1483,14 @@ def _action(tx, p, actor, kind, rec_id, action, body, base_url):
         return read(tx, p, kind, rec_id, base_url)
 
     if action == "updateowner":
-        row = _writable(tx, p, kind, rec_id)
         try:
             new_owner = int(body.get("userid"))
         except (TypeError, ValueError):
             raise errors.bad("updateowner needs userid")
+        leaver = _leavers_record(tx, p, kind, rec_id, body)
+        if leaver is not None:
+            return _reassign_leavers_record(tx, p, actor, kind, leaver, new_owner)
+        row = _writable(tx, p, kind, rec_id)
         team = body.get("team")
         team = int(team) if team not in (None, "") else row["team_id"]
         if row["owner_id"] != p.user_id and row["team_id"] not in p.admin_teams:
@@ -1537,6 +1555,55 @@ def _action(tx, p, actor, kind, rec_id, action, body, base_url):
         # authority outside the transaction); the router sends them there.
         raise errors.bad("Invalid action: %s" % action)
     raise errors.bad("Invalid action: %s" % action)
+
+
+# ------------------------------------------------------------------- a leaver's records (#103 R36, H-06)
+def _is_member(tx, user, team):
+    return bool(tx.val("SELECT 1 FROM oap.memberships WHERE user_id = :u AND team_id = :t AND NOT is_archived",
+                       u=user, t=team))
+
+
+def _leavers_record(tx, p, kind, rec_id, body):
+    """The record, locked for update, when this is a team administrator reassigning a record whose owner has left the
+    record's team (John Jones, 2026-12-07, H-06); else None, and updateowner follows its ordinary rule. Since access ends
+    with team membership (R36's owner rule), a record only its owner could read (base 10) would otherwise be reachable by
+    nobody but a named share. The way it opens is narrow: the caller administers the record's team and is a current
+    member of it, the key may write, the owner has no current membership in that team, and the record stays in its
+    team. A record whose owner is still a member never takes this way, and nobody else ever does."""
+    if not p.admin_teams:
+        return None
+    row = fetch(tx, p, kind, rec_id, for_update=True)
+    if row is None or row["team_id"] not in p.admin_teams or row["team_id"] not in p.member_teams:
+        return None
+    if _is_member(tx, row["owner_id"], row["team_id"]):
+        return None
+    team = body.get("team")
+    if team not in (None, "") and int(team) != row["team_id"]:
+        raise errors.forbidden("A leaver's record is reassigned within its own team only.")
+    _check_can_write_key(p)
+    if row["state"] == 3:
+        raise errors.forbidden("This entry is deleted: it accepts only restore.")
+    blocked = engine.write_block(p, row)
+    if blocked:
+        raise errors.OAPError(*blocked)
+    return row
+
+
+def _reassign_leavers_record(tx, p, actor, kind, row, new_owner):
+    """Give a leaver's record to a current member of its team, recorded as who did it, from whom, to whom and which
+    record. The answer names the record, its team and its new owner only, never its contents: the administrator who
+    reassigned it may still have no right to read it."""
+    team = row["team_id"]
+    if not _is_member(tx, new_owner, team):
+        raise errors.bad("The new owner is not a member of that team.")
+    if new_owner != row["owner_id"]:
+        tx.run("UPDATE oap.records SET owner_id = :v WHERE rid = :rid", v=new_owner, rid=row["rid"])
+        audit.write(tx, actor, "record.update", kind_id=kind.id, record_id=row["id"], rid=row["rid"], team_id=team,
+                    target="userid", old=row["owner_id"], new=new_owner,
+                    detail={"reassigned": "owner left the team", "by": p.user_id, "from_user": row["owner_id"],
+                            "to_user": new_owner, "record": {"kind": kind.code, "id": row["id"], "rid": row["rid"]}})
+        touch(tx, p, row["rid"])
+    return {"id": row["id"], "team": team, "userid": new_owner, "reassigned": True}
 
 
 # -------------------------------------------------------------------------------------- creating
@@ -1654,6 +1721,7 @@ def create(tx, p, actor, kind, body):
     # lxnum-123: instead
     #> fields_in = {k: v for k, v in body.items() if k not in ("template", "team", "tags")}
     # lxnum-123: end
+    read_base, write_base = narrowest_allowed(tx, read_base), narrowest_allowed(tx, write_base)
     stub = {"team_id": team_id, "access": [], **fixed}      # so the create body is held to the flags it just took
     fields = validate_fields(tx, p, kind, stub, fields_in)      # all checked before anything is written
     vals = {"title": "Untitled", "date": None if kind.is_template else timefmt.today(), "body": tpl_body,

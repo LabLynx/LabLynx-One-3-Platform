@@ -263,6 +263,11 @@ routes. When one is on, only a person with the matching right may change those r
   only (`allow_permission_useronly`). Each is on unless set to 0. With one off, the platform refuses to give
   that access to an entry or item, whether it is being created or changed. A record that already has it
   keeps it.
+  **On a new installation that has a setup record, "anyone with the link" and "every signed-in person" start
+  off** (the first start turns them off once, and records it). They share records across teams, so a site
+  administrator turns either on deliberately, in these settings, and the change is recorded in the audit log.
+  While one is off, a new entry takes the next narrower access even if a person's or a template's default
+  names it. Sharing with a named person, team or group is unaffected; it is shown on the entry and recorded.
 * **People may change their own first and last name** (`allow_users_change_identity`). Off, a person
   cannot change their own first or last name, and a site administrator still can. An email address is a site
   administrator's change either way. It is off unless set (see *People*).
@@ -441,6 +446,20 @@ recording and refused tries) apply to them for as long as they exist. A person d
 `DELETE /api/v2/exports/{id}`, and that is recorded. Whether they should be deleted sooner is a policy question that
 is left open for after the release.
 
+## When someone leaves a team
+
+Access to a team's records ends with membership of the team. A person who has left a team no longer reaches the
+records they own there, and no longer reads the contents of what they did there in the audit log. A record shared
+with them by name stays shared. The team's administrators reach the leaver's records as the record's own access allows.
+
+A team administrator may give a leaver's records to a current member of the team. For one record, send
+`{"action": "updateowner", "userid": <member>}` to the record. For all of them at once, use the batch with
+`{"action": "updateowner", "users": [<leaver>], "userid": <member>}`. This works even for a record only its owner could
+read; the answer names the record, its team and its new owner, never its contents. Each reassignment is in the audit
+log: who did it, from whom, to whom and which record. It is refused for anyone who does not administer the record's team,
+for a record whose owner is still a member, for a new owner who is not a member, and for a move to another team. A
+locked or deleted record keeps its own rules and isn't reassigned this way.
+
 ## When the installation is read-only
 
 Every control that would change something stays on the screen, turned off, and says why. The program does
@@ -473,9 +492,19 @@ approver who agrees reads the code to the operator, who enters it with `oap gran
 that grant only, and expires 24 hours after it is sent; five wrong codes end it, and `oap grant-resend` sends a new one
 to the same contact. The operator can't approve: the command refuses an approver who is the requester or the operator.
 Once approved, `oap mint-key --grant <number> --expect-email <address> --key-file <file>` makes the grant's one key, for
-the account the grant names, working only on the grant's routes and ending at its end time. Revoke it as soon as the
+the account the grant names, working only on the grant's routes and ending at its end time. A site-wide grant's key
+belongs to the account's lowest-numbered team unless the grant names another with `"key_team_id": <team number>`, a team
+the account is an active member of; the approver approves it with the rest, and the request and the key's audit entries
+name it. Revoke it as soon as the
 work is done with `oap grant-end --grant <number> --operator <name>`. `oap grant-list` shows the grants on the server,
 read-only and with no key text.
+
+On an installation with a setup record, and on a release image even before its setup record is written, `oap mint-key`
+makes a key only with `--grant`: the plain form
+`oap mint-key --user <id> --team <id> --name <name>`, site-wide or not, and `oap bootstrap` are refused, and the refused try
+is in the audit log. On a demonstration or test server without a setup record the plain form still works; its audit entry
+names the operator (`--operator <name>`, or the server account that ran the command), the account, the team and whether
+the key is site-wide. A made key and a refused try are recorded in the same shape.
 
 Every use of a grant's key, and every refused try, is in the audit log under the grant, and so are the request, each
 code sent, the approval and the end. Each record a grant's key reads is recorded like any other access (below), and
@@ -492,8 +521,10 @@ themselves.
 This is the one procedure for helping locked-out site administrators (#103 R92). It uses only what 1.0.0 already has:
 the sign-in provider, the server's settings, `oap sign-in-binding`, `oap mint-key`, `oap provider-mfa-values`, access
 grants and the published API. It adds no recovery command, password, hidden account or sign-in bypass, and it never
-changes the database directly. Anyone with control of the server can already use these commands, so only authorized
-people may have that access. This procedure doesn't remove that risk.
+changes the database directly. On an installation with a setup record, a key is made only under an approved access
+grant: making one without a grant, or making a first administrator on the server, is refused and recorded as a refused
+try. Anyone with control of the server can already use these commands, so only authorized people may have that access.
+This procedure doesn't remove that risk.
 
 **Before anyone is locked out.** At handover, at least two people can sign in as site administrators and each has signed
 in; `oap handover-check` says so. After that, each change to the sign-in settings checks that at least two are still
@@ -515,7 +546,7 @@ On a validated installation this is a controlled change.
 **The steps.**
 
 1. Find which case applies (below). If the fault is at the provider, fix it there.
-2. Ask for a grant: `oap grant-request` (see Access grants). Name the account that will be given the key, the routes the
+2. Ask for a grant: `oap grant-request` (see Access grants). Name the account that will be given the key (its number, or its address as `"account": "<address>"`), the routes the
    case needs and an end time. The approver reads the code to the operator, who enters it with `oap grant-approve`.
 3. Make the key: `oap mint-key --grant <number> --expect-email <address> --key-file <file>`. It refuses a grant that
    isn't approved and in force, and makes one site-scope key for the active site administrator the grant names. The key

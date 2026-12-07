@@ -129,7 +129,8 @@ SETUP_WRITE_LOCK_COMMAND = "setup-write-lock-credential"      # the same name oa
 
 def check_access(tx, access, served):
     """The exact access a grant gives, checked and in one form: routes [{method, path}], scope {site: true} or
-    {team: N}, and, for a key, account (the person the key is made for). Other details (a command and what it must
+    {team: N}, and, for a key, account (the person the key is made for: their number, or their address, which is
+    stored as the number). Other details (a command and what it must
     match, R114 (1)) are kept as given under details."""
     if not isinstance(access, dict):
         raise errors.bad("Incorrect value for access: an object with routes, scope and, for a key, account")
@@ -157,6 +158,14 @@ def check_access(tx, access, served):
         raise errors.bad("Incorrect value for access.scope: {\"site\": true} or {\"team\": <team number>}")
     out = {"routes": clean, "scope": scope}
     account = access.get("account")
+    if isinstance(account, str):
+        # #103 R92 (4), (5): in a lockout nobody can sign in to look up an account's number, so the grant may name the
+        # account by its address. It must be exactly one account; the grant stores its number, as before.
+        found = tx.all("SELECT id FROM oap.users WHERE lower(email) = lower(:e)", e=account.strip()) \
+            if "@" in account else []
+        if len(found) != 1:
+            raise errors.bad("Incorrect value for access.account: the number or the address of one existing account")
+        account = found[0]["id"]
     if account is not None:
         if not isinstance(account, int) or isinstance(account, bool) or \
                 not tx.val("SELECT 1 FROM oap.users WHERE id = :u", u=account):
@@ -164,6 +173,19 @@ def check_access(tx, access, served):
         out["account"] = account
     if not clean and account is not None:
         raise errors.bad("A grant for a key names the routes the key may use (access.routes)")
+    key_team = access.get("key_team_id")
+    if key_team is not None:
+        # Release row 5.12: a site-wide grant's key may name the team it belongs to (the team its writes are made in),
+        # approved with the rest of the grant. Without it the key belongs to the account's lowest-numbered team.
+        if scope != {"site": True} or account is None:
+            raise errors.bad("Incorrect value for access.key_team_id: only a site-wide grant for a key names its key's team")
+        if not isinstance(key_team, int) or isinstance(key_team, bool) or \
+                not tx.val("SELECT 1 FROM oap.teams WHERE id = :t", t=key_team):
+            raise errors.bad("Incorrect value for access.key_team_id: the number of an existing team")
+        if not tx.val("SELECT 1 FROM oap.memberships WHERE user_id = :u AND team_id = :t AND NOT is_archived",
+                      u=account, t=key_team):
+            raise errors.bad("Incorrect value for access.key_team_id: the account isn't an active member of that team")
+        out["key_team_id"] = key_team
     details = access.get("details")
     if details is not None:
         if not isinstance(details, dict) or len(str(details)) > 16000:
@@ -583,8 +605,12 @@ def mint_for(tx, pepper, grant_id, expect_email, name=None):
     site = scope.get("site") is True
     if site and not u["is_sysadmin"]:
         raise GrantError("A site-wide key is made only for an active site administrator (#103 R92 (5)).")
-    team = scope.get("team") if not site else tx.val(
-        "SELECT min(team_id) FROM oap.memberships WHERE user_id = :u AND NOT is_archived", u=user)
+    named_team = acc.get("key_team_id") if site else None
+    if named_team is not None:
+        team = named_team                     # the team the approved grant names for its key (release row 5.12)
+    else:
+        team = scope.get("team") if not site else tx.val(
+            "SELECT min(team_id) FROM oap.memberships WHERE user_id = :u AND NOT is_archived", u=user)
     if team is None or not tx.val("SELECT 1 FROM oap.memberships WHERE user_id = :u AND team_id = :t "
                                   "AND NOT is_archived", u=user, t=team):
         raise GrantError("The account grant %d names has no active membership in its team." % grant_id)
@@ -594,5 +620,6 @@ def mint_for(tx, pepper, grant_id, expect_email, name=None):
     tx.run("UPDATE oap.access_grants SET api_key_id = :k WHERE id = :g", k=kid, g=grant_id)
     audit.write(tx, SYSTEM, "access_grant.key", team_id=team, target="access_grant", new=grant_id,
                 detail={"grant": grant_id, "api_key_id": kid, "userid": user, "site_scope": site,
+                        "team_id": team, "key_team_named": named_team is not None,
                         "ends_at": g["ends_at"].isoformat()})
     return kid, key

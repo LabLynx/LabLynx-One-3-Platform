@@ -8,13 +8,16 @@
 
 Reads every file under each folder (a release package, a staged image context, a stack file, a template, an env file)
 and exits 1, naming the file and line, when one turns on OAP_ACT_WRITES_ON_LIVE_SESSION or sets OAP_RATE_BURST or
-OAP_RATE_SUSTAINED to 0 (which turns the request limits off). A release installation refuses to start with either
-(oap/settings.py); this check stops them before they are shipped."""
+OAP_RATE_SUSTAINED to 0 (which turns the request limits off), or gives the application a site-wide key
+(OAP_SITE_KEY or OCC_SITE_KEY set to anything). A release installation refuses to start with either of the first two
+(oap/settings.py); this check stops all three before they are shipped. A shipped file never carries a site-wide key for the
+application: #103 R97 (1) gives LabLynx no standing access to hosted records (HIPAA review H-20, release step 5.12)."""
 import os
 import re
 import sys
 
 ON = re.compile(r"""OAP_ACT_WRITES_ON_LIVE_SESSION["']?\s*[=:]\s*["']?(1|true|yes|on)\b""", re.I)
+SITE_KEY = re.compile(r"""\b(OAP|OCC)_SITE_KEY["']?\s*[=:]\s*["']?[A-Za-z0-9_$\-{]""")
 OFF = re.compile(r"""OAP_RATE_(BURST|SUSTAINED)["']?\s*[=:]\s*["']?0["']?\s*$""")
 
 
@@ -32,6 +35,8 @@ def scan(folders):
                                 continue
                             if ON.search(line):
                                 found.append((path, i, "turns on OAP_ACT_WRITES_ON_LIVE_SESSION"))
+                            if SITE_KEY.search(line):
+                                found.append((path, i, "gives the application a site-wide key (OAP_SITE_KEY)"))
                             if OFF.search(line):
                                 found.append((path, i, "turns the request limits off"))
                 except (UnicodeDecodeError, OSError):

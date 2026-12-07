@@ -395,4 +395,7 @@ least one of them has no end date. `oap handover-check` refuses the handover oth
 any change that would leave no active site administrator without an end date, and an install or update of an installation
 in use that has none stops before it changes anything. If it still happens, the Administrator's Guide has the one
 procedure for helping locked-out administrators (When site administrators are locked out). It has no tested way to fix an
-installation with no active administrator, and says so.
+installation with no active administrator, and says so. On an installation with a setup record, `oap mint-key` makes a
+key only with `--grant`, and `oap bootstrap` is refused: neither can make a standing key or a first administrator on the
+server (#103 R92 (1), R93 (1)). The refused try is in the audit log. A demonstration or test server without a setup
+record keeps both commands.

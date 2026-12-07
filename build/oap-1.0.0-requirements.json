@@ -595,9 +595,10 @@
     "tests/unit/test_r93_handover.py::",
     "tests/unit/test_r92_last_admin.py::",
     "tests/unit/test_r92_procedure.py::",
-    "tests/unit/test_r92b_five_cases.py::"
+    "tests/unit/test_r92b_five_cases.py::",
+    "tests/unit/test_r92_only_granted_keys.py::"
    ],
-   "still_owed": "Proved by tests: (2) the last-administrator rule in every account route (remove right, archive, delete, membership, team archive, end date, approval; same transaction; two at once), Overview's line in X-25, the check at each sign-in settings change, the stop of install and update and of the start, and the handover check of two administrators who have signed in; (1) the procedure names only existing commands; (3) the record from the grant; (5) the key made, used, ended, refused afterward and its file deleted; (6) the audit check after; (4) each of the five cases walked on its own (tests/unit/test_r92b_five_cases.py: the provider replaced, one binding cleared, an address corrected, a replacement given the right, and no administrator, where the procedure stops and promises nothing). The write lock's own variants of (a) and (b) are proved with the lock. Owed: (7) the test on the release's own images with made-up accounts for both setups (waits for the images); R113 (6) is wired and proved (the refusal act calls lastadmin.check_after())."
+   "still_owed": "Proved by tests: (1) on a release installation only mint-key --grant makes a key: mint-key without a grant and bootstrap are refused and recorded (tests/unit/test_r92_only_granted_keys.py); (2) the last-administrator rule in every account route (remove right, archive, delete, membership, team archive, end date, approval; same transaction; two at once), Overview's line in X-25, the check at each sign-in settings change, the stop of install and update and of the start, and the handover check of two administrators who have signed in; (1) the procedure names only existing commands; (3) the record from the grant; (5) the key made, used, ended, refused afterward and its file deleted; (6) the audit check after; (4) each of the five cases walked on its own (tests/unit/test_r92b_five_cases.py: the provider replaced, one binding cleared, an address corrected, a replacement given the right, and no administrator, where the procedure stops and promises nothing). The write lock's own variants of (a) and (b) are proved with the lock. Owed: (7) the test on the release's own images with made-up accounts for both setups (waits for the images); R113 (6) is wired and proved (the refusal act calls lastadmin.check_after())."
   },
   "R93": {
    "checks": [],
@@ -647,11 +648,13 @@
    "note": "The platform's side of R96: (1) a person and a site administrator list and end sessions (X-42 to X-45, X-90, X-91), a reason is audited, it works on a read-only installation; (2) the server draft store (X-92 to X-95): private to person and record, no version, not activity, conflict shown, removed on save or discard, retention setting with no automatic end, back only to the same person while they can open the record. The page's side (warnings, the encrypted in-page fallback, no lasting browser storage) is #105 R52 and #105 A56."
   },
   "R97": {
-   "checks": [],
-   "partial": [
-    "tests/unit/test_r93_handover.py::"
+   "checks": [
+    "tests/unit/test_r93_handover.py::",
+    "tests/unit/test_r97_no_standing_access.py::",
+    "tests/unit/test_r97_server_keys.py::",
+    "tests/unit/test_access_grants.py::"
    ],
-   "still_owed": "R97 (5): built: the record holds the emergency process (name, owner, date, uses grants) and the handover check refuses without it (test_r93_handover.py). Left: the rest of R97 (the test that no account, key, role, setting or route kept by LabLynx can read hosted records)."
+   "note": "R97 (1): no account, key, role, setting or route kept by LabLynx reads hosted records (test_r97_no_standing_access.py: the Host's key reads no record on any reading route, no catalog route is reserved to support or staff, no setting names a support account, the release check refuses a shipped site-wide key); on a release installation the command line makes a key only under an approved grant, site-wide or not (test_r97_server_keys.py, test_r92_only_granted_keys.py). R97 (2)-(4): grants, their end by themselves and every use recorded (test_access_grants.py). R97 (5): the emergency process in the setup record and the handover check (test_r93_handover.py). R97 (6) is hosting's and is not claimed."
   },
   "R98": {
    "checks": [
