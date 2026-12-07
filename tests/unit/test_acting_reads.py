@@ -308,7 +308,9 @@ def test_the_catalog_opens_exactly_the_reads_on_the_list():
     # The team member names route is proved in test_team_member_names.py, written before it is built; left out here so
     # this test holds both before and after it is added to the catalog. Nothing else may join the list unseen.
     # The request actions route likewise, in test_request_actions_acting.py
-    marked = {m for m in marked if m[1] not in ("/api/v2/oap/teams/{team_id}/member-names", "/api/v2/oap/request_actions")}
+    # The field names across teams (X-97) are for a site administrator named in an open session: proved in test_field_names_report.py
+    marked = {m for m in marked if m[1] not in ("/api/v2/oap/teams/{team_id}/member-names", "/api/v2/oap/request_actions",
+                                                "/api/v2/oap/{kind}/field-names")}
     assert marked == {ON_THE_CATALOG[n] for n in LISTED}
 
 

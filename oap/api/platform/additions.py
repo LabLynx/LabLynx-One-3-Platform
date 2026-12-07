@@ -184,6 +184,16 @@ def area_extra_fields(kind: str, request: Request, c: Ctx = Depends(ctx)):
     return c.counted(Response(body, media_type="application/json"), fields)
 
 
+@router.get("/{kind:ownkind}/field-names", summary="The names of an area's extra fields in every team, with record counts: site administrators only")
+@acts_for
+def area_field_names(kind: str, c: Ctx = Depends(ctx)):
+    """Field names and how many records use each, per team, never a value (records/field_names.py). The entry that records
+    the run is the route's own, saved with the read."""
+    from ...records import field_names
+    with c.pool.tx() as tx:
+        return field_names.read(tx, c.principal, c.actor, K.own(kind), audit)
+
+
 @router.get("/teams/{team}/member-names", summary="The names of one team's active members")
 @acts_for
 def team_member_names(team: str, c: Ctx = Depends(ctx)):

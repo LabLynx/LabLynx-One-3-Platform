@@ -141,6 +141,7 @@ ROUTES = {
     "POST /api/v2/oap/{kind}/batch-read": ("view", "set"),
     "POST /api/v2/oap/{kind}/where-found": ("search", "set"),
     "GET /api/v2/oap/{kind}/extra-fields": ("report", "set"),      # the values and counts of an area, each record named (R107 (2))
+    "GET /api/v2/oap/{kind}/field-names": ("report", "self"),      # field names and counts only, never a value: the route saves its own entry (records/field_names.py)
     "POST /api/v2/oap/access-records": ("report", "self"),        # the route saves its own entries (audit/copies.py)
     # answers that hold no record: names, counts, settings, people, keys, the platform's own business
     **{"GET " + p: (NONE, None) for p in (

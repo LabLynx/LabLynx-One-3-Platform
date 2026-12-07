@@ -142,7 +142,7 @@ SELECT 1 FROM oap.users u
 
 def acting_as(tx, key, person, team):
     """The Principal of the person an application's key names, or None. It holds the person's rights, limited by the
-    key's can_write, and no site administrator's powers even when the person has them. A person's exemption from read-only
+    key's can_write, and no site administrator's powers even when the person has them (named_sysadmin only says they have them, for the one route that reads it). A person's exemption from read-only
     mode is for what they do in person, so it does not come along. The key's id and limit stay on
     it, so the audit row names the key and the application along with the person. A team-scope key holds only what the
     person holds in the team named, and is confined to it: see only_team. A site-scope key keeps all their memberships."""
@@ -154,7 +154,7 @@ def acting_as(tx, key, person, team):
                             acting=True)
     if named is None:
         return None
-    limited = {"is_sysadmin": False, "site_scope": False, "write_exempt": False}
+    limited = {"is_sysadmin": False, "site_scope": False, "write_exempt": False, "named_sysadmin": bool(named.is_sysadmin)}
     if key.limit["act_for_scope"] == "team":
         groups = tx.all("SELECT id FROM oap.team_groups WHERE team_id = :t AND id = ANY(CAST(:g AS int[]))", t=team, g=sorted(named.group_ids))
         limited.update(only_team=team, member_teams=frozenset((team,)), admin_teams=named.admin_teams & {team},

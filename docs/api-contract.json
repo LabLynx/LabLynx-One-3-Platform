@@ -2395,6 +2395,20 @@
   "caps": []
  },
  {
+  "id": "X-97",
+  "family": "X",
+  "method": "GET",
+  "path": "/api/v2/oap/{kind}/field-names",
+  "summary": "The names of an area's extra fields in every team, with how many records use each (site administrators)",
+  "params": "",
+  "body": "",
+  "response": "{fields:[{name, records, teams:[{id, name, records}]}]}",
+  "codes": "200,401,403,503",
+  "perm": "a site administrator, asking as themselves or through an application acting for them (X-OAP-Act-For, X-OAP-Act-Team) that holds the read permission of the kind; the person's own standing decides, and no site-scope key stands in for it. A team administrator, a member, an application's key naming nobody and a job answer 403",
+  "probes": [],
+  "caps": []
+ },
+ {
   "id": "X-28",
   "family": "X",
   "method": "POST",

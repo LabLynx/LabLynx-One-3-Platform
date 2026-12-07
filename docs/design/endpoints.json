@@ -2791,6 +2791,24 @@
   "access": "report"
  },
  {
+  "id": "X-97",
+  "method": "GET",
+  "path": "/api/v2/oap/{kind}/field-names",
+  "summary": "The names of an area's extra fields in every team, with how many records use each (site administrators)",
+  "params": "",
+  "body": "",
+  "response": "{fields:[{name, records, teams:[{id, name, records}]}]}",
+  "codes": "200,401,403,503",
+  "perm": "a site administrator, asking as themselves or through an application acting for them (X-OAP-Act-For, X-OAP-Act-Team) that holds the read permission of the kind; the person's own standing decides, and no site-scope key stands in for it. A team administrator, a member, an application's key naming nobody and a job answer 403",
+  "probes": [],
+  "notes": "{kind} is the platform's own name: entries, items, entries_templates or items_types. Field names, the teams that use them and the number of live records in each team that have the field: never a value, a choice, a type or a record's number, so a person who may not read a team's records learns only that a field name exists there. Every successful run saves one audit entry (category read.field_names: the person, the application session when there is one, the kind, how many fields and teams the answer holds) in the same transaction as the read, and if the entry can't be saved nothing is returned. Works in read-only mode. Write lock (R115 (3)): open; it changes no customer data. Added for LabLynx.One's Field Rename and Merge report across teams (#99 R16, D.2935).",
+  "caps": [],
+  "family": "X",
+  "act_for": true,
+  "lock": "open",
+  "access": "report"
+ },
+ {
   "id": "X-28",
   "method": "POST",
   "path": "/api/v2/oap/application-keys",

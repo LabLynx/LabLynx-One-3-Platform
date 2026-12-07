@@ -2178,6 +2178,23 @@
   "codes": "200,400,401,403"
  },
  {
+  "id": "X-97",
+  "family": "X",
+  "method": "GET",
+  "path": "/api/v2/oap/{kind}/field-names",
+  "summary": "The names of an area's extra fields in every team, with how many records use each (site administrators)",
+  "who": "a site administrator, asking as themselves or through an application acting for them (X-OAP-Act-For, X-OAP-Act-Team) that holds the read permission of the kind; the person's own standing decides, and no site-scope key stands in for it. A team administrator, a member, an application's key naming nobody and a job answer 403",
+  "lock": "open",
+  "access": "report",
+  "audited": [
+   "Every successful run saves one audit entry (category read.field_names: the person, the application session when there is one, the kind, how many fields and teams the answer holds) in the same transaction as the read, and if the entry can't be saved nothing is returned."
+  ],
+  "params": "",
+  "body": "",
+  "response": "{fields:[{name, records, teams:[{id, name, records}]}]}",
+  "codes": "200,401,403,503"
+ },
+ {
   "id": "X-28",
   "family": "X",
   "method": "POST",

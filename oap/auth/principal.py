@@ -30,6 +30,7 @@ class Principal:
     held: frozenset = field(default_factory=frozenset)   # acting, a job or a key alone: the permissions in force for the application
     stands_in: frozenset = field(default_factory=frozenset)   # a key alone: the permission standing in for a site administrator on this route
     review_teams: frozenset = field(default_factory=frozenset)   # teams whose corrections (and wrong copies) this person reviews as a team administrator, when the lab's setting says so (R104)
+    named_sysadmin: bool = False       # acting: the person the request names is a site administrator. It gives no site administrator's power (is_sysadmin stays false); only a route that says so reads it (records/field_names.py)
     grant: object = None               # a key made under an access grant: {id, routes} (auth/grants.py, #103 R114)
 
     def stands_in_for(self, permission):
