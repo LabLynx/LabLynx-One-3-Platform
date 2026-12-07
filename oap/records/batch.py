@@ -23,6 +23,7 @@ a team admin unlocks first, as on one record. The answer is 201 with the number 
 """
 # oap-vocabulary: end
 import json
+import re
 
 from .. import db, errors, timefmt
 from ..perms import engine
@@ -304,6 +305,57 @@ def _release_blobs(tx, shas, orphans):
 _BLOB_TABLES = ("uploads", "exports", "site_assets", "packages")     # the tables whose sha256 names a blob (files/store.py)
 
 
+# ------------------------------------------------------------------- end of service: hand over, then remove (H-16)
+_HEX64 = re.compile(r"[0-9a-f]{64}")
+_PROTECTED_TABLES = ("signatures", "timestamps")
+
+
+def _archive_of_team(tx, team_id, archive_hex):
+    """The finished .eln export of this team whose file hash is archive_hex, or a refusal. It must name every record the
+    team holds, and nothing in the team may have been signed, timestamped, corrected or edited after it was made: an
+    archive that is not the whole team as it stands now is not what the client was handed (H-16)."""
+    exp = tx.one("SELECT id, params, modified_at FROM oap.exports WHERE team_id = :t AND format = 'eln' AND state = 3 "
+                 "AND sha256 = decode(:h, 'hex') ORDER BY id DESC LIMIT 1", t=team_id, h=archive_hex)
+    if exp is None:
+        raise errors.bad("No finished .eln export of this team has that SHA-256: the archive handed to the client must be "
+                         "an export of this team made on this site.")
+    named = {(code, str(i)) for code, ids in ((exp["params"] or {}).get("ids") or {}).items() for i in ids}
+    have = {(K.BY_ID[r["kind_id"]].code, str(r["id"])) for r in
+            tx.all("SELECT kind_id, id FROM oap.records WHERE team_id = :t", t=team_id)}
+    if have - named:
+        raise errors.bad("The archive does not hold %d of this team's records: it is not a complete archive." % len(have - named))
+    after = tx.val("SELECT (SELECT count(*) FROM oap.records WHERE team_id = :t AND modified_at > :m) "
+                   "+ (SELECT count(*) FROM oap.signatures s JOIN oap.records r ON r.rid = s.rid WHERE r.team_id = :t AND s.signed_at > :m) "
+                   "+ (SELECT count(*) FROM oap.timestamps s JOIN oap.records r ON r.rid = s.rid WHERE r.team_id = :t AND s.requested_at > :m) "
+                   "+ (SELECT count(*) FROM oap.corrections WHERE team_id = :t AND (requested_at > :m OR decided_at > :m))",
+                   t=team_id, m=exp["modified_at"])
+    if after:
+        raise errors.bad("%d changes (edits, signatures, timestamps or corrections) were made after this archive was made: "
+                         "make a new archive and hand it over." % after)
+    return exp["id"]
+
+
+def _handover(tx, actor, team_id, name, body):
+    """Records that the client was handed archive_sha256 and that their site administrator's written receipt (named by
+    receipt_ref, its file hash receipt_sha256) is held. Removes nothing. The audit entry is what an end-of-service purge reads."""
+    archive, ref, rsha = str(body.get("archive_sha256") or ""), " ".join(str(body.get("receipt_ref") or "").split()), str(body.get("receipt_sha256") or "")
+    if not _HEX64.fullmatch(archive) or not _HEX64.fullmatch(rsha) or not (3 <= len(ref) <= 200):
+        raise errors.bad("A handover needs archive_sha256 and receipt_sha256 (64 hexadecimal characters) and a receipt_ref (3 to 200 characters).")
+    export_id = _archive_of_team(tx, team_id, archive)
+    audit.write(tx, actor, "handover", team_id=team_id, target="team",
+                detail={"team_name": name, "archive_sha256": archive, "export_id": export_id, "receipt_ref": ref,
+                        "receipt_sha256": rsha})
+    return {"handover": {"team_id": team_id, "archive_sha256": archive, "receipt_ref": ref}}
+
+
+def _recorded_handover(tx, team_id, archive, ref):
+    for d in tx.all("SELECT detail FROM oap.audit_events WHERE category = 'handover' AND team_id = :t ORDER BY id DESC", t=team_id):
+        d = d["detail"] or {}
+        if d.get("archive_sha256") == archive and d.get("receipt_ref") == ref:
+            return d
+    return None
+
+
 def purge(tx, p, actor, team_id, body, allowed, orphans=None):
     """Permanently removes a team's records of the kinds named (demo reset). Sysadmin only, only
     while site setting allow_purge is 1, the team's name typed as confirm; refuses when any chosen
@@ -312,7 +364,14 @@ def purge(tx, p, actor, team_id, body, allowed, orphans=None):
     one purge.event row per scheduled event removed with a record, then the summary row of counts. An application's key
     alone holding api:team_purge.write stands in for the sysadmin here and nowhere else. The files of the removed
     records go with them: a file nothing else names loses its registration and, when `orphans` is a list, its sha256
-    is appended so the caller removes the stored bytes after the commit (H-15)."""
+    is appended so the caller removes the stored bytes after the commit (H-15).
+
+    End of service (H-16): body mode "handover" (archive_sha256, receipt_ref, receipt_sha256) removes nothing and records,
+    in one audit entry, that the client was handed this team's complete .eln archive and their site administrator's written
+    receipt is held. Body mode "end_of_service" (with the same archive_sha256 and receipt_ref) is the only purge that also
+    removes signed, timestamped and corrected records: it is refused unless that entry exists for this team and the archive
+    is still the whole team as it stands, and its purge entry names the archive hash and the receipt. Without the mode a
+    purge never removes a protected record."""
     if not p.is_sysadmin and not p.stands_in_for("api:team_purge.write"):
         raise errors.forbidden("Only a sysadmin can do that.")
     if not p.can_write:
@@ -325,6 +384,11 @@ def purge(tx, p, actor, team_id, body, allowed, orphans=None):
         raise errors.not_found()
     if str(body.get("confirm") or "") != name:
         raise errors.bad("Type the team's name in confirm to purge it.")
+    mode = body.get("mode")
+    if mode not in (None, "handover", "end_of_service"):
+        raise errors.bad("Incorrect value for mode: end_of_service or handover.")
+    if mode == "handover":
+        return _handover(tx, actor, team_id, name, body)
     kinds = body.get("kinds") or []
     if not isinstance(kinds, list) or not kinds or any(k not in PURGE_KINDS for k in kinds):
         raise errors.bad("Incorrect value for kinds: a list of %s" % ", ".join(sorted(PURGE_KINDS)))
@@ -333,7 +397,16 @@ def purge(tx, p, actor, team_id, body, allowed, orphans=None):
                   "AND (signature_count > 0 OR timestamped "
                   "OR EXISTS (SELECT 1 FROM oap.corrections c WHERE c.rid = oap.records.rid OR c.replacement_rid = oap.records.rid))",
                   t=team_id, k=kind_ids)
-    if held:     # #103 R104 (1), (3): a corrected record, and the record that replaces it, are never removed in 1.0.0
+    handover = None
+    if mode == "end_of_service":
+        archive = str(body.get("archive_sha256") or "")
+        ref = " ".join(str(body.get("receipt_ref") or "").split())
+        handover = _recorded_handover(tx, team_id, archive, ref) if _HEX64.fullmatch(archive) and ref else None
+        if handover is None:
+            raise errors.bad("An end-of-service removal needs the archive hash and the receipt reference recorded for this team "
+                             "(mode handover) and given here unchanged.")
+        _archive_of_team(tx, team_id, archive)
+    elif held:     # #103 R104 (1), (3): a corrected record, and the record that replaces it, are never removed in 1.0.0
         raise errors.bad("%d of these records are signed, timestamped or part of a correction: they are never purged." % held)
     chosen = {k: _record_purge(tx, actor, team_id, k) for k in sorted(kinds)}
     _record_purged_events(tx, actor, team_id, [rid for rids in chosen.values() for rid in rids])
@@ -343,6 +416,13 @@ def purge(tx, p, actor, team_id, body, allowed, orphans=None):
         if rids:
             shas.update(bytes(r["sha256"]) for r in tx.all(
                 "SELECT DISTINCT sha256 FROM oap.uploads WHERE rid = ANY(CAST(:r AS bigint[]))", r=rids))
+    protected = {}
+    if handover is not None:      # H-16: the client holds the signed archive; the protected rows go before their records
+        every = sorted(r for rids in chosen.values() for r in rids)
+        for t in _PROTECTED_TABLES:
+            protected[t] = len(tx.all("DELETE FROM oap.%s WHERE rid = ANY(CAST(:r AS bigint[])) RETURNING 1" % db.ident(t, _PROTECTED_TABLES), r=every))
+        protected["corrections"] = len(tx.all("DELETE FROM oap.corrections WHERE rid = ANY(CAST(:r AS bigint[])) "
+                                              "OR replacement_rid = ANY(CAST(:r AS bigint[])) RETURNING 1", r=every))
     for k, rids in chosen.items():
         if rids:
             # A record's parts, links, scheduled events and uploads go by ON DELETE CASCADE (or SET NULL);
@@ -353,6 +433,9 @@ def purge(tx, p, actor, team_id, body, allowed, orphans=None):
     _release_blobs(tx, sorted(shas), gone)
     if orphans is not None:
         orphans.extend(gone)
-    audit.write(tx, actor, "purge", team_id=team_id, target="team",
-                detail={"removed": removed, "team_name": name, "files_removed": len(gone)})
+    detail = {"removed": removed, "team_name": name, "files_removed": len(gone)}
+    if handover is not None:
+        detail.update(mode="end_of_service", archive_sha256=handover["archive_sha256"], receipt_ref=handover["receipt_ref"],
+                      receipt_sha256=handover["receipt_sha256"], protected_removed=protected)
+    audit.write(tx, actor, "purge", team_id=team_id, target="team", detail=detail)
     return {"removed": removed}
