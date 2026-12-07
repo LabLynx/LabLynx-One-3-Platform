@@ -477,6 +477,11 @@ the account the grant names, working only on the grant's routes and ending at it
 work is done with `oap grant-end --grant <number> --operator <name>`. `oap grant-list` shows the grants on the server,
 read-only and with no key text.
 
+On an installation with a setup record, `oap mint-key --site-scope` without a grant is refused: a site-wide key comes only from an
+approved grant. The plain form `oap mint-key --user <id> --team <id> --name <name>` still makes a key for one account, but the key
+ends (after the site's most days, 365 when the site sets none) and its audit entry names the operator (`--operator <name>`, or the server
+account that ran the command), the scope and the end.
+
 Every use of a grant's key, and every refused try, is in the audit log under the grant, and so are the request, each
 code sent, the approval and the end. Each record a grant's key reads is recorded like any other access (below), and
 the entry names the grant.
