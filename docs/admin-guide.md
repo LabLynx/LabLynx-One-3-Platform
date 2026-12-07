@@ -492,7 +492,10 @@ approver who agrees reads the code to the operator, who enters it with `oap gran
 that grant only, and expires 24 hours after it is sent; five wrong codes end it, and `oap grant-resend` sends a new one
 to the same contact. The operator can't approve: the command refuses an approver who is the requester or the operator.
 Once approved, `oap mint-key --grant <number> --expect-email <address> --key-file <file>` makes the grant's one key, for
-the account the grant names, working only on the grant's routes and ending at its end time. Revoke it as soon as the
+the account the grant names, working only on the grant's routes and ending at its end time. A site-wide grant's key
+belongs to the account's lowest-numbered team unless the grant names another with `"key_team_id": <team number>`, a team
+the account is an active member of; the approver approves it with the rest, and the request and the key's audit entries
+name it. Revoke it as soon as the
 work is done with `oap grant-end --grant <number> --operator <name>`. `oap grant-list` shows the grants on the server,
 read-only and with no key text.
 
