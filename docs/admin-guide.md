@@ -620,6 +620,18 @@ read-only mode.
 - **Who saw this record.** `GET /api/v2/oap/audit?accessed=<kind>:<record number>` (for example
   `accessed=entries:42`) lists every entry that disclosed that record, newest first. The usual audit-log reading rules
   apply.
+- **The access report on the Audit log screen.** A site administrator opens **Audit log** in Platform Admin and uses
+  **Access report**: choose a record (its kind and number) to see who saw it and when, choose a person to see which
+  records that person saw, or both, with a date range. **Save as CSV** saves the same rows as a file (at most 50,000;
+  narrow the dates for more). The call behind it is `GET /api/v2/oap/audit/access-report?record=<kind>:<number>` or
+  `person=<user id>`, with `since`, `until`, `limit`, `cursor` and `format=csv`. Only a site administrator can read it.
+  The report names who, when, how and which record, never a record's contents. A cell of the file that starts with
+  `=`, `+`, `-` or `@` gets a leading apostrophe, so a spreadsheet never runs it as a formula.
+- **Searching the audit log is recorded too.** Each search of the access report, each CSV file, and each filtered search
+  of the audit log by a site administrator, a site-wide key or a team administrator is one entry of its own (category
+  `audit.search` or `audit.export`) that names who asked, the filters used and how many rows came back. Opening the
+  screen with no filter, and the next page of a search, are not searches and add nothing. If the entry can't be saved,
+  nothing is shown.
 - **Reports and printable copies made by an application's own server** are recorded the same way, through
   `POST /api/v2/oap/access-records`, before the server hands over the file. If that call fails, the server shows
   nothing. The call works in read-only mode and while the installation write lock is on.

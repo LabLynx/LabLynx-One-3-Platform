@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse
 
 from ... import errors, timefmt
 from ...audit import read as audit_read
+from ...audit import report as audit_report
 from ...audit import writer as audit
 from ...auth import principal as principal_mod
 from ...auth import handoff, saml, sessions
@@ -209,8 +210,26 @@ def set_write_policy(c: Ctx = Depends(ctx), body: Any = Body(None)):
 # ------------------------------------------------------------------------------------- audit
 @router.get("/audit", summary="Read the audit log (newest first, cursor paged)")
 def audit_log(request: Request, c: Ctx = Depends(ctx)):
+    q = _old_kinds(request)
     with c.pool.tx(readonly=True) as tx:
-        return audit_read.list_events(tx, c.principal, _old_kinds(request))
+        answer = audit_read.list_events(tx, c.principal, q)
+    if audit_report.is_search(q) and audit_report.sees_others(c.principal):
+        # H-03: a search by someone who sees others' events is itself an entry; saved before the answer is sent
+        with c.pool.tx() as tx:
+            audit_report.record_list_search(tx, c.actor, q, len(answer["events"]))
+    return answer
+
+
+@router.get("/audit/access-report", summary="Who saw a record, or what a person saw, with a CSV export (site administrator)")
+def audit_access_report(request: Request, c: Ctx = Depends(ctx)):
+    if not c.principal.is_sysadmin:
+        raise errors.forbidden("Only a site administrator can read the access report.")
+    with c.pool.tx() as tx:
+        how, answer = audit_report.access_report(tx, c.principal, c.actor, query_dict(request))
+    if how == "csv":
+        return Response(answer, media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": 'attachment; filename="access-report.csv"', "Cache-Control": "no-store"})
+    return answer
 
 
 @router.get("/audit/verify", summary="Verify the audit chain with its outside copy (sysadmin): PASS, FAIL, INCOMPLETE or PARTIAL")
