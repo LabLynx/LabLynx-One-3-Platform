@@ -446,6 +446,20 @@ recording and refused tries) apply to them for as long as they exist. A person d
 `DELETE /api/v2/exports/{id}`, and that is recorded. Whether they should be deleted sooner is a policy question that
 is left open for after the release.
 
+## When someone leaves a team
+
+Access to a team's records ends with membership of the team. A person who has left a team no longer reaches the
+records they own there, and no longer reads the contents of what they did there in the audit log. A record shared
+with them by name stays shared. The team's administrators reach the leaver's records as the record's own access allows.
+
+A team administrator may give a leaver's records to a current member of the team. For one record, send
+`{"action": "updateowner", "userid": <member>}` to the record. For all of them at once, use the batch with
+`{"action": "updateowner", "users": [<leaver>], "userid": <member>}`. This works even for a record only its owner could
+read; the answer names the record, its team and its new owner, never its contents. Each reassignment is in the audit
+log: who did it, from whom, to whom and which record. It is refused for anyone who does not administer the record's team,
+for a record whose owner is still a member, for a new owner who is not a member, and for a move to another team. A
+locked or deleted record keeps its own rules and isn't reassigned this way.
+
 ## When the installation is read-only
 
 Every control that would change something stays on the screen, turned off, and says why. The program does
