@@ -492,8 +492,10 @@ themselves.
 This is the one procedure for helping locked-out site administrators (#103 R92). It uses only what 1.0.0 already has:
 the sign-in provider, the server's settings, `oap sign-in-binding`, `oap mint-key`, `oap provider-mfa-values`, access
 grants and the published API. It adds no recovery command, password, hidden account or sign-in bypass, and it never
-changes the database directly. Anyone with control of the server can already use these commands, so only authorized
-people may have that access. This procedure doesn't remove that risk.
+changes the database directly. On an installation with a setup record, a key is made only under an approved access
+grant: making one without a grant, or making a first administrator on the server, is refused and recorded as a refused
+try. Anyone with control of the server can already use these commands, so only authorized people may have that access.
+This procedure doesn't remove that risk.
 
 **Before anyone is locked out.** At handover, at least two people can sign in as site administrators and each has signed
 in; `oap handover-check` says so. After that, each change to the sign-in settings checks that at least two are still

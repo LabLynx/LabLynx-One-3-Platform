@@ -10,8 +10,11 @@
     oap init-secret-key            create the secret-sealing key file (OAP_SECRET_KEY_FILE) if it is
                                    missing (32 random bytes, 0600); without it, secrets cannot be set or read
     oap bootstrap --email E --firstname F --lastname L --team T --key-file PATH
-                                   first sysadmin, first team and an API key, on an empty database
+                                   first sysadmin, first team and an API key, on an empty database (refused on a
+                                   release installation, #103 R92 (1), R93 (1))
     oap mint-key --user N --team N --name NAME --key-file PATH [--read-only] [--site-scope] [--expect-email ADDRESS]
+                                   (refused on a release installation, one with a setup record: there only
+                                   --grant makes a key, #103 R92 (1))
                                    --expect-email refuses unless user N has that address, so a wrong id
                                    cannot give a person's name to a service's key
     oap audit-verify [--checkpoint]
@@ -121,11 +124,40 @@ def _write_key(path, key):
         fh.write(key + "\n")
 
 
+class NoKeyOnRelease(SystemExit):
+    """#103 R92 (1), R93 (11): on a release installation only `oap mint-key --grant` (and the write-lock setup command,
+    which makes only Core's credential) makes a key. A key made any other way would be a standing site key, or a first
+    administrator made on the server, outside any grant: the hidden way in that R92 (1) and R93 (1) forbid."""
+
+
+def _refuse_on_release(cfg, command, detail):
+    """On a release installation (it has a setup record, settings.is_release): record the refused try in the audit log
+    (no key, no account is made, so none is named) and stop with a plain refusal. Elsewhere (a demonstration server or a
+    test) the command keeps its present rules. A refusal that can't be recorded still refuses."""
+    if not settings_mod.is_release(cfg):
+        return
+    why = ("%s makes no key on a release installation (#103 R92 (1)): a key is made only under an approved access grant "
+           "in force, with `oap mint-key --grant <number> --expect-email <address> --key-file <file>`" % command)
+    try:
+        pool = db.Pool(cfg.db_params(), size=1)
+        try:
+            with pool.tx() as tx:
+                tx.val("SELECT oap.audit_append(CAST(:p AS jsonb))", p=db.jsonb({
+                    "actor_kind": "system", "category": "apikey.refused", "target": "api_key",
+                    "detail": dict(detail, command=command, refused=True, why="no grant on a release installation")}))
+        finally:
+            pool.close()
+    except Exception:  # noqa: BLE001  (the refusal stands whether or not it could be recorded)
+        why += " (the refusal could not be recorded in the audit log)"
+    raise NoKeyOnRelease(why)
+
+
 SITE_DEFAULTS = {"read_only": "0", "min_delta_revisions": "100", "max_revisions": "10", "min_days_revisions": "23",
                  "allow_purge": "0"}
 
 
 def bootstrap(cfg, email, firstname, lastname, team_name, key_file):
+    _refuse_on_release(cfg, "oap bootstrap", {"email": email})
     pepper = apikeys.read_pepper(cfg.api_key_pepper_file)
     pool = db.Pool(cfg.db_params(), size=1)
     try:
@@ -150,6 +182,7 @@ def bootstrap(cfg, email, firstname, lastname, team_name, key_file):
 
 
 def mint_key(cfg, user, team, name, key_file, read_only=False, site_scope=False, expect_email=None):
+    _refuse_on_release(cfg, "oap mint-key without --grant", {"userid": user, "team_id": team, "site_scope": bool(site_scope)})
     pepper = apikeys.read_pepper(cfg.api_key_pepper_file)
     pool = db.Pool(cfg.db_params(), size=1)
     try:
