@@ -1438,6 +1438,17 @@
   },
   {
    "body": "",
+   "codes": "200,400,401,403,503",
+   "covered": true,
+   "id": "X-163",
+   "method": "GET",
+   "params": "record? (<kind>:<id>), person? (a user id; one of the two is required), since?, until?, limit? (1-1000, default 100), cursor?, format? (json|csv)",
+   "path": "/api/v2/oap/audit/access-report",
+   "reason": null,
+   "response": "{rows[{event_id, at, person, person_id, api_key_id, application, team_id, access, route, kind, record_id}], next}; format=csv answers every matching row (at most 50000) as a file, with cells that start like a formula prefixed by an apostrophe. Never a record's contents. One audit entry (category audit.search, or audit.export for a CSV) records who asked, the filters and the row count; the next page of a search records none"
+  },
+  {
+   "body": "",
    "codes": "200,401",
    "covered": true,
    "id": "X-04",

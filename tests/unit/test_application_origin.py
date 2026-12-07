@@ -639,7 +639,9 @@ def test_a_get_that_changes_data_is_only_single_logout(client):
     gets = [r for r in api_routes(client) if "GET" in r.methods]
     assert len(gets) > 50, "the walk saw %d GET routes" % len(gets)
     writing = {r.path for r in gets if re.search(r"\.tx\(\s*\)", inspect.getsource(r.endpoint))}
-    assert writing <= {"/auth/saml/sls"}, sorted(writing)
+    # The audit log's reads open a writing transaction for one thing only: the entry that records the search or export
+    # itself (H-03, release row 5.10c), saved before anything is sent. They change no customer data.
+    assert writing <= {"/auth/saml/sls", "/api/v2/oap/audit", "/api/v2/oap/audit/access-report"}, sorted(writing)
 
 
 def test_no_websocket_route_exists_to_skip_the_origin_check(client):
