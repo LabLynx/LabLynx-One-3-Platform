@@ -120,16 +120,58 @@ def test_the_new_owner_must_be_a_member_and_the_record_stays_in_its_team(client,
     assert not _entries(pool, eid)
 
 
-def test_a_locked_or_deleted_leavers_record_keeps_its_rules(client, world, pool, left):
-    locked = _make(client, world, base=10, write=10)
-    assert client.patch("/api/v2/experiments/%d" % locked, json={"action": "lock"},
-                        headers=world.h("alice")).status_code == 200
+def test_a_deleted_leavers_record_keeps_its_rule(client, world, pool, left):
     gone = _make(client, world, base=10, write=10)
     assert client.delete("/api/v2/experiments/%d" % gone, headers=world.h("alice")).status_code in (200, 204)
     left()
-    assert _reassign(client, world, locked).status_code == 423
     assert _reassign(client, world, gone).status_code == 403
-    assert _owner(pool, world, locked) == _owner(pool, world, gone) == world.users["alice"]
+    assert _owner(pool, world, gone) == world.users["alice"]
+
+
+def _locked_state(pool, eid):
+    with pool.tx(readonly=True) as tx:
+        r = tx.all("SELECT locked, locked_by, title FROM oap.records WHERE kind_id = 1 AND id = :i", i=eid)[0]
+    return bool(r["locked"]), r["locked_by"], r["title"]
+
+
+def test_a_locked_leavers_record_is_reassigned_and_stays_locked_with_its_contents_unread(client, world, pool, left):
+    """Step 5.2: its leaver-owner was the only reader, so its administrator can neither read nor unlock it; the owner alone
+    changes, the lock and the contents stay as they were, and the answer names no contents."""
+    locked = _make(client, world, base=10, write=10)
+    assert client.patch("/api/v2/experiments/%d" % locked, json={"action": "lock"},
+                        headers=world.h("alice")).status_code == 200
+    before = _locked_state(pool, locked)
+    left()
+    assert client.get("/api/v2/experiments/%d" % locked, headers=world.h("admin")).status_code in (403, 404)   # unreadable to the admin
+    assert client.patch("/api/v2/experiments/%d" % locked, json={"action": "forceunlock"},
+                        headers=world.h("admin")).status_code in (403, 404)                                 # nor unlockable
+    r = _reassign(client, world, locked)
+    assert r.status_code == 200, r.text
+    assert set(r.json()) == {"id", "team", "userid", "reassigned"}, r.json()
+    assert _owner(pool, world, locked) == world.users["bob"]
+    assert _locked_state(pool, locked) == before                                                            # still locked, same title
+    rows = _entries(pool, locked)
+    assert len(rows) == 1 and rows[0]["detail"]["reassigned"] == "owner left the team" and rows[0]["detail"]["by"] == world.users["admin"], rows
+
+
+def test_a_locked_record_of_a_member_takes_no_such_way(client, world, pool, left):
+    """The way stays narrow: a locked record whose owner is still a member is not reassigned by an administrator."""
+    locked = _make(client, world, base=10, write=10)
+    assert client.patch("/api/v2/experiments/%d" % locked, json={"action": "lock"},
+                        headers=world.h("alice")).status_code == 200
+    assert _reassign(client, world, locked).status_code in (403, 404, 423)
+    assert _owner(pool, world, locked) == world.users["alice"]
+
+
+def test_planted_fault_without_the_membership_check_a_members_locked_record_is_taken(client, world, pool, monkeypatch):
+    """The deliberate break for the locked case: were every owner thought gone, an administrator would take a current
+    member's locked record. So the refusal above comes from the membership check."""
+    locked = _make(client, world, base=10, write=10)
+    assert client.patch("/api/v2/experiments/%d" % locked, json={"action": "lock"},
+                        headers=world.h("alice")).status_code == 200
+    monkeypatch.setattr(S, "_is_member", lambda tx, user, team: user != world.users["alice"])
+    assert _reassign(client, world, locked).status_code == 200
+    assert _owner(pool, world, locked) == world.users["bob"], "this fault would not have been caught"
 
 
 def test_planted_fault_without_the_membership_check_a_members_record_is_taken(client, world, pool, monkeypatch):
