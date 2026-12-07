@@ -47,7 +47,7 @@ def _filters(q):
     return rec, person
 
 
-def _rows(tx, q, limit, cursor):
+def _access_rows(tx, q, limit, cursor):
     rec, person = _filters(q)
     where, params = [], {"lim": limit}
     if rec:
@@ -112,7 +112,7 @@ def access_report(tx, p, actor, q):
         raise errors.bad("Incorrect value for format: json or csv")
     filters = _shown(q)
     if csv_out:
-        rows = _rows(tx, q, CSV_MOST + 1, None)
+        rows = _access_rows(tx, q, CSV_MOST + 1, None)
         if len(rows) > CSV_MOST:
             raise errors.bad("More than %d rows match" % CSV_MOST, "Narrow the dates, or name a record and a person.")
         _leave(tx, actor, EXPORT, filters, len(rows), {"format": "csv"})
@@ -127,7 +127,7 @@ def access_report(tx, p, actor, q):
     limit = _int(q.get("limit") or 100, "limit")
     if limit < 1 or limit > 1000:
         raise errors.bad("Incorrect value for limit: 1 to 1000")
-    rows = _rows(tx, q, limit, q.get("cursor"))
+    rows = _access_rows(tx, q, limit, q.get("cursor"))
     if not q.get("cursor"):
         _leave(tx, actor, SEARCH, filters, len(rows))
     nxt = "%d.%d.%d" % (rows[-1]["event_id"], rows[-1]["_k"], rows[-1]["record_id"]) if len(rows) == limit else None
