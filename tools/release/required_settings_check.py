@@ -11,8 +11,7 @@ and exits 1, naming the file and line, when one turns on OAP_ACT_WRITES_ON_LIVE_
 OAP_RATE_SUSTAINED to 0 (which turns the request limits off), or gives the application a site-wide key
 (OAP_SITE_KEY or OCC_SITE_KEY set to anything). A release installation refuses to start with either of the first two
 (oap/settings.py); this check stops all three before they are shipped. A shipped file never carries a site-wide key for the
-Core or the Notebook: #103 R97 (1) gives LabLynx no standing access to hosted records, and #105 R26 says 3 itself has none
-(HIPAA review H-20, release step 5.12)."""
+application: #103 R97 (1) gives LabLynx no standing access to hosted records (HIPAA review H-20, release step 5.12)."""
 import os
 import re
 import sys
