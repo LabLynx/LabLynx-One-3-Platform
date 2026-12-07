@@ -769,6 +769,15 @@
    ]
   },
   {
+   "step": "X-97",
+   "as": "sys",
+   "path": "/api/v2/oap/entries/field-names",
+   "expect": 200,
+   "fields": [
+    "fields"
+   ]
+  },
+  {
    "step": "X-31",
    "as": "alice",
    "path": "/api/v2/oap/entries/where-found",

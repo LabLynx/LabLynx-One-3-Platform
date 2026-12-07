@@ -1701,6 +1701,17 @@
    "response": "{fields:[{name, types:{type:records}, groups:{name:records}, order:[group id, place], records, filled, teams:[{id, name, records, filled, choices, values:[{value, records}], more_values}]}]}"
   },
   {
+   "body": "",
+   "codes": "200,401,403,503",
+   "covered": true,
+   "id": "X-97",
+   "method": "GET",
+   "params": "",
+   "path": "/api/v2/oap/{kind}/field-names",
+   "reason": null,
+   "response": "{fields:[{name, records, teams:[{id, name, records}]}]}"
+  },
+  {
    "body": "app, scope (team|site), name, permissions? (a list of names, for an application with no package)",
    "codes": "201,400,401,403,409",
    "covered": true,
