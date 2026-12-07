@@ -121,3 +121,39 @@ def test_without_a_setup_record_the_present_rules_stay(cfg, pool, world, tmp_pat
     finally:
         if saved is not None:
             cfg.extra["OAP_SETUP_RECORD_FILE"] = saved
+
+
+# ------------------------------------------------------------------ a lockout grant names its account by address
+def _request_for(run, world, account):
+    access = {"routes": [{"method": "GET", "path": "/api/v2/users/{id}"}], "scope": {"site": True}, "account": account}
+    import datetime as dt
+    ends = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=30)).isoformat()
+    return run(["grant-request", "--requester", "alice@example.com", "--operator", "Olive Operator", "--identity-check",
+                "called back on the number on file", "--reason", "no administrator can sign in", "--access",
+                json.dumps(access), "--ends-at", ends])
+
+
+def test_in_a_lockout_the_grant_names_the_account_by_its_address_and_stores_its_number(run, world, record, mailbox,
+                                                                                       tmp_path, pool):
+    rc, out = _request_for(run, world, "SYS@example.com")
+    assert rc == 0, out
+    gid = json.loads(out)["grant"]
+    with pool.tx(readonly=True) as tx:
+        access = tx.val("SELECT access FROM oap.access_grants WHERE id = :g", g=gid)
+    access = access if isinstance(access, dict) else json.loads(access)
+    assert access["account"] == world.users["sys"]
+    assert run(["grant-approve", "--grant", str(gid), "--approver", "bob@example.com", "--operator", "Olive Operator"],
+               code=__import__("test_access_grants")._code(mailbox, "bob-codes@example.com"))[0] == 0
+    rc, out, kf = _mint(run, gid, tmp_path)
+    assert rc == 0, out
+    run(["grant-end", "--grant", str(gid), "--operator", "Olive Operator"])
+
+
+def test_an_address_that_is_no_account_or_not_an_address_makes_no_grant(run, world, record, pool):
+    with pool.tx(readonly=True) as tx:
+        before = tx.val("SELECT count(*) FROM oap.access_grants")
+    for bad in ("nobody@example.com", "sys", "", "sys@example.com OR 1=1"):
+        rc, out = _request_for(run, world, bad)
+        assert rc != 0 and "the number or the address of one existing account" in out, (bad, out)
+    with pool.tx(readonly=True) as tx:
+        assert tx.val("SELECT count(*) FROM oap.access_grants") == before

@@ -517,7 +517,7 @@ On a validated installation this is a controlled change.
 **The steps.**
 
 1. Find which case applies (below). If the fault is at the provider, fix it there.
-2. Ask for a grant: `oap grant-request` (see Access grants). Name the account that will be given the key, the routes the
+2. Ask for a grant: `oap grant-request` (see Access grants). Name the account that will be given the key (its number, or its address as `"account": "<address>"`), the routes the
    case needs and an end time. The approver reads the code to the operator, who enters it with `oap grant-approve`.
 3. Make the key: `oap mint-key --grant <number> --expect-email <address> --key-file <file>`. It refuses a grant that
    isn't approved and in force, and makes one site-scope key for the active site administrator the grant names. The key
