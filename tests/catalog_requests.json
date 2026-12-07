@@ -1435,6 +1435,16 @@
    ]
   },
   {
+   "step": "X-163",
+   "as": "sys",
+   "path": "/api/v2/oap/audit/access-report?record=entries:{exp}",
+   "expect": 200,
+   "fields": [
+    "rows",
+    "next"
+   ]
+  },
+  {
    "step": "X-03",
    "as": "sys",
    "path": "/api/v2/oap/audit/verify",
