@@ -1569,7 +1569,8 @@ def _leavers_record(tx, p, kind, rec_id, body):
     with team membership (R36's owner rule), a record only its owner could read (base 10) would otherwise be reachable by
     nobody but a named share. The way it opens is narrow: the caller administers the record's team and is a current
     member of it, the key may write, the owner has no current membership in that team, and the record stays in its
-    team. A record whose owner is still a member never takes this way, and nobody else ever does."""
+    team. A record whose owner is still a member never takes this way, and nobody else ever does. A locked record takes it
+    and stays locked; a deleted one does not."""
     if not p.admin_teams:
         return None
     row = fetch(tx, p, kind, rec_id, for_update=True)
@@ -1583,9 +1584,9 @@ def _leavers_record(tx, p, kind, rec_id, body):
     _check_can_write_key(p)
     if row["state"] == 3:
         raise errors.forbidden("This entry is deleted: it accepts only restore.")
-    blocked = engine.write_block(p, row)
-    if blocked:
-        raise errors.OAPError(*blocked)
+    # A LOCKED record is reassigned too (step 5.2, H-06 edge): the lock stays as it is. Only its leaver-owner could read it, so
+    # its administrator can neither read it nor unlock it (forceunlock needs a read); the change is of its owner alone, a
+    # metadata change that touches none of its contents, signatures or lock, and it is recorded like any other.
     return row
 
 
