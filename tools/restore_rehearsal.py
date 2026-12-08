@@ -5,12 +5,12 @@
 # kept copy. Run it only on a server named in an approved go (release item 5.7). Its tests use stand-in drivers.
 """BACKUP, RESTORE AND REINSTALL, proved (release item 5.7; #111 R13, R68 (3), (7), (9); #103 R44, R52).
 
-    python3 -m oap_host.restore_rehearsal --state DIR backup RUN [--app SHORT=SERVICE:VOLUME ...] [--by NAME]
-    python3 -m oap_host.restore_rehearsal --state DIR compare RUN       read-only: what differs from the backup now
-    python3 -m oap_host.restore_rehearsal --state DIR keys-restore RUN  put back missing keys from the kept copy
-    python3 -m oap_host.restore_rehearsal --state DIR restore RUN       put the whole backup back and check it
-    python3 -m oap_host.restore_rehearsal --state DIR resume            finish a restore that stopped
-    python3 -m oap_host.restore_rehearsal --state DIR status
+    python3 -I tools/restore_rehearsal.py --state DIR backup RUN [--app SHORT=SERVICE:VOLUME ...] [--by NAME]
+    python3 -I tools/restore_rehearsal.py --state DIR compare RUN       read-only: what differs from the backup now
+    python3 -I tools/restore_rehearsal.py --state DIR keys-restore RUN  put back missing keys from the kept copy
+    python3 -I tools/restore_rehearsal.py --state DIR restore RUN       put the whole backup back and check it
+    python3 -I tools/restore_rehearsal.py --state DIR resume            finish a restore that stopped
+    python3 -I tools/restore_rehearsal.py --state DIR status
 
 Built only from the update procedure's proved parts (oap_host.stack_update): the same close (read_only on, maintenance
 page, every writer stopped and confirmed), the same backup set (database dump read back, per-table sums and schema,
@@ -40,7 +40,9 @@ import re
 import shutil
 import sys
 
-from . import stack_update as SU
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "host"))
+from oap_host import stack_update as SU  # noqa: E402  (run from the Platform checkout, like the update tool)
 
 RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,60}$")
 NOTICE = ("LabLynx.One is being backed up or restored. This is planned downtime: no changes can be made until it "
@@ -412,7 +414,7 @@ def _apps(values):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="oap_host.restore_rehearsal", description=__doc__.split("\n\n")[0])
+    ap = argparse.ArgumentParser(prog="restore_rehearsal.py", description=__doc__.split("\n\n")[0])
     ap.add_argument("--state", required=True)
     ap.add_argument("--stack", default="lablynxone")
     sub = ap.add_subparsers(dest="cmd", required=True)

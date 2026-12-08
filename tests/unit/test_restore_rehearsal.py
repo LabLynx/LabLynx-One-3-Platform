@@ -2,7 +2,7 @@
 # Copyright (c) 2026 LabLynx, Inc.
 # TARGETS: none (a scratch database on the test run's private PostgreSQL cluster, scratch folders, and processes on
 # 127.0.0.1 that tests/unit/stack_update_world.py starts and stops)
-"""Backup, restore and reinstall (release item 5.7; host/oap_host/restore_rehearsal.py), end to end and offline.
+"""Backup, restore and reinstall (release item 5.7; tools/restore_rehearsal.py), end to end and offline.
 
 One installation of this tree runs for real (the API under uvicorn, the worker, and an application whose data folder
 holds its license file and installation ID), with keys as files: the API key pepper and the setup record (Swarm
@@ -30,7 +30,11 @@ from oap import db
 from oap import update_set as U
 from oap.db import scratch
 import stack_update_world as W
-from oap_host import restore_rehearsal as RR
+import importlib.util as _iu
+
+_spec = _iu.spec_from_file_location("restore_rehearsal", os.path.join(W.ROOT, "tools", "restore_rehearsal.py"))
+RR = _iu.module_from_spec(_spec)
+_spec.loader.exec_module(RR)
 
 pytestmark = pytest.mark.skipif(shutil.which("psql", path="/usr/lib/postgresql/18/bin:" + os.environ.get("PATH", "")) is None,
                                 reason="the clean restore needs psql")
@@ -124,7 +128,7 @@ def seed(w):
     with open(os.path.join(notes, "notes.txt"), "w") as fh:
         fh.write("first note\n")
     with open(os.path.join(notes, "license", "license.json"), "w") as fh:
-        json.dump({"key": "TEST-KEY-5-7", "answer": {"apps": {"notebook": "active"}}}, fh)
+        json.dump({"key": "TEST-KEY-5-7", "answer": {"apps": {"entries": "active"}}}, fh)
     with open(os.path.join(notes, "license", "installation-id"), "w") as fh:
         fh.write("inst-5-7-test\n")
 
