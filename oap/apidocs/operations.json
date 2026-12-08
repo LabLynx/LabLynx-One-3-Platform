@@ -2066,10 +2066,12 @@
   "who": "sysadmin, and only when site config allow_purge=1",
   "lock": "locked",
   "access": null,
-  "audited": [],
+  "audited": [
+   "End of service (H-16): mode handover removes nothing and records, in one audit entry (handover), the SHA-256 of the team's finished, complete.eln export and the client's written receipt (receipt_ref, receipt_sha256); mode end_of_service, naming the same archive_sha256 and receipt_ref, is the only purge that also removes signed, timestamped and corrected records, and only while the archive is still the whole team (no edit, signature, timestamp or correction since); its summary row names the archive hash, the receipt and how many signatures, timestamps and corrections went."
+  ],
   "params": "",
-  "body": "{kinds:[...], confirm: '<team name>'}",
-  "response": "200 {removed:{...}}",
+  "body": "{kinds:[...], confirm: '<team name>', mode?: 'handover'|'end_of_service', archive_sha256?, receipt_ref?, receipt_sha256?}",
+  "response": "200 {removed:{...}} (mode handover: {handover:{...}})",
   "codes": "200,400,401,403"
  },
  {

@@ -2287,8 +2287,8 @@
   "path": "/api/v2/oap/teams/{team_id}/purge",
   "summary": "Permanently remove a team's records (demo reset)",
   "params": "",
-  "body": "{kinds:[...], confirm: '<team name>'}",
-  "response": "200 {removed:{...}}",
+  "body": "{kinds:[...], confirm: '<team name>', mode?: 'handover'|'end_of_service', archive_sha256?, receipt_ref?, receipt_sha256?}",
+  "response": "200 {removed:{...}} (mode handover: {handover:{...}})",
   "codes": "200,400,401,403",
   "perm": "sysadmin, and only when site config allow_purge=1",
   "probes": [

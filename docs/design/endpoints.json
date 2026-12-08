@@ -2646,14 +2646,14 @@
   "path": "/api/v2/oap/teams/{team_id}/purge",
   "summary": "Permanently remove a team's records (demo reset)",
   "params": "",
-  "body": "{kinds:[...], confirm: '<team name>'}",
-  "response": "200 {removed:{...}}",
+  "body": "{kinds:[...], confirm: '<team name>', mode?: 'handover'|'end_of_service', archive_sha256?, receipt_ref?, receipt_sha256?}",
+  "response": "200 {removed:{...}} (mode handover: {handover:{...}})",
   "codes": "200,400,401,403",
   "perm": "sysadmin, and only when site config allow_purge=1",
   "probes": [
    "oap.purge"
   ],
-  "notes": "Off by default; refuses signed or timestamped records; the audit log keeps every purge: before anything is removed, one purge.record row per record (kind, id, title, owner, and how many comments, steps, uploads and links went with it), one purge.event row per scheduled event removed with a record (id, record_id, record_title, start, end, title, user_id), then the summary row. 'kinds' are the platform's own kind names (Charter 7.1, 7.2).",
+  "notes": "Off by default; refuses signed or timestamped records; the audit log keeps every purge: before anything is removed, one purge.record row per record (kind, id, title, owner, and how many comments, steps, uploads and links went with it), one purge.event row per scheduled event removed with a record (id, record_id, record_title, start, end, title, user_id), then the summary row. 'kinds' are the platform's own kind names (Charter 7.1, 7.2). End of service (H-16): mode handover removes nothing and records, in one audit entry (handover), the SHA-256 of the team's finished, complete .eln export and the client's written receipt (receipt_ref, receipt_sha256); mode end_of_service, naming the same archive_sha256 and receipt_ref, is the only purge that also removes signed, timestamped and corrected records, and only while the archive is still the whole team (no edit, signature, timestamp or correction since); its summary row names the archive hash, the receipt and how many signatures, timestamps and corrections went.",
   "caps": [],
   "family": "X",
   "lock": "locked"
