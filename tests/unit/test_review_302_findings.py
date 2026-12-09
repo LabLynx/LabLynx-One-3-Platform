@@ -154,9 +154,82 @@ def test_f011_an_unsigned_logout_response_ends_nothing(app, idp):
     b, _nid = signed_in(app, idp)
     q = idp.redirect_query("SAMLResponse", idp.logout_response(SLS, "_any"), sign=False)
     r = b.get("/auth/saml/sls?" + q, headers={"Referer": "https://evil.invalid/"})
-    assert r.status_code == 302
+    assert r.status_code == 403             # refused outright since 3.0.1 F-015 (was a redirect that ended nothing)
     assert not [h for h in r.headers.get_list("set-cookie") if "oap_session" in h]
     assert b.get("/api/v2/oap/session").status_code == 200
+
+
+# --- 3.0.1 F-015 / 3.0.2 F-011 (remaining part): a LogoutResponse counts only as the answer to a sign-out this browser
+# started, while it is fresh, at this address, from the provider asked, and once ------------------------------------
+
+def _slo_out(b):
+    """Sign out with single logout; the LogoutRequest the provider is sent."""
+    token = b.get("/api/v2/oap/session").json()["csrf_token"]
+    r = b.delete("/api/v2/oap/session", params={"slo": 1, "next": "/signed-out"}, headers={"X-CSRF-Token": token})
+    assert r.status_code == 200, r.text
+    return xmldsig.parse(saml.inflate(parse_qs(urlparse(r.json()["logout_url"]).query)["SAMLRequest"][0]))
+
+
+def _answer(b, idp, xml_text, relay="/signed-out"):
+    return b.get("/auth/saml/sls?" + idp.redirect_query("SAMLResponse", xml_text, relay_state=relay))
+
+
+def test_f015_the_answer_to_this_browsers_sign_out_lands_on_its_page(app, idp):
+    b, _nid = signed_in(app, idp)
+    lreq = _slo_out(b)
+    r = _answer(b, idp, idp.logout_response(SLS, lreq.get("ID")))
+    assert r.status_code == 302 and r.headers["location"] == "/signed-out", r.text
+
+
+def test_f015_a_signed_answer_to_another_browsers_sign_out_ends_nothing_here(app, idp):
+    a, _ = signed_in(app, idp)
+    lreq = _slo_out(a)
+    b, _ = signed_in(app, idp)
+    r = _answer(b, idp, idp.logout_response(SLS, lreq.get("ID")))
+    assert r.status_code == 403, r.text
+    assert not [h for h in r.headers.get_list("set-cookie") if "oap_session" in h]
+    assert b.get("/api/v2/oap/session").status_code == 200
+
+
+def test_f015_an_answer_to_a_request_never_sent_is_refused(app, idp):
+    b, _ = signed_in(app, idp)
+    _slo_out(b)
+    assert _answer(b, idp, idp.logout_response(SLS, "_never-sent")).status_code == 403
+
+
+def test_f015_an_old_answer_is_refused(app, idp):
+    import datetime as dt
+    b, _ = signed_in(app, idp)
+    lreq = _slo_out(b)
+    old = dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=saml.LOGOUT_MAX_AGE + saml.SKEW + 60)
+    assert _answer(b, idp, idp.logout_response(SLS, lreq.get("ID"), issue_instant=old)).status_code == 403
+    ahead = dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=saml.SKEW + 60)
+    assert _answer(b, idp, idp.logout_response(SLS, lreq.get("ID"), issue_instant=ahead)).status_code == 403
+
+
+def test_f015_an_answer_is_used_once_and_its_request_answered_once(app, idp):
+    b, _ = signed_in(app, idp)
+    lreq = _slo_out(b)
+    kept = dict(b.cookies)                       # the browser's cookies before the answer, as a replayer would keep them
+    first = idp.logout_response(SLS, lreq.get("ID"))
+    assert _answer(b, idp, first).status_code == 302
+    assert _answer(b, idp, first).status_code == 403                         # the same answer again
+    for k, v in kept.items():
+        b.cookies.set(k, v)
+    assert _answer(b, idp, first).status_code == 403                         # again, with the old cookie put back
+    assert _answer(b, idp, idp.logout_response(SLS, lreq.get("ID"))).status_code == 403   # a second answer to it
+
+
+def test_f015_an_answer_sent_to_another_address_is_refused(app, idp):
+    b, _ = signed_in(app, idp)
+    lreq = _slo_out(b)
+    assert _answer(b, idp, idp.logout_response(BASE + "/elsewhere/sls", lreq.get("ID"))).status_code == 403
+
+
+def test_f015_an_answer_from_another_provider_is_refused(app, idp, idp2):
+    b, _ = signed_in(app, idp)
+    lreq = _slo_out(b)
+    assert _answer(b, idp2, idp2.logout_response(SLS, lreq.get("ID"))).status_code == 403
 
 
 # --- F-003: an .eln archive is capped by what it unpacks to ------------------------------------------------

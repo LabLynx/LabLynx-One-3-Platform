@@ -94,6 +94,17 @@ def req_cookie_name(cfg):
     return "__Host-" + REQ_COOKIE if cfg.session_cookie_host_prefix else REQ_COOKIE
 
 
+SLO_COOKIE = "oap_saml_slo"
+MAX_SLO = 4                   # sign-outs at the provider one browser can be waiting on at once
+SLO_PURPOSE = b"saml-logout-state"
+
+
+def slo_cookie_name(cfg):
+    """The name of the cookie holding the sign-outs this browser asked the identity provider for and has not had answered
+    (3.0.1 F-015): a LogoutResponse counts only as the answer to one of them."""
+    return "__Host-" + SLO_COOKIE if cfg.session_cookie_host_prefix else SLO_COOKIE
+
+
 class SamlError(Exception):
     """A refusal: status is the HTTP status to answer, message says why in plain words."""
 
@@ -297,13 +308,15 @@ def _with_marker(path, key, value):
 
 
 # ------------------------------------------------------------------- the request cookie
-def _state_key(pepper):
-    return hmac.new(pepper, b"saml-request-state", hashlib.sha256).digest()
+def _state_key(pepper, purpose=b"saml-request-state"):
+    """The key a cookie of signed state is sealed with. Sign-ins and sign-outs have their own, so an entry of one can
+    never be read as the other (an answer to a sign-out is never taken as an answer to a sign-in)."""
+    return hmac.new(pepper, purpose, hashlib.sha256).digest()
 
 
-def pack_pending(pepper, pending):
+def pack_pending(pepper, pending, purpose=b"saml-request-state"):
     body = base64.urlsafe_b64encode(json.dumps(pending, separators=(",", ":")).encode()).rstrip(b"=")
-    mac = base64.urlsafe_b64encode(hmac.new(_state_key(pepper), body, hashlib.sha256).digest()).rstrip(b"=")
+    mac = base64.urlsafe_b64encode(hmac.new(_state_key(pepper, purpose), body, hashlib.sha256).digest()).rstrip(b"=")
     return (body + b"." + mac).decode("ascii")
 
 
@@ -341,18 +354,21 @@ def fit_pending(pepper, pending, name):
             items.pop(0)
 
 
-def unpack_pending(pepper, value):
-    """The sign-ins this browser has started and not finished (a forged or stale cookie is empty)."""
+def unpack_pending(pepper, value, purpose=b"saml-request-state", most=MAX_PENDING):
+    """The sign-ins this browser has started and not finished (a forged or stale cookie is empty). With
+    purpose=SLO_PURPOSE, the sign-outs it asked the identity provider for and has not had answered."""
     try:
         body, mac = (value or "").encode("ascii").split(b".", 1)
-        want = base64.urlsafe_b64encode(hmac.new(_state_key(pepper), body, hashlib.sha256).digest()).rstrip(b"=")
+        want = base64.urlsafe_b64encode(hmac.new(_state_key(pepper, purpose), body, hashlib.sha256).digest()).rstrip(b"=")
         if not hmac.compare_digest(mac, want):
             return []
         items = json.loads(base64.urlsafe_b64decode(body + b"=" * (-len(body) % 4)))
     except (ValueError, UnicodeError):
         return []
+    if not isinstance(items, list):
+        return []
     now = time.time()
-    return [p for p in items if isinstance(p, dict) and p.get("exp", 0) > now][-MAX_PENDING:]
+    return [p for p in items if isinstance(p, dict) and p.get("exp", 0) > now][-most:]
 
 
 # ----------------------------------------------------------------------- outgoing messages
@@ -746,6 +762,34 @@ def check_logout_request(tx, sp, provider, root, now=None):
     tx.run("DELETE FROM oap.saml_replay WHERE expires_at < now()")
     if tx.val("SELECT 1 FROM oap.saml_replay WHERE id_hash = :h", h=replay_key(provider.entityid, "logout:" + rid)):
         raise SamlError(403, "This logout request was presented before.")
+
+
+def check_logout_response(tx, sp, provider, root, waiting, now=None):
+    """3.0.1 F-015 / 3.0.2 F-011: a LogoutResponse is honored only as the answer to a sign-out this browser asked this
+    provider for (waiting: the entries of its signed sign-out cookie), at this address, while fresh (IssueInstant within
+    LOGOUT_MAX_AGE, with SKEW, and not ahead), and once: a request answered once is never answered again, even with a
+    copy of the cookie kept from before (oap.saml_replay). Returns the matched entry; anything else raises."""
+    now = now or _now()
+    skew = dt.timedelta(seconds=SKEW)
+    irt = root.get("InResponseTo") or ""
+    entry = next((w for w in waiting if irt and w.get("rid") == irt), None)
+    if entry is None:
+        raise SamlError(403, "This sign-out answer is not for a sign-out started in this browser.")
+    if str(entry.get("idp")) != str(provider.id):
+        raise SamlError(403, "This sign-out answer came from a different identity provider than the one asked.")
+    dest = root.get("Destination")
+    if dest is not None and dest != sp.sls_url:
+        raise SamlError(403, "This sign-out answer was sent to another address.")
+    ii = parse_instant(root.get("IssueInstant"))
+    if ii is None or ii > now + skew or ii < now - dt.timedelta(seconds=LOGOUT_MAX_AGE) - skew:
+        raise SamlError(403, "This sign-out answer is not current.")
+    tx.run("DELETE FROM oap.saml_replay WHERE expires_at < now()")
+    got = tx.val("INSERT INTO oap.saml_replay (id_hash, expires_at) VALUES (:h, :e) ON CONFLICT DO NOTHING RETURNING 1",
+                 h=replay_key(provider.entityid, "logout-answered:" + irt),
+                 e=now + dt.timedelta(seconds=REQUEST_TTL + LOGOUT_MAX_AGE + 2 * SKEW))
+    if got != 1:
+        raise SamlError(403, "This sign-out was answered before.")
+    return entry
 
 
 def spend_logout_request(tx, provider, root):

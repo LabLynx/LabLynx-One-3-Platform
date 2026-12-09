@@ -474,23 +474,33 @@ def sls(request: Request):
                 _clear_session(request, resp)
             return resp
         if q.get("SAMLResponse"):
-            # The provider finishes a sign-out LabLynx OAP began (the session was already ended then).
-            _root, issuer = saml.read_redirect_message(q["SAMLResponse"], "LogoutResponse")
+            # The provider finishes a sign-out LabLynx OAP began (the session was already ended then). 3.0.1 F-015: it
+            # counts only as the answer to a sign-out this browser asked this provider for, at this address, while
+            # fresh, and once; anything else is refused and ends nothing.
+            root, issuer = saml.read_redirect_message(q["SAMLResponse"], "LogoutResponse")
             with pool.tx(readonly=True) as tx:
                 provider = saml.load_idp(tx, entityid=issuer)
             vouched = saml.verify_redirect(provider, qs, "SAMLResponse") or _sent_by_provider(request, provider)
-            if cookie and vouched:
-                with pool.tx() as tx:
+            if not vouched:
+                raise saml.SamlError(403, "This sign-out answer is not signed and did not come from the identity "
+                                          "provider's pages.")
+            waiting = saml.unpack_pending(_pepper(request), request.cookies.get(saml.slo_cookie_name(cfg)),
+                                          saml.SLO_PURPOSE, saml.MAX_SLO)
+            with pool.tx() as tx:
+                entry = saml.check_logout_response(tx, sp, provider, root, waiting)
+                if cookie:
                     handoff.revoke_both(tx, cfg, cookie)      # both sessions one sign-in opened
             try:
-                dest = saml.safe_next(q.get("RelayState") or "/", cfg.base_url)
+                dest = saml.safe_next(entry.get("next") or "/", cfg.base_url)      # the page kept, not the message's
             except saml.SamlError:
                 dest = "/"
             resp = RedirectResponse(dest, status_code=302)
-            if vouched:
-                _clear_session(request, resp)
+            _clear_session(request, resp)
+            _set_slo(request, resp, [w for w in waiting if w is not entry])
             return resp
     except saml.SamlError as e:
+        if q.get("SAMLResponse") and not q.get("SAMLRequest"):
+            logs.security_event(request, "auth.signout.refused", e)      # 3.0.1 F-015: kept, with its reason
         raise _err(e)
     raise errors.bad("Expected SAMLRequest or SAMLResponse.")
 
@@ -532,8 +542,34 @@ def logout_url(request, tx, cookie, relay_state="/"):
     if provider.slo is None or provider.slo[0] != saml.BINDING_REDIRECT:
         return None
     fmt = saml.EMAIL_FORMAT if "@" in s["saml_name_id"] else None
-    _rid, xml_text = saml.logout_request(sp, provider, s["saml_name_id"], s["saml_session_index"], fmt)
+    rid, xml_text = saml.logout_request(sp, provider, s["saml_name_id"], s["saml_session_index"], fmt)
+    # 3.0.1 F-015: the provider's answer counts only in this browser, and only as the answer to this request
+    request.state.slo_sent = {"rid": rid, "idp": provider.id, "next": relay_state or "/",
+                              "exp": int(time.time()) + saml.REQUEST_TTL}
     return saml.redirect_url(sp, provider.slo[1], "SAMLRequest", xml_text, relay_state or "/")
+
+
+def remember_logout(request, resp):
+    """After logout_url: keep the request it built in this browser's signed sign-out cookie, so /sls can match the
+    provider's LogoutResponse to it (3.0.1 F-015). Nothing to keep when no request was built."""
+    sent = getattr(request.state, "slo_sent", None)
+    if sent is None:
+        return
+    cfg = request.app.state.settings
+    waiting = saml.unpack_pending(_pepper(request), request.cookies.get(saml.slo_cookie_name(cfg)), saml.SLO_PURPOSE,
+                                  saml.MAX_SLO)
+    _set_slo(request, resp, waiting + [sent])
+
+
+def _set_slo(request, resp, waiting):
+    # SameSite=Lax: the provider sends the browser back to /sls with a top-level GET, which a Lax cookie comes back with
+    name = saml.slo_cookie_name(request.app.state.settings)
+    waiting = waiting[-saml.MAX_SLO:]
+    if not waiting:
+        resp.delete_cookie(name, path=_cookie_path(request), secure=True, httponly=True, samesite="lax")
+        return
+    resp.set_cookie(name, saml.pack_pending(_pepper(request), waiting, saml.SLO_PURPOSE), max_age=saml.REQUEST_TTL,
+                    path=_cookie_path(request), secure=True, httponly=True, samesite="lax")
 
 
 
