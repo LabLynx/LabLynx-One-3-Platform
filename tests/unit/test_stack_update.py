@@ -4,7 +4,7 @@
 (4), (5), R68 (1) to (12); #103 R44, R90 (e); change C24).
 
 Two versions of the Platform are made from this tree (tests/unit/stack_update_world.py): 1.0.0 as it is, and 1.0.1-test
-with a data change (migration 0044 adds a table, a column and rows). They run for real: the API under uvicorn answering
+with a data change (the next migration adds a table, a column and rows). They run for real: the API under uvicorn answering
 /readyz, the worker, and a small application with its own data folder, on a scratch database of the run's private
 PostgreSQL cluster and scratch folders. The procedure is host/oap_host/stack_update.py, the same code the Swarm driver
 runs; only the acts on services and volumes are the stand-in's.
@@ -44,10 +44,10 @@ def world(base_params, tmp_path_factory):
         w = W.World(str(tmp_path_factory.mktemp("stackupd")), params, url)
         w.settings()
         w.v100 = w.make_version("1.0.0")
-        w.v101 = w.make_version("1.0.1-test", [("0044_update_test.sql", W.MIGRATION_0044)])
-        w.v101_bad = w.make_version("1.0.1-test", [("0044_update_test.sql", W.MIGRATION_0044)], planted_start=True, readyz_fails=True)
-        w.v101_badmig = w.make_version("1.0.1-badmig", [("0044_update_test.sql", W.MIGRATION_0044),
-                                                         ("0045_planted_failure.sql", W.MIGRATION_0045_FAILS)])
+        w.v101 = w.make_version("1.0.1-test", [(W.TEST_MIGRATION, W.MIGRATION_0044)])
+        w.v101_bad = w.make_version("1.0.1-test", [(W.TEST_MIGRATION, W.MIGRATION_0044)], planted_start=True, readyz_fails=True)
+        w.v101_badmig = w.make_version("1.0.1-badmig", [(W.TEST_MIGRATION, W.MIGRATION_0044),
+                                                         (W.FAIL_MIGRATION, W.MIGRATION_0045_FAILS)])
         w.notes1, w.notes2, w.notes2_bad = w.make_app("1.0.0"), w.make_app("2.0.0"), w.make_app("2.0.0", fail=True)
         assert w.cli(w.v100, "init-pepper").returncode == 0
         r = w.cli(w.v100, "migrate")
@@ -220,7 +220,7 @@ def test_an_update_that_cannot_be_checked_is_refused_and_nothing_changes(world, 
 
 # ------------------------------------------------------------------------------------------- planted failures
 def test_a_new_version_that_fails_its_health_check_is_undone_exactly(world):
-    """1.0.1-bad applies 0044 (a table, a column, rows), then at its start adds a file to the store, deletes a blob and
+    """1.0.1-bad applies the next migration (a table, a column, rows), then at its start adds a file to the store, deletes a blob and
     overwrites another, and never becomes ready."""
     before = snapshot(world)
     d = W.LocalDriver(world)
@@ -309,7 +309,7 @@ def test_the_update_goes_forward_and_read_only_is_as_it_was(world, read_only_bef
     con = db.connect(world.params)
     try:
         assert con.run("SELECT note FROM oap.update_test_marker")[0][0] == "added by 1.0.1-test"
-        assert con.run("SELECT max(version) FROM oap.schema_migrations")[0][0] == 44
+        assert con.run("SELECT max(version) FROM oap.schema_migrations")[0][0] == W.NEXT
         assert con.run("SELECT count(*) FROM oap.jobs WHERE dedupe_key = 'update:audit-verify'")[0][0] >= 1
     finally:
         con.close()
@@ -506,7 +506,7 @@ def test_a_go_back_whose_restore_fails_stays_closed_and_the_newest_set_can_be_pu
 
 def test_going_back_later_puts_the_old_set_and_its_state_back_exactly(world):
     """A crash before the permanent record leaves everything closed; resume finishes the go-back. Then: the 1.0.0
-    images, the database as the set had it (0044's table and column gone), the file store and the notes folder as
+    images, the database as the set had it (the planted migration's table and column gone), the file store and the notes folder as
     they were, one permanent record, the audit entry, and writes reopen (locked until a new credential: R72 (5))."""
     state = os.path.join(world.base, "state")
     target = kept_set(world, "u-1.0.1")

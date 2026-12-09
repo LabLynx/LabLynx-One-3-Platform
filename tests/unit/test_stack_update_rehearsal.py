@@ -5,7 +5,7 @@
 The installation starts on a PRE-RELEASE test build, 1.0.0-rc.1 (this tree with only the version changed, so its image
 differs from the final one). Then, as the runbook runs it on the test server:
 
-  1 the planted-failure update to 1.0.0-bad (the final code plus a data change 0044, a file store that the new start
+  1 the planted-failure update to 1.0.0-bad (the final code plus a data change (the next migration), a file store that the new start
     changes, and a /readyz that never passes) is undone exactly: every table's rows and the schema, the file store and
     the application's data folder equal the backup moment's, and 1.0.0-rc.1 runs again;
   2 the good update goes to the FINAL 1.0.0 (this tree as it is, the release's own images on the server): ok, active
@@ -44,7 +44,7 @@ def world(base_params, tmp_path_factory):
         w.settings()
         w.rc = w.make_version(RC)
         w.final = w.make_version(FINAL)
-        w.bad = w.make_version(FINAL, [("0044_update_test.sql", W.MIGRATION_0044)], planted_start=True, readyz_fails=True)
+        w.bad = w.make_version(FINAL, [(W.TEST_MIGRATION, W.MIGRATION_0044)], planted_start=True, readyz_fails=True)
         w.notes = w.make_app("1.0.0")
         assert len({w.rc, w.final, w.bad}) == 3
         assert w.cli(w.rc, "init-pepper").returncode == 0

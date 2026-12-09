@@ -233,3 +233,64 @@ def test_the_stand_in_answers_as_the_stores_contract_does(world):
             assert (e.headers.get("WWW-Authenticate") == "Bearer") == (code == 401)
         else:
             raise AssertionError("the stand-in did not refuse")
+
+
+# ------------------------------------------------------------------ a version sent by LabLynx (#111 R74)
+class MarkedStore(StandInStore):
+    """The stand-in, with some rows marked as sent to this installation by LabLynx; down makes it unreachable."""
+
+    def __init__(self):
+        super().__init__()
+        self.marks, self.down = {}, False
+
+    def open(self, req, timeout):
+        if self.down:
+            raise urllib.error.URLError("the store is down")
+        answer = super().open(req, timeout)
+        if urllib.parse.urlsplit(req.full_url).path == "/v1/packages":
+            rows = json.loads(answer.read())["packages"]
+            return SC.listing([dict(r, **self.marks.get(r["version"], {})) for r in rows])
+        return answer
+
+
+SENT_MARK = {"sent_by": "Pat Sender (LabLynx)", "sent_at": "2026-12-09T10:00:00Z"}
+
+
+def test_r74_the_checked_listing_passes_the_mark_through_and_judges_a_sent_version_first(tmp_path):
+    server = Server(tmp_path, store={"api_base": STORE, "key_file": "etc/oap-host/host.key"})
+    store = MarkedStore()
+    for v in ("1.0.0", "1.1.0", "1.2.0"):
+        store.put(sealed(server, v)[0], v)
+    store.marks["1.0.0"] = SENT_MARK
+    rows = {r["version"]: r for r in S.checked_listing(server.host(), opener=store.open, most=0)}
+    assert rows["1.0.0"]["sent_by"] == SENT_MARK["sent_by"] and rows["1.0.0"]["sent_at"] == SENT_MARK["sent_at"]
+    assert rows["1.0.0"]["seal"] == "verified" and rows["1.0.0"]["kind"] == "application", "a sent version is judged even past the limit"
+    assert "sent_by" not in rows["1.1.0"] and rows["1.1.0"]["seal"] == "unchecked"
+    assert [r["version"] for r in S.sent_rows(list(rows.values()))] == ["1.0.0"]
+
+
+def test_r74_confirm_sent_passes_only_while_the_store_still_sends_it(tmp_path):
+    server = Server(tmp_path, store={"api_base": STORE, "key_file": "etc/oap-host/host.key"})
+    store = MarkedStore()
+    store.put(sealed(server, "1.0.0")[0])
+    store.marks["1.0.0"] = SENT_MARK
+    S.confirm_sent(server.host(), APP, "1.0.0", opener=store.open)
+    assert journal(server)[-1] == dict(journal(server)[-1], store="confirm", result="ok")
+    del store.marks["1.0.0"]                       # still in the store, no longer sent to this installation
+    with pytest.raises(Refused) as e:
+        S.confirm_sent(server.host(), APP, "1.0.0", opener=store.open)
+    assert e.value.step == "store" and "LabLynx withdrew" in e.value.reason
+    with pytest.raises(Refused) as e:
+        S.confirm_sent(server.host(), APP, "2.0.0", opener=store.open)
+    assert "LabLynx withdrew" in e.value.reason
+    store.marks["1.0.0"] = SENT_MARK
+    store.down = True
+    with pytest.raises(Refused) as e:
+        S.confirm_sent(server.host(), APP, "1.0.0", opener=store.open)
+    assert "could not be reached" in e.value.reason and "nothing was changed" in e.value.reason
+
+
+def test_r74_a_host_with_no_store_settings_makes_no_daily_read(tmp_path):
+    server = Server(tmp_path)
+    assert server.host().store_configured() is False
+    assert Server(tmp_path / "with", store={"api_base": STORE, "key_file": "etc/oap-host/host.key"}).host().store_configured() is True

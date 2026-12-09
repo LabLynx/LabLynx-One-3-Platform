@@ -167,9 +167,16 @@ class Host:
         self.files = files_mod.Files(self)       # the installed files checked after installation
         self.sealed = sealed_mod.SealedList(self)   # the checked list of the two sealed records (#111 R67 (1) (c))
         self.at = None          # the step being worked, for a reason that names it
+        self.store_opener = None    # how the store is reached: urllib's own opener (store.py), or a check's stand-in
 
     def path(self, rel):
         return os.path.join(self.root, rel)
+
+    def store_configured(self):
+        """Whether host.json names a package store (its own "store", or the Swarm driver's api_base and key_file)."""
+        st = self.conf.get("store") if isinstance(self.conf.get("store"), dict) else {}
+        sw = self.conf.get("swarm") if isinstance(self.conf.get("swarm"), dict) else {}
+        return bool((st.get("api_base") or sw.get("api_base")) and (st.get("key_file") or sw.get("key_file")))
 
     def save(self):
         tmp = self.state_file + ".tmp"
@@ -984,6 +991,8 @@ class Host:
             self.enter(proc, "fetch")
             path = self.fetch(entry)
             self.leave(proc, "fetch")
+            if entry.get("sent"):       # a version LabLynx sent (#111 R74 (6)): the store must still list it for this installation
+                store_mod.confirm_sent(self, app, version, opener=self.store_opener)
             self.enter(proc, "seal")
             m = self.verify(path)
             self.well_formed(m)
@@ -1874,9 +1883,15 @@ class Host:
         self.flush()
         if not (self.state["job"] and self.state["job"].get("stuck")):
             try:
-                store_mod.serve(self)          # what an administrator asked of LabLynx's package store
+                store_mod.serve(self, opener=self.store_opener)          # what an administrator asked of LabLynx's package store
             except (KeyError, TypeError, AttributeError, ValueError, OSError) as e:
                 print("the requests to the package store could not be answered: %s" % e, file=sys.stderr)
+            try:
+                if self.store_configured():
+                    store_mod.daily_read(self, opener=self.store_opener)     # #111 R74 (2): once a day, unasked
+                store_mod.prune_sent(self)
+            except (KeyError, TypeError, AttributeError, ValueError, OSError, urllib.error.HTTPError) as e:
+                self.write_journal({"store": "daily", "result": "failed", "reason": str(e)})
         return 0
 
     def long_poll(self):

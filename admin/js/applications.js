@@ -26,6 +26,12 @@
 // in exactly those bytes, which arrive as a package in the list below to approve and install like an uploaded one. This
 // screen only asks: the platform never reaches the store. Uploading a package file stays, for a package from anywhere else.
 //
+// Sent by LabLynx (#111 R74): a version LabLynx sent to this installation alone is shown first, above the store's list, with
+// who sent it and when, what this server runs and what the package asks for. The Host fetched and checked it already, and it
+// is not approved. Approve and install (Approve and update when the application runs here) is one action: it approves exactly
+// what the package asks for and makes it the wanted version. Decline removes the fetched copy and changes nothing that runs.
+// A sent version whose seal or fetch failed shows Refused and its reason, and offers no approval.
+//
 // Installed files: the Host checks every installed version's files against its sealed package at its start,
 // every hour and when asked here. A version that fails is stopped, and its state and last report name each changed,
 // missing or added file. Check installed files asks the Host for the check now; the result arrives as its report.
@@ -246,12 +252,56 @@ export async function applications(el) {
     return go;
   }
 
+  // ------------------------------------------------------------------------------------ sent by LabLynx (#111 R74)
+  async function approveSent(row) {
+    const p = row.package;
+    const verb = row.running ? 'Approve and update' : 'Approve and install';
+    const asks = (askedFor(p).length ? `It asks for: ${askedFor(p).join(', ')}.` : 'It asks for no permissions.') + unitKinds(p);
+    const yes = await confirm({ title: `${verb} ${row.name} ${row.version}?`,
+      text: `${asks} Published by ${p.publisher}. Sent by ${row.sent_by} on ${dateText(row.sent_at)}. Approving it is your choice: being sent by LabLynx doesn't approve it. Its key will be able to do this and nothing more, and LabLynx OAP Host ${row.running ? `updates ${row.running} to ${row.version}` : 'installs it'} on its next pass.`,
+      action: verb, danger: false });
+    if (!yes) return;
+    await act(() => call('POST', `/oap/store/sent/${row.id}/approve`, { permissions: p.permissions, asks: p.asks || [] }),
+      `${row.name} ${row.version} is approved. LabLynx OAP Host will ${row.running ? 'update to it' : 'install it'} and report back here.`);
+  }
+
+  async function declineSent(row) {
+    const yes = await confirm({ title: `Decline ${row.name} ${row.version}?`, text: 'The fetched copy is removed and nothing that runs changes. LabLynx is not told. It is offered again only if LabLynx sends it again.', action: 'Decline' });
+    if (yes) await act(() => call('POST', `/oap/store/sent/${row.id}/decline`), `${row.name} ${row.version} is declined. Nothing that runs changed.`);
+  }
+
+  function sentAction(row) {
+    const label = `${row.name} ${row.version}`;
+    if (row.state === 'refused') return h('span', { class: 'hint' }, `Refused: ${row.reason || 'no reason was given'}`);
+    const no = rowButton('Decline', label, () => declineSent(row), { write: true });
+    if (!row.package) return h('div', { class: 'actions' }, h('span', { class: 'hint' }, 'Waiting for LabLynx OAP Host to fetch and check it.'), no);
+    const yes = rowButton(row.running ? 'Approve and update' : 'Approve and install', label, () => approveSent(row), { class: 'primary', write: true });
+    return h('div', { class: 'actions' }, yes, no);
+  }
+
+  function drawSent(sent) {
+    const columns = [
+      { title: 'Application', cell: (r) => h('span', null, h('span', { class: 'badge sent' }, 'Sent by LabLynx'), ' ', appName(r)) },
+      { title: 'Version', cell: (r) => r.version },
+      { title: 'Sent', cell: (r) => `Sent by ${r.sent_by} on ${dateText(r.sent_at)}` },
+      { title: 'This server runs', cell: (r) => (r.running ? `${r.running}, so this is an update` : 'Not installed') },
+      { title: 'Asks for', cell: (r) => (r.package ? (askedFor(r.package).join(', ') || 'Nothing') : 'Known once it is fetched') },
+      { title: '', cell: (r) => sentAction(r) },
+    ];
+    return h('section', { class: 'sent-part', 'aria-labelledby': 'sent-title' },
+      h('h3', { id: 'sent-title' }, 'Sent by LabLynx'),
+      h('p', { class: 'hint' }, 'LabLynx sent these versions to this installation. Sent by LabLynx doesn\'t mean approved or licensed. Approving one is your choice. LabLynx OAP Host has already fetched each one and checked its seal on this server.'),
+      table('Versions LabLynx sent to this installation', columns, sent));
+  }
+
   function drawStore(data) {
     const s = data.store;
     if (!s) {
       storeEl.replaceChildren(h('p', { class: 'empty' }, 'This installation cannot reach a package store. Upload a package file instead.'));
       return;
     }
+    const sent = s.sent || [];
+    const sentHere = new Set(sent.map((r) => `${r.name} ${r.version}`));
     const asked = s.list_request;
     let status;
     if (asked && asked.state === 'waiting') status = 'Waiting for LabLynx OAP Host to read the store.';
@@ -269,8 +319,10 @@ export async function applications(el) {
       { title: 'This server runs', cell: (r) => (r.installed ? `${r.installed}${r.newer ? ', so this is an update' : ''}` : 'Not installed') },
       { title: '', cell: (r) => storeAction(r, data) },
     ];
-    const rows = [...s.packages].sort((a, b) => a.name.localeCompare(b.name) || (a.version === b.version ? 0 : newer(a.version, b.version) ? -1 : 1));
-    storeEl.replaceChildren(h('div', { class: 'bar' }, h('p', { class: 'hint grow', role: 'status' }, status), check),
+    // A version shown as sent by LabLynx is not listed a second time below it.
+    const rows = s.packages.filter((r) => !sentHere.has(`${r.name} ${r.version}`))
+      .sort((a, b) => a.name.localeCompare(b.name) || (a.version === b.version ? 0 : newer(a.version, b.version) ? -1 : 1));
+    storeEl.replaceChildren(...(sent.length ? [drawSent(sent)] : []), h('div', { class: 'bar' }, h('p', { class: 'hint grow', role: 'status' }, status), check),
       rows.length ? table("What LabLynx's package store offers", columns, rows)
         : h('p', { class: 'empty' }, s.read_at ? 'The store offers nothing for this installation.' : 'Check the store to see what it offers.'));
   }
