@@ -1,8 +1,8 @@
 {
  "approved_by": "John Jones",
- "approved_at": "2026-12-08T18:41:00-06:00",
- "sha256": "86c2701f4dd3fb874d1044891435a2f34f9fdf3b7d4dc1e9d3a6677c62ae8fac",
+ "approved_at": "2026-12-08T19:24:00-06:00",
+ "sha256": "b4bb19a18786fe5294ca2ee4e9ffeaf836b0a238606dcc1a0a182a45e193ae95",
  "file": "docs/oap-1x-promise.json",
  "routes": 236,
- "how": "Home task 1307, question 662: 'Approve this exact file' (#103 R91, A125)"
+ "how": "Home task 1318, question 673: 'Approve this exact file' (re-approval after D.4103; #103 R91, A125). Earlier: Home 1307 (sha256 86c2701f)."
 }
