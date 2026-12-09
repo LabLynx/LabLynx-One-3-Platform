@@ -134,6 +134,14 @@ def test_the_data_folder_stays_at_one_path_for_every_version(tmp_path):
     assert os.path.realpath(server.path("var/lib/oap-host/instances/sample-app--2.0.0/data")) == os.path.realpath(server.data())
 
 
+def test_p62_08_a_new_data_folder_is_never_world_writable(tmp_path):
+    """6.2 review P62-08: the Host makes the folder 0700, its own, and the root account step gives it to the
+    application's account (deploy/oap-app-step.py own_all). It was 0777 until that step ran."""
+    server = Server(tmp_path)
+    installed(server)
+    assert stat.S_IMODE(os.stat(os.path.realpath(server.data())).st_mode) == 0o700
+
+
 def test_a_new_version_finds_the_folder_as_the_old_one_left_it(tmp_path):
     server = Server(tmp_path)
     installed(server)
