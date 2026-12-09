@@ -1,0 +1,464 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
+# LIVE SYSTEM: with the Swarm driver this stops and starts the services of a running lablynxone stack, backs up and
+# restores its database, file store, application data and keys, and can create missing Swarm secrets and configs from a
+# kept copy. Run it only on a server named in an approved go (release item 5.7). Its tests use stand-in drivers.
+"""BACKUP, RESTORE AND REINSTALL, proved (release item 5.7; #111 R13, R68 (3), (7), (9); #103 R44, R52).
+
+    python3 -I tools/restore_rehearsal.py --state DIR backup RUN [--app SHORT=SERVICE:VOLUME ...] [--by NAME]
+    python3 -I tools/restore_rehearsal.py --state DIR compare RUN       read-only: what differs from the backup now
+    python3 -I tools/restore_rehearsal.py --state DIR keys-restore RUN  put back missing keys from the kept copy
+    python3 -I tools/restore_rehearsal.py --state DIR restore RUN       put the whole backup back and check it
+    python3 -I tools/restore_rehearsal.py --state DIR resume            finish a restore that stopped
+    python3 -I tools/restore_rehearsal.py --state DIR status
+
+Built only from the update procedure's proved parts (oap_host.stack_update): the same close (read_only on, maintenance
+page, every writer stopped and confirmed), the same backup set (database dump read back, per-table sums and schema,
+record counts, the file store and each application's data folder as per-file trees), the same clean restore with its
+comparisons, and the same reopening. Two things are added:
+
+  * KEYS. The stack's secrets and configs and the protected write-lock record are copied, value for value, into a
+    folder only root can open, with each one's SHA-256; no value is ever printed. `compare` reads the live values again
+    and compares the sums; `keys-restore` creates a secret or config that is missing from the copy (a reinstall), and
+    refuses one that exists with a different value. The write-lock record is never put back (no restore changes it,
+    #111 R72): its difference is reported, and a restore keeps the installation's lock as it stands, as the automatic
+    rollback's clean restore does (#103 R115 (6)).
+  * LICENSE. LabLynx.One's license and installation ID live in its own data folder (license/license.json,
+    license/installation-id), so they are an application data part (--app) and come back with it.
+
+`restore` needs the backup's own images to be running (restore into the same version; after a reinstall, install that
+version first), and the live keys to equal the backup's (run `keys-restore` first after a reinstall). If a restore step
+fails everything stays closed (exit 3) and `resume` carries on from the same set, as an update's rollback does.
+
+Exit codes: 0 done and equal, 1 a difference found (compare) or a backup that could not be made (nothing changed),
+2 refused before anything changed, 3 a restore that stopped (closed; resume)."""
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import sys
+
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "host"))
+from oap_host import stack_update as SU  # noqa: E402  (run from the Platform checkout, like the update tool)
+
+RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,60}$")
+NOTICE = ("LabLynx.One is being backed up or restored. This is planned downtime: no changes can be made until it "
+          "finishes.")
+# The platform's own bookkeeping, which moves whenever the installation is open: its worker's schedule and jobs, the
+# write lock's clock, the audit log and its checkpoints (closing and reopening are audited), and the site settings (the
+# set is taken with read_only on). A compare made while the installation runs names these apart and doesn't count
+# them; the restore's own comparison (rb:restore:db) is made with everything stopped and counts every table and the
+# schema, which is the proof that a restore matches its backup.
+MOVES_BY_ITSELF = ("job_schedules", "jobs", "write_lock", "audit_events", "audit_checkpoints", "site_config")
+
+
+def _sha(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def folder_sums(folder):
+    """{relative path: SHA-256} of every file under FOLDER."""
+    out = {}
+    for here, dirs, files in os.walk(folder):
+        dirs.sort()
+        for f in sorted(files):
+            p = os.path.join(here, f)
+            out[os.path.relpath(p, folder)] = _sha(p)
+    return out
+
+
+WRITE_LOCK_PREFIX = "write-lock-record/"
+
+
+def keys_only(sums):
+    """The keys a restore puts back and compares: not the protected write-lock record, which no restore changes
+    (#111 R72): it is copied and its difference reported, never put back, and the installation's lock stays as it is."""
+    return {k: v for k, v in sums.items() if not k.startswith(WRITE_LOCK_PREFIX)}
+
+
+def lock_only(sums):
+    return {k: v for k, v in sums.items() if k.startswith(WRITE_LOCK_PREFIX)}
+
+
+def key_diff(want, got):
+    """Every key that is missing, added or different, in words."""
+    out = []
+    for k in sorted(set(want) | set(got)):
+        if k not in got:
+            out.append("%s is missing" % k)
+        elif k not in want:
+            out.append("%s is not in the backup" % k)
+        elif want[k] != got[k]:
+            out.append("%s differs" % k)
+    return out
+
+
+class Rehearsal(SU.Update):
+    """The backup and restore of a whole installation, on the update procedure's own steps."""
+
+    def folder(self, uid):
+        return os.path.join(self.root, "rehearsals", uid)
+
+    def keep_for_audit(self, row):
+        """Backups and restores are recorded in records.jsonl only; the platform's update-record step takes updates."""
+
+    def lasting(self, st, result, reason=""):
+        # the update procedure's names for these outcomes, in this tool's words
+        result = {"rolled_back": "restored", "failed": "not_done"}.get(result, result)
+        super().lasting(st, result, reason)
+
+    # ------------------------------------------------------------------------------------------------- backup
+    def backup_run(self, run, by, folders=(), volumes=None, app_services=None, notice=NOTICE):
+        why = []
+        if not RUN_ID.match(str(run or "")):
+            why.append("%r is not a run name" % run)
+        elif os.path.exists(self.folder(run)):
+            why.append("run %s already exists; a run name is used once" % run)
+        if self.open_update():
+            why.append("%s is not finished; resume it first" % self.open_update())
+        if not str(by or "").strip():
+            why.append("the backup names nobody who made it")
+        if why:
+            for w in why:
+                self.log("refused: " + w)
+            return 2
+        now = self.d.running()
+        if "api" not in now:
+            self.log("refused: the API is not running, so the platform's own steps cannot run")
+            return 2
+        plan = {"update_id": run, "kind": "backup", "approved_by": by, "downtime_notice": notice,
+                "from": {"version": "installed", "images": now}, "to": {"version": "installed", "images": now},
+                "folders": list(folders), "volumes": volumes or {}, "app_services": app_services or {}}
+        os.makedirs(os.path.join(self.root, "rehearsals"), mode=0o700, exist_ok=True)
+        os.makedirs(self.folder(run), mode=0o700)
+        st = {"plan": plan, "fingerprint": SU.plan_fingerprint(plan), "phase": "close", "done": [], "started": SU._now()}
+        self.save(st)
+        with open(os.path.join(self.root, "open"), "w") as fh:
+            fh.write("rehearsal:" + run)
+        try:
+            self.close(st)
+            self.backup(st)
+
+            def keys():
+                st["set"]["keys"] = self.d.keys_copy(run)
+                if not st["set"]["keys"]:
+                    raise SU.StepFailed("keys", "no key was copied")
+                return {"keys": len(st["set"]["keys"])}
+            self.step(st, "backup:keys", keys)
+        except SU.StepFailed as e:
+            self.note(st, e.step, "failed", why=e.why)
+            st["why"] = e.why
+            return self.start_as_was(st)
+        return self.reopen_as_was(st)
+
+    def reopen_as_was(self, st):
+        plan = st["plan"]
+        self.step(st, "update_end", lambda: self.ps(st, "update-end:%s" % ("on" if st["read_only_was"] else "off"), "from"))
+        for svc in reversed(self.stop_list(plan)):
+            def start(svc=svc):
+                if not self.d.start(svc, plan["from"]["images"].get(svc) or self.d.image_of(svc)):
+                    raise SU.Stuck("%s did not start again after the backup" % svc)
+            try:
+                self.step(st, "start:" + svc, start)
+            except SU.Stuck as e:
+                self.note(st, "reopen", "stuck", why=str(e))
+                self.d.alert(str(e))
+                return 3
+        self.step(st, "maintenance_off", lambda: self.d.maintenance(False, ""))
+        st["phase"] = "done"
+        self.save(st)
+        self.lasting(st, "backed_up")
+        os.unlink(os.path.join(self.root, "open"))
+        return 0
+
+    def kept(self, run):
+        """The complete backup of RUN, or Refused."""
+        try:
+            st = self.load(run)
+        except (OSError, ValueError):
+            raise SU.Refused("there is no backup %s" % run)
+        s = st.get("set") or {}
+        if st["plan"].get("kind") != "backup" or st.get("phase") != "done" or not s.get("complete") or not s.get("keys"):
+            raise SU.Refused("backup %s is not complete" % run)
+        return st
+
+    # ------------------------------------------------------------------------------------------------ compare
+    def compare(self, run, image=None):
+        """What differs now from backup RUN, read only: every table and the schema, the counts, each folder part's
+        tree, and every key. Tables the running platform moves by itself are named apart."""
+        b = self.kept(run)
+        s, plan = b["set"], b["plan"]
+        image = image or self.d.running().get("api")
+        if not image:
+            raise SU.Refused("the API is not running, so the platform's own steps cannot run")
+        sums = self.d.platform_step("db-sums", image)
+        tables = sorted(t for t in set(sums["tables"]) | set(s["db_sums"]["tables"])
+                        if sums["tables"].get(t) != s["db_sums"]["tables"].get(t))
+        counts = self.d.platform_step("counts", image)
+        out = {"run": run, "schema_equal": sums["schema"] == s["db_sums"]["schema"],
+               "tables_differ": [t for t in tables if t not in MOVES_BY_ITSELF],
+               "moved_by_itself": [t for t in tables if t in MOVES_BY_ITSELF],
+               "counts_differ": sorted(k for k in set(counts) | set(s["counts"]) if counts.get(k) != s["counts"].get(k)),
+               "folders": {}}
+        live = self.d.keys_now()
+        out["keys"] = key_diff(keys_only(s["keys"]), keys_only(live))
+        out["write_lock_record"] = key_diff(lock_only(s["keys"]), lock_only(live)) or "equal"
+        for part in self.folders(plan):
+            t = self.d.folder_step("folder-tree", part, image)
+            out["folders"][part] = "equal" if t["tree_sha256"] == s["parts"][part]["tree_sha256"] else "differs"
+        out["equal"] = (out["schema_equal"] and not out["tables_differ"] and not out["counts_differ"] and not out["keys"]
+                        and all(v == "equal" for v in out["folders"].values()))
+        return out
+
+    # ------------------------------------------------------------------------------------------------- keys
+    def keys_restore(self, run):
+        b = self.kept(run)
+        got = self.d.keys_put_back(run, b["set"]["keys"])
+        rec = {"at": SU._now(), "update_id": run, "kind": "keys-restore", "result": "refused" if got["refused"] else "done",
+               "created": got["created"], "kept": got["kept"], "refused": got["refused"]}
+        with open(os.path.join(self.root, "records.jsonl"), "a") as fh:
+            fh.write(json.dumps(rec, sort_keys=True) + "\n")
+        return got
+
+    # ------------------------------------------------------------------------------------------------ restore
+    def restore_run(self, run, by, notice=NOTICE):
+        try:
+            b = self.kept(run)
+        except SU.Refused as e:
+            self.log("refused: %s" % e)
+            return 2
+        why = []
+        if self.open_update():
+            why.append("%s is not finished; resume it first" % self.open_update())
+        if not str(by or "").strip():
+            why.append("the restore names nobody who did it")
+        bp = b["plan"]
+        now = self.d.running()
+        for svc, img in sorted(bp["from"]["images"].items()):
+            if now.get(svc) != img:
+                why.append("%s runs %s, not the backup's %s: install the backup's version first" % (svc, now.get(svc), img))
+        if not why:
+            missing = key_diff(keys_only(b["set"]["keys"]), keys_only(self.d.keys_now()))
+            if missing:
+                why.append("the keys are not the backup's (%s): run keys-restore first" % "; ".join(missing))
+        if why:
+            for w in why:
+                self.log("refused: " + w)
+            return 2
+        k = 1
+        while os.path.exists(self.folder("%s-restore-%d" % (run, k))):
+            k += 1
+        uid = "%s-restore-%d" % (run, k)
+        plan = dict(bp, update_id=uid, kind="restore", approved_by=by, downtime_notice=notice, restore_of=run)
+        os.makedirs(self.folder(uid), mode=0o700)
+        st = {"plan": plan, "fingerprint": SU.plan_fingerprint(plan), "phase": "close", "done": [], "started": SU._now(),
+              "set": b["set"]}
+        self.save(st)
+        with open(os.path.join(self.root, "open"), "w") as fh:
+            fh.write("rehearsal:" + uid)
+        try:
+            self.close(st)
+        except SU.StepFailed as e:
+            self.note(st, e.step, "failed", why=e.why)
+            st["why"] = e.why
+            return self.start_as_was(st)
+        st["phase"] = "rollback"
+        self.save(st)
+        return self._restore(st)
+
+    def _restore(self, st):
+        code = self.rollback(st)
+        return 0 if code == 1 and st.get("phase") == "done" else code
+
+    def resume(self, put_back_newest=False):
+        uid = self.open_update()
+        if not uid or not uid.startswith("rehearsal:"):
+            self.log("nothing of this tool's is open")
+            return 0
+        st = self.load(uid.split(":", 1)[1])
+        if st["plan"].get("kind") == "restore":
+            return self._restore(st)
+        if st.get("set", {}).get("keys"):
+            return self.reopen_as_was(st)
+        return self.start_as_was(st)
+
+    def status(self):
+        uid = self.open_update()
+        out = {"open": uid, "records": []}
+        try:
+            with open(os.path.join(self.root, "records.jsonl")) as fh:
+                out["records"] = [json.loads(x) for x in fh][-10:]
+        except FileNotFoundError:
+            pass
+        if uid and uid.startswith("rehearsal:"):
+            st = self.load(uid.split(":", 1)[1])
+            out.update(phase=st.get("phase"), stuck=st.get("stuck"), done=st.get("done"))
+        return out
+
+
+class SwarmKeysDriver(SU.SwarmDriver):
+    """The update's Swarm driver, plus the stack's keys. Secret values are read only inside a one-off task that mounts
+    them (Swarm never gives a secret's value back), and written into the keys volume, which only root and the
+    platform's own account can open; configs are read from Swarm (they are not secret); the write-lock record is read
+    from its volume. Nothing prints a value."""
+
+    SECRETS = ("db_password", "db_runtime_password", "db_tls_key", "oap_env_1_0_0", "oap_setup_record", "oap_pepper",
+               "oap_secret_key", "oap_saml_key", "host_api_key", "host_provisioner_key", "unit_master_key",
+               "core_write_lock")
+    CONFIGS = ("db_tls_crt", "db_tls_ca")
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.volumes.setdefault("keys", "%s_restore-keys" % self.stack)
+
+    def _keys_dir(self, run, fresh=False):
+        if self.sh("volume", "inspect", self.volumes["keys"], check=False).returncode != 0:
+            self.sh("volume", "create", "--label", "com.docker.stack.namespace=" + self.stack, self.volumes["keys"])
+        root = self.mountpoint("keys")
+        os.chmod(root, 0o700)
+        d = os.path.join(root, run)
+        if fresh:
+            shutil.rmtree(d, ignore_errors=True)
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        return d
+
+    def _present(self, kind, name):
+        return self.sh(kind, "inspect", "%s_%s" % (self.stack, name), check=False).returncode == 0
+
+    def _copy_into(self, run):
+        d = self._keys_dir(run, fresh=True)
+        for sub in ("secrets", "configs", "write-lock-record"):
+            os.makedirs(os.path.join(d, sub), mode=0o700)
+        if os.geteuid() == 0:
+            os.chown(os.path.join(d, "secrets"), 10001, 10001)      # the task writes the values as the platform account
+        name = self.svc("keys-task")
+        self.sh("service", "rm", name, check=False)
+        flags = ["--name", name, "--restart-condition", "none", "--detach=true", "--user", "10001:10001",
+                 "--mount", "type=volume,source=%s,target=/srv/keys" % self.volumes["keys"]]
+        present = [s for s in self.SECRETS if self._present("secret", s)]
+        for s in present:
+            flags += ["--secret", "source=%s_%s,target=%s,uid=10001,gid=10001,mode=0400" % (self.stack, s, s)]
+        script = ("import os,shutil,sys\nd=os.path.join('/srv/keys',sys.argv[1],'secrets')\n"
+                  "for n in sys.argv[2:]:\n    shutil.copyfile('/run/secrets/'+n,os.path.join(d,n))\n"
+                  "    os.chmod(os.path.join(d,n),0o400)\n")
+        self.sh("service", "create", *flags, self.image_of("api"), "python", "-I", "-c", script, run, *present)
+        try:
+            while True:
+                st = self.sh("service", "ps", name, "--format", "{{.CurrentState}}", "--no-trunc").stdout.strip()
+                if st.startswith("Complete"):
+                    break
+                if st.startswith(("Failed", "Rejected", "Shutdown")):
+                    raise SU.StepFailed("keys", "the keys task ended: %s" % st[:200])
+                self.sleep(2)
+        finally:
+            self.sh("service", "rm", name, check=False)
+        for c in self.CONFIGS:
+            if self._present("config", c):
+                import base64
+                spec = json.loads(self.sh("config", "inspect", "%s_%s" % (self.stack, c)).stdout)[0]["Spec"]
+                with open(os.path.join(d, "configs", c), "wb") as fh:
+                    fh.write(base64.b64decode(spec["Data"]))
+        wl = self.sh("volume", "inspect", "-f", "{{.Mountpoint}}", self.volumes["write_lock_record"], check=False)
+        if wl.returncode == 0:
+            shutil.copytree(wl.stdout.strip(), os.path.join(d, "write-lock-record"), dirs_exist_ok=True)
+        return d
+
+    def keys_copy(self, run):
+        return folder_sums(self._copy_into(run))
+
+    def keys_now(self):
+        d = self._copy_into(".now")
+        try:
+            return folder_sums(d)
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+    def keys_put_back(self, run, want):
+        d = self._keys_dir(run)
+        have = folder_sums(d)
+        out = {"created": [], "kept": [], "refused": [], "not_put_back": sorted(lock_only(want))}
+        want = keys_only(want)
+        bad = key_diff(keys_only(want), keys_only(have))
+        if bad:
+            out["refused"].append("the kept copy is not the backup's: " + "; ".join(bad))
+            return out
+        now = self.keys_now()
+        for rel in sorted(want):
+            kind, _, name = rel.partition("/")
+            if rel in now:
+                (out["kept"] if now[rel] == want[rel] else out["refused"]).append(rel)
+                continue
+            if kind in ("secrets", "configs"):
+                self.sh(kind[:-1], "create", "%s_%s" % (self.stack, name), os.path.join(d, rel))
+                out["created"].append(rel)
+        return out
+
+
+def _apps(values):
+    folders, volumes, services = [], {}, {}
+    for v in values or []:
+        m = re.match(r"^([a-z][a-z0-9-]{0,40})=([a-z0-9][a-z0-9_.-]{0,120}):([a-z0-9][a-z0-9_.-]{0,120})$", v)
+        if not m:
+            raise SU.Refused("--app takes SHORT=SERVICE:VOLUME, not %r" % v)
+        folders.append(m.group(1))
+        services[m.group(1)] = m.group(2)
+        volumes[m.group(1)] = m.group(3)
+    return folders, volumes, services
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="restore_rehearsal.py", description=__doc__.split("\n\n")[0])
+    ap.add_argument("--state", required=True)
+    ap.add_argument("--stack", default="lablynxone")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    b = sub.add_parser("backup")
+    b.add_argument("run")
+    b.add_argument("--app", action="append")
+    b.add_argument("--by", required=True)
+    for name in ("compare", "keys-restore"):
+        sub.add_parser(name).add_argument("run")
+    r = sub.add_parser("restore")
+    r.add_argument("run")
+    r.add_argument("--by", required=True)
+    sub.add_parser("resume")
+    sub.add_parser("status")
+    a = ap.parse_args(argv)
+    if a.cmd == "status":
+        print(json.dumps(Rehearsal(None, a.state).status(), indent=1, sort_keys=True))
+        return 0
+    try:
+        if a.cmd == "backup":
+            folders, volumes, services = _apps(a.app)
+        else:
+            bare = Rehearsal(None, a.state)
+            uid = a.run if a.cmd != "resume" else (bare.open_update() or ":").split(":", 1)[1]
+            p = bare.load(uid)["plan"] if uid else {}
+            folders, volumes, services = p.get("folders") or [], p.get("volumes") or {}, p.get("app_services") or {}
+        u = Rehearsal(SwarmKeysDriver(a.stack, volumes=volumes, apps=services), a.state)
+        if a.cmd == "backup":
+            return u.backup_run(a.run, a.by, folders, volumes, services)
+        if a.cmd == "compare":
+            got = u.compare(a.run)
+            print(json.dumps(got, indent=1, sort_keys=True))
+            return 0 if got["equal"] else 1
+        if a.cmd == "keys-restore":
+            got = u.keys_restore(a.run)
+            print(json.dumps(got, indent=1, sort_keys=True))
+            return 2 if got["refused"] else 0
+        if a.cmd == "restore":
+            return u.restore_run(a.run, a.by)
+        return u.resume()
+    except (SU.Refused, OSError, ValueError) as e:
+        print("refused: %s" % e)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
