@@ -289,6 +289,10 @@ def test_r74_4_approve_and_install_is_one_action_and_the_host_installs_the_store
     have, _w = pair.install(app)
     assert have and have["version"] == "1.0.0" and have["sha256"] == hashlib.sha256(data).hexdigest()
     assert not [x for x in pair.sent() if x["name"] == app], "an approved version is no longer waiting"
+    asked = len([c for c in pair.calls if c == ("POST", "/oap/store/host-requests")])
+    pair.daily()
+    assert len([c for c in pair.calls if c == ("POST", "/oap/store/host-requests")]) == asked + 1, \
+        "the next daily read lists the store and asks for no fetch of a version this server runs"
     assert pair.store.methods and set(pair.store.methods) == {"GET"}, "the Host only reads the store"
     assert no_outbound == [], "nothing in this process opened a network connection: the platform never reached the store"
 
