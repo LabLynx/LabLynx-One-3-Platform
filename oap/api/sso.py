@@ -287,6 +287,10 @@ def _acs(request, SAMLResponse, RelayState):
                                         "account %s is not a member of any team" % user_id)          # D.4161
                     raise errors.forbidden("Your account is not a member of any team.")
                 ident = binding.identifier(tx, login_)
+                if not p.get("handoff"):
+                    # ASVS V7.2.4: a sign-in ends the session this browser already had (both of its sign-in's sessions).
+                    # A sign-in for the site is ended at the hand-over instead, so two tabs' sign-ins both complete.
+                    _end_previous(tx, request, rid_)
                 tx.run("UPDATE oap.users SET last_login_at = now() WHERE id = :u", u=user_id)
                 cookie = sessions.create(tx, pepper, user_id, team, idp_id=login_.idp_id, name_id=login_.name_id,
                                          session_index=login_.session_index,
@@ -319,6 +323,17 @@ def _acs(request, SAMLResponse, RelayState):
     _set_pending(request, resp, [x for x in pending if x["rid"] != login_.in_response_to])
     resp.headers["Cache-Control"] = "no-store"
     return resp
+
+
+def _end_previous(tx, request, rid_):
+    """ASVS V7.2.4: end the session the browser presents, with the other session its sign-in opened, in the transaction
+    that opens the new one. Each one ended is recorded as a sign-out by a new sign-in."""
+    old = request.cookies.get(sessions.cookie_name(request.app.state.settings))
+    if not old:
+        return
+    for r in handoff.revoke_both(tx, request.app.state.settings, old):
+        audit.write(tx, audit.Actor(kind="user", user_id=r["user_id"], team_id=r["team_id"], request_id=rid_),
+                    "auth.signout", team_id=r["team_id"], target="session", detail={"by": "new sign-in"})
 
 
 def _handoff_page(request, pepper, p, user_id, team, cookie):
@@ -381,6 +396,7 @@ def handoff_redeem(request: Request, code: str = Form("")):
     with pool.tx() as tx:
         row = handoff.platform_session(tx, claims)
         if row is not None:
+            _end_previous(tx, request, rid_)      # ASVS V7.2.4: the site session this browser already had, and its pair
             cookie = sessions.create(tx, pepper, row["user_id"], row["team_id"], idp_id=row["idp_id"],
                                      name_id=row["saml_name_id"], session_index=row["saml_session_index"],
                                      user_agent=request.headers.get("user-agent"), signed_in_at=row["created_at"],

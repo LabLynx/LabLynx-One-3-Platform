@@ -232,6 +232,24 @@ def test_f015_an_answer_from_another_provider_is_refused(app, idp, idp2):
     assert _answer(b, idp2, idp2.logout_response(SLS, lreq.get("ID"))).status_code == 403
 
 
+# --- ASVS V7.2.4 (second check of the 3.0.2 review): signing in ends the session this browser already had ------------
+
+def test_v724_signing_in_again_ends_the_browsers_previous_session(app, cfg, idp):
+    from oap.auth import sessions
+    b, _ = signed_in(app, idp)
+    name = sessions.cookie_name(cfg)
+    old = b.cookies.get(name)
+    req = start(b, idp=idp.id)
+    nid = "_nid" + os.urandom(4).hex()
+    assert finish(b, idp, req.get("ID"), name_id=nid, session_index="_si-" + nid).status_code == 302
+    new = b.cookies.get(name)
+    assert new and new != old
+    assert b.get("/api/v2/oap/session").status_code == 200
+    stale = browser(app)
+    stale.cookies.set(name, old)
+    assert stale.get("/api/v2/oap/session").status_code == 401          # the earlier session ended with the new sign-in
+
+
 # --- F-003: an .eln archive is capped by what it unpacks to ------------------------------------------------
 
 def _eln(members, datasets):
