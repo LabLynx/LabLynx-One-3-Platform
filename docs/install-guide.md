@@ -252,7 +252,9 @@ without a record that passes the checks it can make before starting, and without
 **The first records (#103 R93 (12)).** The record also holds the exact manifest fingerprint of LabLynx OAP's release record
 and of 3's stack record (`first_records`: `oap`, `stack`, `approved_by`, `approved_at`). The person who checks the setup
 record approves both fingerprints, never the person who did the setup. The first start adds that approval to the audit log
-once, and the handover check refuses to hand over an installation whose audit log doesn't hold it.
+once, and the handover check refuses to hand over an installation whose audit log doesn't hold it. LabLynx OAP's release
+record is made from the release build's own records by `tools/release/oap_record.py make`, and
+`tools/release/oap_record.py fingerprint FILE` prints the fingerprint to compare (#111 R67 (1) (a)).
 
 **The write-lock credential's first use (#103 R93 (11)).** `oap setup-write-lock-credential --approved-by <name>` on a new
 installation needs the approval of the person the setup record names as its checker (`checked_by`). That person can't be the
