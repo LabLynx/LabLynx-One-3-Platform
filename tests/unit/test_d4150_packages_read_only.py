@@ -3,7 +3,7 @@
 """The package routes while read_only is on (work list D.4150; #103 R44, R115 (3)).
 
 R44: while read_only is on, LabLynx OAP refuses every write for a person who isn't write_exempt, except named routes,
-among them "the package and Host-report routes that R115 (3) marks 'open', only for sealed Core, Notebook and LabLynx OAP
+among them "the package and Host-report routes that R115 (3) marks 'open', only for sealed Core, Entries and LabLynx OAP
 packages and the two sealed records, with every limit and approval there, so that Core can be installed on a new locked,
 read-only LabLynx OAP". Proved here, with read_only on and the write lock off, for a site administrator who isn't
 write_exempt:

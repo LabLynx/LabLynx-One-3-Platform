@@ -213,7 +213,7 @@ class SealedList:
                           % e.reason)
 
     def check_package(self, app, version, manifest_raw):
-        """A package the checked list names installs only at the listed version with the exact listed manifest
+        """manifest_raw: the sealed manifest's bytes, or a function giving them (read only when the list names app). A package the checked list names installs only at the listed version with the exact listed manifest
         fingerprint (the SHA-256 of the sealed manifest's bytes). An application the list doesn't name isn't part of a
         state (#111 R73 (1)) and is judged by the record and its seal alone."""
         active = self._active()
@@ -225,7 +225,7 @@ class SealedList:
             return
         if e["version"] != version:
             raise Refused("records", "the sealed records list %s %s, not %s" % (app, e["version"], version))
-        fp = pkg.fingerprint(manifest_raw)
+        fp = pkg.fingerprint(manifest_raw() if callable(manifest_raw) else manifest_raw)
         if fp != e["manifest_fingerprint"]:
             raise Refused("records", "the sealed manifest of %s %s is not the one the sealed records list (%s, not %s)"
                           % (app, version, fp, e["manifest_fingerprint"]))

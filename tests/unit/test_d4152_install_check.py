@@ -79,6 +79,10 @@ def test_another_version_is_refused(sealed):
 
 def test_an_application_the_list_does_not_name_is_not_refused_here(sealed):
     sealed.check_package("someone-elses-app", "1.0.0", b"{}")
+    # the package's archive is read only when the list names it
+    sealed.check_package("someone-elses-app", "1.0.0", lambda: (_ for _ in ()).throw(AssertionError("read")))
+    with pytest.raises(Refused):
+        sealed.check_package("lablynx-core", "3.0.3", lambda: CORE_MANIFEST + b" ")
 
 
 def test_a_listed_runner_digest_runs_and_another_is_refused(sealed):
@@ -123,7 +127,7 @@ def _method(path, cls, name):
 
 def test_the_host_checks_the_package_in_its_seal_step_before_the_permissions():
     src = _method("host/oap_host/host.py", "Host", "application")
-    i = src.index("self.sealed.check_package(app, version, pkg.read_archive(path)[0])")
+    i = src.index("self.sealed.check_package(app, version, lambda: pkg.read_archive(path)[0])")
     assert src.index("m = self.verify(path)") < i < src.index('self.leave(proc, "seal")') < src.index('self.enter(proc, "permissions")')
 
 

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
 """An unlisted Core or Entries permission is refused with the lock off too (work list D.4153; #103 R115 (3), #111 R67
-(1) (c): the route "lets no Core or Notebook package have a permission its record doesn't list").
+(1) (c): the route "lets no Core or Entries package have a permission its record doesn't list").
 
 With the write lock OFF and the Host's checked list of the two sealed records reported:
 
