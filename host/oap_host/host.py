@@ -113,6 +113,15 @@ SITE_APP_ENV = "LABLYNXONE_SITE_APP"            # the application the stack's fr
 SITE_ADDRESS_ENV = "LABLYNXONE_SITE_ADDRESS"    # https://<that site>, with no path
 SITE_PLATFORM_PATH = "/oap"                     # where the front serves the platform on the same site
 SITE_COOKIE_ENV = "OAP_SESSION_COOKIE_HOST_PREFIX"  # read only __Host-oap_session
+# THE INSTALLATION'S ID (work list D.4032). The installation ID is the one in its approved setup record (#103 R93), which
+# LabLynx's licensing knows it by (LabLynx.One's #10 R76). On a stack the setup record is a secret of the platform's, and the
+# stack file gives the Host the same secret read-only and names it here. The Host then gives every application it places
+# the record's "installation" as OAP_INSTALLATION_ID, and nothing else from the record. Unset (a server with no setup
+# record), nothing changes. Named but unreadable, or with no usable ID, is refused, never ignored: an application started
+# without the ID would check in with one it made itself, which LabLynx has not registered.
+SETUP_RECORD_ENV = "OAP_HOST_SETUP_RECORD_FILE"
+INSTALLATION_ID_ENV = "OAP_INSTALLATION_ID"
+INSTALLATION_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{2,79}$")
 # The web settings with which the Platform refuses to start without that prefix (oap/oap/settings.py _cookie_rules), so
 # where either is set every application the Host places is told to read only __Host-oap_session.
 PREFIX_WEB_SETTINGS = ("shared_site", "own_host_application")
@@ -587,6 +596,22 @@ class Host:
                                       "name and https://<host> with no path" % (SITE_APP_ENV, app, SITE_ADDRESS_ENV, address))
         return app, "https://" + got.netloc.lower()
 
+    @staticmethod
+    def installation_id():
+        """The installation ID from the setup record named by SETUP_RECORD_ENV, or None where none is named (D.4032)."""
+        path = (os.environ.get(SETUP_RECORD_ENV) or "").strip()
+        if not path:
+            return None
+        try:
+            with open(path, encoding="utf-8") as fh:
+                record = json.load(fh)
+        except (OSError, ValueError):
+            raise Refused("settings", "the setup record named by %s can't be read" % SETUP_RECORD_ENV)
+        got = record.get("installation") if isinstance(record, dict) else None
+        if not isinstance(got, str) or not INSTALLATION_ID.match(got.strip()):
+            raise Refused("settings", "the setup record named by %s gives no usable installation ID" % SETUP_RECORD_ENV)
+        return got.strip()
+
     def address_of(self, app):
         """https:// and the host this application answers at, worked out from the server's web settings as the web step
         works it out, or None where there are none. Never from the record or the manifest. The application the stack
@@ -832,6 +857,9 @@ class Host:
             extra["OAP_APP_ADDRESS"] = address
         if self.cookie_prefix_reason(app):
             extra[SITE_COOKIE_ENV] = "1"
+        installation = self.installation_id()
+        if installation:
+            extra[INSTALLATION_ID_ENV] = installation
         relay_url = self.relay_url(app) if self.asks_outside(m) else None
         if relay_url:
             extra["OAP_RELAY_URL"] = relay_url
