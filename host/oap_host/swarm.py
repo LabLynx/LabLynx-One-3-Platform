@@ -307,7 +307,9 @@ class Swarm:
                 "code_path": best.get("code_path"), "data_path": best.get("data_path")}
 
     def choose(self, app, version, m):
-        self.mine["images"][self.host.instance(app, version)] = self.runner_for(m)
+        runner = self.runner_for(m)
+        self.host.sealed.check_image(runner["image"])     # #111 R67 (1) (d): only a digest the sealed records list (D.4152)
+        self.mine["images"][self.host.instance(app, version)] = runner
 
     def image_of(self, app, version):
         return (self.mine["images"].get(self.host.instance(app, version)) or {}).get("image")

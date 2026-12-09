@@ -131,6 +131,11 @@ def checked_list(oap_raw, oap, stack_raw, stack):
 
 def from_folder(folder, publishers):
     """The report from the two records in folder; or Refused."""
+    return _checked(folder, publishers)[0]
+
+
+def _checked(folder, publishers):
+    """(the report, the stack record) from the two records in folder; or Refused."""
     raws, records = {}, {}
     for kind in KINDS:
         try:
@@ -139,7 +144,20 @@ def from_folder(folder, publishers):
         except FileNotFoundError:
             raise Refused("records", "the %s record or its seal is missing from the records folder" % kind)
         records[kind] = check_record(kind, raws[kind], seal_raw, publishers)
-    return checked_list(raws["oap"], records["oap"], raws["stack"], records["stack"])
+    return checked_list(raws["oap"], records["oap"], raws["stack"], records["stack"]), records["stack"]
+
+
+def listed_digests(stack):
+    """Every image digest 3's stack record lists: its own images and those of each allowed state (#111 R67 (1) (d))."""
+    out = set()
+    for e in (stack.get("images") or {}).values():
+        if isinstance(e, dict) and isinstance(e.get("digest"), str):
+            out.add(e["digest"])
+    for s in stack.get("allowed_states") or []:
+        for e in ((s.get("images") or {}).values() if isinstance(s, dict) else ()):
+            if isinstance(e, dict) and isinstance(e.get("digest"), str):
+                out.add(e["digest"])
+    return out
 
 
 def body_fingerprint(body):
@@ -181,6 +199,45 @@ class SealedList:
             return None
         st.update(result="reported", reason="", reported=fp, records=body["records"])
         return body
+
+    # ------------------------------------------------------------------ at install (#111 R67 (1) (d); work list D.4152)
+    def _active(self):
+        """(the checked list, the stack record), or None on a server with no records folder (no installation of 3);
+        Refused when the folder is there and its records don't hold, so nothing is installed against them."""
+        if not os.path.isdir(self.folder()):
+            return None
+        try:
+            return _checked(self.folder(), self.host.publishers())
+        except Refused as e:
+            raise Refused("records", "the installation's sealed records can't be checked, so nothing is installed: %s"
+                          % e.reason)
+
+    def check_package(self, app, version, manifest_raw):
+        """A package the checked list names installs only at the listed version with the exact listed manifest
+        fingerprint (the SHA-256 of the sealed manifest's bytes). An application the list doesn't name isn't part of a
+        state (#111 R73 (1)) and is judged by the record and its seal alone."""
+        active = self._active()
+        if active is None:
+            return
+        listed = {e["app"]: e for e in active[0]["list"]}
+        e = listed.get(app)
+        if e is None or app == PLATFORM:
+            return
+        if e["version"] != version:
+            raise Refused("records", "the sealed records list %s %s, not %s" % (app, e["version"], version))
+        fp = pkg.fingerprint(manifest_raw)
+        if fp != e["manifest_fingerprint"]:
+            raise Refused("records", "the sealed manifest of %s %s is not the one the sealed records list (%s, not %s)"
+                          % (app, version, fp, e["manifest_fingerprint"]))
+
+    def check_image(self, image):
+        """Under the Swarm driver, an image runs only by a digest 3's stack record lists."""
+        active = self._active()
+        if active is None:
+            return
+        digest = str(image or "").rpartition("@")[2]
+        if digest not in listed_digests(active[1]):
+            raise Refused("records", "the image %s is not one the sealed records list by digest" % image)
 
     def status(self):
         st = self.state()

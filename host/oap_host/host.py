@@ -963,6 +963,7 @@ class Host:
                 raise Refused("seal", "the record names another package")
             if m.get("kind") != "application":
                 raise Refused("seal", "this is not an application package")
+            self.sealed.check_package(app, version, pkg.read_archive(path)[0])   # #111 R67 (1) (d), D.4152
             self.not_older(app, version, sha)
             self.leave(proc, "seal")
             self.enter(proc, "permissions")
