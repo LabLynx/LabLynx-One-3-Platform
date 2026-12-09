@@ -332,7 +332,7 @@ def test_a_read_only_key_changes_nothing_and_the_preview_is_a_read(client, world
 
 
 def test_a_lookup_answers_only_within_what_the_caller_may_read(client, world, numbered):
-    """[#123 R7] (#125, work list D.2122) Under the scope 'team' a member's lookup covers their own teams and the records
+    """[#123 R22] [#123 R7] (#125, work list D.2122) Under the scope 'team' a member's lookup covers their own teams and the records
     they may read: a value another team holds answers free to them, held to its own team and to a site administrator.
     Under the scope 'site', one sequence for every team, the answer covers the whole site. Uniqueness is unchanged."""
     def look(who, v):
