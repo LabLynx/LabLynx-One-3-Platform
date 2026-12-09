@@ -34,8 +34,10 @@ nothing signs in through it until a sysadmin turns it on (or, at first start, th
 names exactly one provider, start.py).
 """
 import base64
+import binascii
 import hashlib
 import logging
+import re
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -149,11 +151,26 @@ def signing_cert(text):
     return base64.b64encode(cert.public_bytes(serialization.Encoding.DER)).decode("ascii")
 
 
-def fingerprint(body):
-    """The SHA-256 of a base64 DER certificate, as hex, or None."""
-    if not body:
+def fingerprint(cert):
+    """A certificate's fingerprint: the SHA-256 of its DER bytes, as 64 lowercase hex characters, or None when there is no
+    certificate or the text is not base64.
+
+    This is the platform's ONE fingerprint form (work list D.4601), the usual meaning of "certificate fingerprint" and the
+    one `openssl x509 -fingerprint -sha256` prints (without its colons). It is what a setup record's provider check holds
+    (#103 R93 (3), setup_record.py), what a provider-replacement grant names (api/lockgate.py) and what a metadata source's
+    signing certificate is shown by. It takes the certificate as PEM text or as bare base64 DER (how metadata and
+    oap.idp_certs hold one); whitespace and line breaks don't change it."""
+    text = str(cert or "")
+    if "-----BEGIN" in text:
+        text = re.sub(r"-----(BEGIN|END)[^-]*-----", "", text)
+    text = "".join(text.split())
+    if not text:
         return None
-    return hashlib.sha256(base64.b64decode(body)).hexdigest()
+    try:
+        der = base64.b64decode(text, validate=True)
+    except (ValueError, binascii.Error):
+        return None
+    return hashlib.sha256(der).hexdigest() if der else None
 
 
 def verify(data, cert_body):
