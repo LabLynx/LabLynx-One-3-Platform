@@ -26,7 +26,7 @@ R93 (3), AFTER SETUP: on an installation with a setup record, a provider is turn
 address or identifier is used, only if the same request carries a check for those exact values:
 
     "check": {"way": "signed_metadata" | "fingerprint", "confirmed_by": "<email>", "confirmed_at": "<ISO time>",
-              "fingerprint": "<SHA-256 of the certificate that will be used>", "certificate_route": "<for signed_metadata>"}
+              "fingerprint": "<SHA-256 of the DER of the certificate that will be used>", "certificate_route": "<for signed_metadata>"}
 
 (a) signed_metadata: a different person from the one making the change recorded the customer's certificate and the
 route it came by. (b) fingerprint: a different person from the one making the change confirmed the certificate's
@@ -34,7 +34,6 @@ fingerprint. The provider's multi-factor values must already be listed. A check 
 CHECK_MAX_AGE or for other values refuses the whole request, and the current values stay in use. The check is audited.
 """
 import datetime as dt
-import hashlib
 import json
 
 from .. import errors
@@ -129,8 +128,10 @@ def mfa_state(record, entityid):
     return "listed" if listed_values(record, entityid) else "not_listed"
 
 
-def _fp(pem):
-    return hashlib.sha256("".join(str(pem).split()).encode()).hexdigest()
+def _fp(cert):
+    """A certificate's fingerprint in the platform's one form: the SHA-256 of its DER (idp_refresh.fingerprint, D.4601)."""
+    from .idp_refresh import fingerprint
+    return fingerprint(cert)
 
 
 def require_check(record, p, body, entityid, certs_in_use, now=None, changer_email=""):

@@ -12,7 +12,9 @@ things would otherwise need a person at the server, and nobody can sign in to do
   * the Host's key (OAP_HOST_KEY): the same 64 hex characters the Host holds as its own key. The platform keeps only
     their HMAC, on a key of the Host's role, as make_host_key does. A new value revokes the key an earlier value made.
   * the sign-in provider (OAP_IDP_METADATA_URL): while the platform has no identity provider, that metadata source is
-    added and fetched, and what it names is enabled, reading email, firstname and lastname.
+    added and fetched, and what it names is enabled, reading email, firstname and lastname. On an installation with a
+    setup record, only the ONE provider the record names is turned on, and only when its signing certificate is the one
+    the record's check confirmed (#103 R93 (3), record_provider).
 
 While the write lock or read_only is on (#103 R115 (3) (iii)), the Host's key step does only two things: replace the
 Host's own key, or make the first one on a new installation whose database has never had one (see host_key).
@@ -186,6 +188,124 @@ def sign_in_provider(pool, url, fetcher=None):
     return enabled
 
 
+RECORD_PROVIDER_DONE = "oap_record_provider_on"
+
+
+class _NotTurnedOn(Exception):
+    pass
+
+
+def _record_check(record):
+    """The provider the setup record names and its check (#103 R93 (2), (3)), or (None, None, why)."""
+    pr = record.get("provider") if isinstance(record, dict) else None
+    eid = str((pr or {}).get("entityid") or "").strip() if isinstance(pr, dict) else ""
+    check = (pr or {}).get("check") if isinstance(pr, dict) else None
+    if not eid or not isinstance(check, dict):
+        return None, None, "the setup record names no provider with its check"
+    fp = str(check.get("fingerprint") or "").strip().lower().replace(":", "")
+    if len(fp) != 64 or any(ch not in "0123456789abcdef" for ch in fp):
+        return None, None, "the setup record's provider check holds no SHA-256 certificate fingerprint"
+    return eid, dict(check, fingerprint=fp), None
+
+
+def record_provider(pool, cfg, record, fetcher=None):
+    """#103 R93 (2), (3) (work list D.4608): on an installation with a setup record, the ONE provider the record names is
+    turned on at start, and only when every signing certificate its metadata (OAP_IDP_METADATA_URL) gives that provider
+    is the certificate the record's check confirmed: provider.check.fingerprint, the SHA-256 of the certificate's DER
+    (idp_refresh.fingerprint, D.4601). Its multi-factor values must be listed (R95). It is named for first sign-ins
+    (R94), so the first administrator R81 made (first_admin) can sign in; the check is audited.
+
+    Nothing else is turned on: no other provider the metadata names, nothing when the certificate is not the confirmed
+    one, and nothing when the address, the metadata or the record's provider is missing. Each of those is logged with a
+    plain reason that shows no value, and tried again at the next start. Once it has turned the provider on, a flag in
+    site_config says so, so a later start never turns on a provider a site administrator has turned off. It changes no
+    setting, makes no key and no account, and leaves the write lock as it is. Returns the provider's id when it was
+    turned on, else None."""
+    if record is None:
+        return None
+    eid, check, why = _record_check(record)
+    if why:
+        log.error("no sign-in provider was turned on at start: %s", why)
+        return None
+    from .people import setup_record as SR
+    with pool.tx(readonly=True) as tx:
+        if tx.val("SELECT 1 FROM oap.site_config WHERE name = :n", n=RECORD_PROVIDER_DONE):
+            return None
+        if tx.val("SELECT 1 FROM oap.idps WHERE enabled LIMIT 1"):
+            return None                       # a provider is already on: later changes go by R93 (3)'s routes
+        if SR.mfa_state(SR.with_entries(tx, record), eid) != "listed":
+            log.error("no sign-in provider was turned on at start: the setup record doesn't list the multi-factor "
+                      "values of the provider it names (#103 R95)")
+            return None
+    url = (getattr(cfg, "idp_metadata_url", "") or "").strip()
+    if not url.startswith("https://"):
+        log.error("no sign-in provider was turned on at start: OAP_IDP_METADATA_URL is %s, so the setup record's provider "
+                  "can't be read", "not an https address" if url else "not set")
+        return None
+    from .people import idp_refresh
+    mismatch = ("no sign-in provider was turned on at start: the signing certificate the metadata gives the setup "
+                "record's provider is not the one the record's check confirmed (#103 R93 (3))")
+
+    def matches(certs):
+        signing = [x for purpose, x in certs if purpose == 0]
+        return bool(signing) and all(idp_refresh.fingerprint(x) == check["fingerprint"] for x in signing)
+
+    # Read and check the metadata before anything is written: on a mismatch nothing at all is kept.
+    try:
+        found = [pv for pv in idp_refresh.parse((fetcher or idp_refresh.fetch)(url)) if pv["entityid"] == eid]
+    except Exception as ex:               # noqa: BLE001 - a provider that can't be read never stops the start (R93 (6))
+        log.error("no sign-in provider was turned on at start: the metadata at OAP_IDP_METADATA_URL couldn't be read "
+                  "(%s); tried again at the next start", type(ex).__name__)
+        return None
+    if len(found) != 1:
+        log.error("no sign-in provider was turned on at start: the metadata at OAP_IDP_METADATA_URL doesn't name the "
+                  "provider the setup record names")
+        return None
+    pv = found[0]
+    if not matches(pv["certs"]):
+        log.error(mismatch)
+        return None
+    try:
+        with pool.tx() as tx:
+            _locked(tx, 3)
+            binding.lock(tx)
+            if tx.val("SELECT 1 FROM oap.site_config WHERE name = :n", n=RECORD_PROVIDER_DONE) or \
+                    tx.val("SELECT 1 FROM oap.idps WHERE enabled LIMIT 1"):
+                return None
+            if SR.mfa_state(SR.with_entries(tx, record), eid) != "listed":
+                return None
+            sid = tx.val("SELECT id FROM oap.idp_sources WHERE url = :u", u=url)
+            if sid is None:
+                sid = tx.val("INSERT INTO oap.idp_sources (url, auto_refresh) VALUES (:u, true) RETURNING id", u=url)
+                audit.write(tx, SYSTEM, "config.update", target="idp_source", new=url,
+                            detail={"source_id": sid, "op": "create", "by": "start", "setting": "OAP_IDP_METADATA_URL"})
+            # Only the record's provider is applied; no other provider the metadata names is added (R93 (3)).
+            idp_refresh.apply(tx, SYSTEM, sid, [pv], verified=False, checked_only=True)
+            row = tx.one("SELECT id, enabled FROM oap.idps WHERE entityid = :e FOR UPDATE", e=eid)
+            # Compared again with what will be used, in the transaction that turns it on: a provider row kept from before
+            # (made by hand or by another source) keeps its own certificates, and those must be the confirmed one too.
+            in_use = [(r["purpose"], r["x509"]) for r in
+                      tx.all("SELECT purpose, x509 FROM oap.idp_certs WHERE idp_id = :i", i=row["id"])]
+            if not matches(in_use):
+                raise _NotTurnedOn(mismatch)          # rolls the whole transaction back: nothing is kept
+            tx.run("UPDATE oap.idps SET enabled = true, email_attr = :e, fname_attr = :f, lname_attr = :l, modified_at = now() "
+                   "WHERE id = :i", i=row["id"], e=ATTRS["email_attr"], f=ATTRS["fname_attr"], l=ATTRS["lname_attr"])
+            audit.write(tx, SYSTEM, "idp.check", target="idp", new=str(check.get("way") or ""),
+                        detail={"way": check.get("way"), "confirmed_by": check.get("confirmed_by"),
+                                "confirmed_at": check.get("confirmed_at"), "fingerprint": check["fingerprint"],
+                                "idp_id": row["id"], "entityid": eid, "by": "start", "from": "setup record"})
+            audit.write(tx, SYSTEM, "config.update", target="idp.enabled", old="1" if row["enabled"] else "0", new="1",
+                        detail={"idp_id": row["id"], "by": "start", "setting": "setup record", **ATTRS})
+            binding.settle(tx, SYSTEM)          # R94: the one provider turned on is the one named for first sign-ins
+            tx.run("INSERT INTO oap.site_config (name, value) VALUES (:n, :v)", n=RECORD_PROVIDER_DONE, v=str(row["id"]))
+            log.info("the setup record's sign-in provider was turned on at start (its certificate is the one the record's "
+                     "check confirmed)")
+            return row["id"]
+    except _NotTurnedOn as ex:
+        log.error("%s", ex)
+        return None
+
+
 class NoAdministrator(Exception):
     """An installation in use has no active site administrator (#103 R92 (2)); the platform does not start."""
 
@@ -268,12 +388,15 @@ def run(cfg, pool, pepper, fetcher=None):
         record = SR.load(cfg)
     except Exception:                         # noqa: BLE001
         pass
-    # #103 R93 (3): on an installation with a setup record, no provider is ever turned on automatically.
+    # #103 R93 (3): on an installation with a setup record, a provider that is not checked is never turned on
+    # automatically; the one the record names and checks is (record_provider), and only when its certificate is the one
+    # the check confirmed. Without a record (a demonstration or a test) the provider of OAP_IDP_METADATA_URL is.
     steps = (("first_admin", lambda: first_admin(pool, cfg.first_admin_email)),
              ("host_key", lambda: host_key(pool, pepper(), cfg.host_key, cfg)),
              ("first_records", lambda: bool(record) and handover_audit(pool, record)),
              ("sharing_defaults", lambda: release and sharing_defaults(pool)),
-             ("sign_in_provider", lambda: [] if release else sign_in_provider(pool, cfg.idp_metadata_url, fetcher=fetcher)))
+             ("sign_in_provider", lambda: [] if release else sign_in_provider(pool, cfg.idp_metadata_url, fetcher=fetcher)),
+             ("record_provider", lambda: record_provider(pool, cfg, record, fetcher=fetcher)))
     for name, step in steps:
         try:
             done[name] = step()

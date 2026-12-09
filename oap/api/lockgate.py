@@ -22,7 +22,7 @@ of (3a) work only while read_only is off (R115 (8)).
 (a)'s refusal of an account is X-62 (R113). (e)'s use of (c)'s provider routes (C55, R114 (1)): a grant's key may use
 IDP-02 and IDP-04 only to replace a failed provider, as the grant's lockout list names it:
           {"route": "PROVIDER", "failed": "<entityid>", "no_administrator_can_sign_in": true,
-           "new": {"entityid": "...", "address": "https://...", "fingerprint": "<sha256 of the certificate>"},
+           "new": {"entityid": "...", "address": "https://...", "fingerprint": "<SHA-256 of the certificate's DER>"},
            "confirmation": {"by": "<the customer's named contact>", "at": "<time>"}}
 Each request may only add the new provider (its identifier, an address under the grant's address, its certificate with
 the grant's fingerprint), turn it on or name it for first sign-ins (R93 (3)'s check, made by someone other than the
@@ -167,7 +167,7 @@ def _replacement_item(p):
 
 def _provider_replacement(c, body, kw):
     """(e) with C55: a grant's key replaces a failed provider, exactly as the grant names the replacement."""
-    from ..people import setup_record as SR
+    from ..people.idp_refresh import fingerprint      # the platform's one fingerprint form (D.4601)
     item = _replacement_item(c.principal)
     if item is None:
         raise _refused(c, "The grant doesn't name a provider replacement (the failed provider, that no administrator can "
@@ -188,7 +188,7 @@ def _provider_replacement(c, body, kw):
             raise _refused(c, "The grant names a different new provider.")
         certs = body.get("certs") or []
         pems = [x if isinstance(x, str) else (x or {}).get("x509") for x in certs]
-        if not pems or any(not x or SR._fp(x) != fp for x in pems):
+        if not pems or any(not x or fingerprint(x) != fp for x in pems):
             raise _refused(c, "The new provider's certificate isn't the one the grant names.")
         eps = body.get("endpoints") or []
         base = str(new["address"])
@@ -204,7 +204,7 @@ def _provider_replacement(c, body, kw):
         if row["entityid"] == new["entityid"]:
             if set(body) - _ON_KEYS or not body or ("enabled" in body and str(body["enabled"]).lower() not in ("1", "true", "on", "yes")):
                 raise _refused(c, "The new provider may only be turned on or named for first sign-ins.")
-            if not certs or any(SR._fp(x) != fp for x in certs):
+            if not certs or any(fingerprint(x) != fp for x in certs):
                 raise _refused(c, "The new provider's certificate isn't the one the grant names.")
             return
         if row["entityid"] == item["failed"]:

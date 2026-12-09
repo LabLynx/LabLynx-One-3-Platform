@@ -29,7 +29,7 @@ from oap.auth import binding as B  # noqa: E402
 from oap.auth.saml import Login  # noqa: E402
 from test_access_grants import _approved_grant, _mint, mailbox, run  # noqa: E402,F401
 
-CERT = "MIIBcertificateForR92Case=="
+CERT = "MIIBcertificateForR92CaseA=="        # base64 text standing in for a certificate's DER
 OLD, NEW = "https://idp.old.example/r92", "https://idp.new.example/r92"
 MFA = "http://schemas.example/mfa"
 GUIDE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "docs", "admin-guide.md")
@@ -64,7 +64,9 @@ def record(cfg, world, tmp_path_factory):
 
 
 def _fp(x):
-    return hashlib.sha256("".join(x.split()).encode()).hexdigest()
+    """The platform's one fingerprint form (work list D.4601): the SHA-256 of the certificate's DER."""
+    import base64
+    return hashlib.sha256(base64.b64decode("".join(x.split()))).hexdigest()
 
 
 def _new_user(pool, email, admin=False, team=None):

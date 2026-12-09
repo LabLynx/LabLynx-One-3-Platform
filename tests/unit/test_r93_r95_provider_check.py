@@ -13,12 +13,19 @@ from fastapi.testclient import TestClient
 from oap import settings as settings_mod
 from oap.main import create_app
 
-CERT = "MIIBcertificateForR93=="
-OTHER = "MIIBanotherCertificate=="
+CERT = "MIIBcertificateForR93A=="          # base64 text standing in for a certificate's DER
+OTHER = "MIIBanotherCertificateA="
 LISTED, UNLISTED = "https://idp.listed.example/r93", "https://idp.unlisted.example/r93"
 
 
 def _fp(x):
+    """The platform's one fingerprint form (work list D.4601): the SHA-256 of the certificate's DER."""
+    import base64
+    return hashlib.sha256(base64.b64decode("".join(x.split()))).hexdigest()
+
+
+def _col(x):
+    """What oap.idp_certs.sha256 holds: a hash of the stored text, which no check compares with a fingerprint."""
     return hashlib.sha256("".join(x.split()).encode()).hexdigest()
 
 
@@ -93,7 +100,7 @@ def test_a_good_check_turns_it_on_is_audited_names_it_for_first_sign_ins_and_a_n
     assert release.patch("/api/v2/idps/%d" % iid, json={"certs": [OTHER], "check": _check()},
                          headers=world.h("sys")).status_code == 403                     # a check of the old values
     with pool.tx(readonly=True) as tx:
-        assert [r["sha256"] for r in tx.all("SELECT sha256 FROM oap.idp_certs WHERE idp_id = :i", i=iid)] == [_fp(CERT)]
+        assert [r["sha256"] for r in tx.all("SELECT sha256 FROM oap.idp_certs WHERE idp_id = :i", i=iid)] == [_col(CERT)]
     ok = release.patch("/api/v2/idps/%d" % iid, json={"certs": [OTHER], "check": _check(fingerprint=_fp(OTHER))},
                        headers=world.h("sys"))
     assert ok.status_code == 200, ok.text
@@ -132,7 +139,7 @@ def test_a_refresh_bringing_an_enabled_provider_unchecked_values_is_refused_whol
         iid = tx.val("INSERT INTO oap.idps (name, entityid, enabled, source_id, email_attr) VALUES "
                      "('R93 src', 'https://idp.r93src.test', true, :s, 'mail') RETURNING id", s=sid)
         tx.run("INSERT INTO oap.idp_certs (idp_id, purpose, x509, sha256) VALUES (:i, 0, :x, :h)", i=iid, x=CERT,
-               h=_fp(CERT))
+               h=_col(CERT))
         tx.run("INSERT INTO oap.idp_endpoints (idp_id, is_slo, binding, location) VALUES (:i, false, 0, 'https://a/sso')",
                i=iid)
     pv = {"entityid": "https://idp.r93src.test", "name": "R93 src", "certs": [(0, OTHER)],
