@@ -78,7 +78,7 @@ def read_only_open(endpoint):
 
 def read_only_open_when(allowed, why):
     """A route R44 allows while read_only is on for one use only: X-28, only to replace Core's or Entries' own key as R115 (3)
-    says. `allowed(request)` marks the request so the route decides that use from its body, and refuses every other use with
+    says; the package routes R115 (3) marks 'open', only for the sealed packages the two sealed records list (D.4150). `allowed(request)` marks the request so the route decides that use from its body, and refuses every other use with
     read_only's own answer."""
     def mark(endpoint):
         endpoint.oap_read_only_only = (allowed, why)
@@ -139,6 +139,20 @@ def _packages_under_lock(request):
 
 PACKAGES_UNDER_LOCK = (_packages_under_lock, "only the sealed Core, Entries and OAP packages the Host's checked list of the "
                                              "two sealed records names; the route refuses every other use")
+
+
+def _packages_under_read_only(request):
+    """#103 R44: while read_only is on, the package routes R115 (3) marks 'open' work only for the sealed Core, Entries
+    and OAP packages the two sealed records list, with every limit and approval there, so Core can be installed on a new
+    locked, read-only LabLynx OAP (work list D.4150). Which package a request names needs its body, so the route decides
+    (applications.py _listed_under_lock) and answers every other use with read_only's own refusal."""
+    request.state.packages_under_read_only = True
+    return True
+
+
+PACKAGES_UNDER_READ_ONLY = (_packages_under_read_only, "#103 R44: only the sealed Core, Entries and OAP packages the two "
+                                                       "sealed records list; the route refuses every other use with "
+                                                       "read_only's answer")
 
 
 def _key_replacement(request):
@@ -348,7 +362,8 @@ def _read_only_refusal(request, p):
         only = getattr(getattr(request.scope.get("route"), "endpoint", None), "oap_read_only_only", None)
         if only is not None and only[0](request):
             request.state.read_only_use = True
-            return     # #103 R44: X-28 only as R115 (3)'s key replacement; the route refuses every other use
+            return     # #103 R44: X-28 only as R115 (3)'s key replacement, and the package routes only for the
+            #               sealed packages the two sealed records list (D.4150); the route refuses every other use
         raise errors.forbidden(errors.READ_ONLY_MESSAGE)
 
 

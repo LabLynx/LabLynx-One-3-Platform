@@ -3059,7 +3059,7 @@
   "probes": [
    "oap.pkg-upload"
   ],
-  "notes": "Write lock (R115 (3)): open only for sealed LabLynx Core, Entries and OAP packages at a version the two sealed records list (#111 R67 (1)); until that check is built, locked while the lock is on.",
+  "notes": "Write lock (R115 (3)): open only for sealed LabLynx Core, Entries and OAP packages at a version the two sealed records list (#111 R67 (1)). read_only (R44): allowed only for the sealed packages the two sealed records list, with every limit and approval; every other use answers read_only's 403 (D.4150).",
   "caps": [],
   "family": "PKG",
   "lock": "open"
@@ -3134,7 +3134,7 @@
   "probes": [
    "oap.pkg-approve"
   ],
-  "notes": "permissions and asks each name exactly what the package asks for: its permissions, and the sorted words of what else it asks (key:site-wide, key:act-for:team or site, runtime:node, opens:MemoryDenyWriteExecute, memory:N, tasks:N, data:stops-old). asks may be left out when the package asks nothing more (#111 R6, R21, R26, R27). Write lock (R115 (3)): open only for sealed LabLynx Core, Entries and OAP packages at a version the two sealed records list (#111 R67 (1)); until that check is built, locked while the lock is on.",
+  "notes": "permissions and asks each name exactly what the package asks for: its permissions, and the sorted words of what else it asks (key:site-wide, key:act-for:team or site, runtime:node, opens:MemoryDenyWriteExecute, memory:N, tasks:N, data:stops-old). asks may be left out when the package asks nothing more (#111 R6, R21, R26, R27). Write lock (R115 (3)): open only for sealed LabLynx Core, Entries and OAP packages at a version the two sealed records list (#111 R67 (1)); until that check is built, locked while the lock is on. read_only (R44): allowed only for the sealed packages the two sealed records list, with every limit and approval; every other use answers read_only's 403 (D.4150). Lock on or off, a package the Host's checked list names is refused (403) if it asks for a permission 3's stack record doesn't allow it (R115 (3), D.4153).",
   "caps": [],
   "family": "PKG",
   "lock": "open"
@@ -3171,7 +3171,7 @@
   "probes": [
    "oap.wanted-set"
   ],
-  "notes": "The key's scope is what the package asks for in key.act_for and an administrator approved; the apikey.create row names it, and site_wide when the package asks for a site-wide key. A live key takes the scope of the package now wanted, with its text unchanged (apikey.scope). scope, when sent, must be that scope: another answers 409, and a value that is no scope 400 (R71; #111 R21, R37). Anything the package asks that nobody approved answers 409, naming each. Write lock (R115 (3)): open only for sealed LabLynx Core, Entries and OAP packages at a version the two sealed records list (#111 R67 (1)); until that check is built, locked while the lock is on.",
+  "notes": "The key's scope is what the package asks for in key.act_for and an administrator approved; the apikey.create row names it, and site_wide when the package asks for a site-wide key. A live key takes the scope of the package now wanted, with its text unchanged (apikey.scope). scope, when sent, must be that scope: another answers 409, and a value that is no scope 400 (R71; #111 R21, R37). Anything the package asks that nobody approved answers 409, naming each. Write lock (R115 (3)): open only for sealed LabLynx Core, Entries and OAP packages at a version the two sealed records list (#111 R67 (1)); until that check is built, locked while the lock is on. read_only (R44): allowed only for the sealed packages the two sealed records list, with every limit and approval; every other use answers read_only's 403 (D.4150).",
   "caps": [],
   "family": "PKG",
   "lock": "open"
@@ -3337,7 +3337,7 @@
   "probes": [
    "oap.outside-address-approve"
   ],
-  "notes": "An application not on the record answers 404; an address its package neither names nor allows under a declared purpose answers 422 (#111 v18 R23, R24, R58 to R60). Write lock (R115 (3)): open only for sealed LabLynx Core, Entries and OAP packages at a version the two sealed records list (#111 R67 (1)); until that check is built, locked while the lock is on.",
+  "notes": "An application not on the record answers 404; an address its package neither names nor allows under a declared purpose answers 422 (#111 v18 R23, R24, R58 to R60). Write lock (R115 (3)): open only for sealed LabLynx Core, Entries and OAP packages at a version the two sealed records list (#111 R67 (1)); until that check is built, locked while the lock is on. read_only (R44): allowed only for the sealed packages the two sealed records list, with every limit and approval; every other use answers read_only's 403 (D.4150).",
   "caps": [],
   "family": "PKG",
   "lock": "open"

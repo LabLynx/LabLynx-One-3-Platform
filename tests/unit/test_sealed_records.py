@@ -298,8 +298,14 @@ def test_the_routes_catalog_entries_are_there_marked_open_and_the_code_agrees(cl
     # no other route carries the read_only mark (R44: the two sealed records' routes, the Host's checked list among them)
     marked = sorted(k for k, ep in served.items() if getattr(ep, "oap_read_only_open", False))
     assert marked == sorted((m, grants._shape(p)) for m, p in want.values() if m != "GET")
-    # R44 also allows X-28, only to replace Core's or Entries' own key as R115 (3) says (D.4119): it carries the mark for one
-    # use, never the plain one, and it is the only route that does
+    # R44 also allows X-28, only to replace Core's or Entries' own key as R115 (3) says (D.4119), and the package routes
+    # R115 (3) marks 'open', only for the listed sealed packages (D.4150): each carries the mark for one use, never the plain
+    # one, and no other route does
     only = sorted(k for k, ep in served.items() if getattr(ep, "oap_read_only_only", None) is not None)
-    assert only == [("POST", grants._shape("/api/v2/oap/application-keys"))]
-    assert served[only[0]].oap_read_only_only == deps.KEY_REPLACEMENT_UNDER_READ_ONLY
+    x28 = ("POST", grants._shape("/api/v2/oap/application-keys"))
+    pkgs = sorted(("POST", grants._shape(p)) for p in ("/api/v2/oap/packages", "/api/v2/oap/packages/{package_id}/approve"))
+    pkgs += sorted(("PUT", grants._shape(p)) for p in ("/api/v2/oap/wanted/{app}", "/api/v2/oap/outside-addresses/{app}"))
+    assert only == sorted([x28] + pkgs)
+    assert served[x28].oap_read_only_only == deps.KEY_REPLACEMENT_UNDER_READ_ONLY
+    for k in pkgs:
+        assert served[k].oap_read_only_only == deps.PACKAGES_UNDER_READ_ONLY

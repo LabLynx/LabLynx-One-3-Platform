@@ -275,6 +275,20 @@ def checked_list(tx):
     return kept if isinstance(kept, dict) and set(kept) == LIST_KEYS else None
 
 
+def allowed_permissions(tx, app):
+    """#103 R115 (3), #111 R67 (1) (c): the permissions 3's stack record allows app, when the Host's checked list (with
+    both records still approved here) names app at any version; else None (app isn't a sealed Core or Entries package of
+    this installation, or no list has been reported). Lock on or off, no such package has a permission its record
+    doesn't list (work list D.4153)."""
+    kept = checked_list(tx)
+    if kept is None or any(kept["records"].get(k) not in approved_fingerprints(tx, k) for k in KINDS):
+        return None
+    found = [e for e in kept["list"] if e.get("app") == app]
+    if not found:
+        return None
+    return sorted(set().union(*(set(e.get("permissions") or ()) for e in found)))
+
+
 def listed(tx, app, version):
     """The entry of the Host's checked list for exactly this package and version, or None. A list whose records are no
     longer both approved here lists nothing."""

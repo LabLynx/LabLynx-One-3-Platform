@@ -229,6 +229,13 @@ version. It then reports the fingerprints of both records and the exact list of 
 there. Anything that fails is reported to no one: `status` shows the reason under `sealed_records`, and the list LabLynx
 OAP holds stays as it was.
 
+The same records decide what installs (#111 R67 (1) (d)). A package the checked list names installs only at the listed
+version, and only when the SHA-256 of its sealed manifest is the listed manifest fingerprint; anything else is refused in
+the seal step, before its permissions are read or a file is unpacked. Under the Swarm driver, a runner image runs only by
+a digest 3's stack record lists, its own images or an allowed state's. An application the list doesn't name isn't part of
+a state and is judged by the record and its seal alone. When the records folder is there and its records don't hold,
+nothing is installed, and the refusal names why.
+
 ## Installed files are checked
 
 The Host checks every installed version's folder (`opt/lablynx/apps/<app>/<version>`) against the sealed package it was

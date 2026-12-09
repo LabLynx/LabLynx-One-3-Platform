@@ -31,6 +31,12 @@ NOT_DATA_WRITES = {"/api/v2/oap/session", "/api/v2/oap/session/activity",   # th
 # the access-grant routes work on a read-only installation (#103 R44, R114 (8)); tests/unit/test_access_grants.py proves it
 NOT_DATA_WRITES = NOT_DATA_WRITES | {"/api/v2/oap/access-grants", "/api/v2/oap/access-grants/{grant_id}/approval",
                                      "/api/v2/oap/access-grants/{grant_id}/end"}
+# The package routes R115 (3) marks 'open' (#103 R44, work list D.4150): read_only lets them reach their own checks, which
+# allow only the sealed packages the two sealed records list; tests/unit/test_d4150_packages_read_only.py proves the one use
+# they allow. The plain request this file sends from a person who is no site administrator is still refused (403, by the
+# route's own permission) and writes nothing.
+OWN_CHECK_UNDER_READ_ONLY = {("POST", "/api/v2/oap/packages"), ("POST", "/api/v2/oap/packages/{package_id}/approve"),
+                             ("PUT", "/api/v2/oap/wanted/{app}"), ("PUT", "/api/v2/oap/outside-addresses/{app}")}
 SAMPLE = {"kind": "experiments", "lookup": "experiments_status", "links": "experiments_links",
           "ownkind": "entries", "ownlookup": "entries_status"}     # by convertor, else by name
 
@@ -94,7 +100,10 @@ def test_every_write_route_is_refused_under_read_only_and_writes_nothing(client,
     for method, path in _write_routes(client.app):
         r = client.request(method, _concrete(path, rec), json={}, headers=world.h("alice"))
         body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
-        if r.status_code != 403 or body.get("message") != READ_ONLY:
+        if (method, path) in OWN_CHECK_UNDER_READ_ONLY:
+            if r.status_code != 403:
+                wrong.append((method, path, r.status_code, r.text[:120]))
+        elif r.status_code != 403 or body.get("message") != READ_ONLY:
             wrong.append((method, path, r.status_code, r.text[:120]))
     assert not wrong, wrong
     with pool.tx() as tx:
