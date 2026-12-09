@@ -83,7 +83,7 @@ def record(tx, p, request_id, body):
     # The person's account, sign-in, team and application session, again, in this transaction.
     still = tx.val("SELECT a.id FROM oap.application_sessions a WHERE a.id = :i AND a.user_id = :u AND :team = ANY(a.teams) "
                    "AND " + tickets._STILL_OPEN, i=p.app_session, u=p.user_id, team=p.team_id,
-                   idle=tickets.SESSION_IDLE_MINUTES, most=tickets.SESSION_MOST_HOURS)
+                   idle=tickets.SESSION_IDLE_MINUTES, most=tickets.SESSION_MOST_HOURS, **tickets.sessions_mod.live_params(tx))
     fresh = apikeys.acting_as(tx, p, p.user_id, p.team_id) if still is not None else None
     if fresh is None:
         raise errors.forbidden(REFUSED)

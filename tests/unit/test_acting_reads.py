@@ -877,7 +877,19 @@ def _twelve_hours(sealed, opened):
     sealed.age(opened, opened_at="12 hours")
 
 
+def _platform_past_idle_limit(sealed, opened):
+    """6.2 review P62-07: past the current idle limit, though the stored expires_at (from a longer limit) is still ahead."""
+    sealed.end_platform_session(opened.cookie, "last_seen_at = now() - interval '2 hours', expires_at = now() + interval '1 hour'")
+
+
+def _platform_past_total_limit(sealed, opened):
+    """6.2 review P62-07: signed in longer ago than the current total limit, expires_at still ahead."""
+    sealed.end_platform_session(opened.cookie, "created_at = now() - interval '13 hours', expires_at = now() + interval '1 hour'")
+
+
 ENDINGS = (("sign-out", _sign_out), ("single-logout", _single_logout), ("the-platform-sessions-idle-end", _platform_idle),
+           ("the-platform-session-past-its-idle-limit", _platform_past_idle_limit),
+           ("the-platform-session-past-its-total-limit", _platform_past_total_limit),
            ("the-key-revoked", _key_revoked), ("the-person-archived", _archived), ("30-minutes-with-no-use", _idle),
            ("12-hours-with-steady-use", _twelve_hours))
 
@@ -910,7 +922,8 @@ def test_use_moves_the_last_use_and_nothing_else(sealed, pool):
     opened = sealed.opened(sealed.site, "alice")
     sealed.age(opened, last_used_at="10 minutes", opened_at="1 hour")
     with pool.tx() as tx:
-        tx.run("UPDATE oap.sessions SET last_seen_at = now() - interval '2 hours', expires_at = now() + interval '1 hour' WHERE id_hash = :h",
+        # within the 15-minute idle limit: past it the platform session ends the application's (6.2 review P62-07)
+        tx.run("UPDATE oap.sessions SET last_seen_at = now() - interval '10 minutes', expires_at = now() + interval '1 hour' WHERE id_hash = :h",
                h=sessions.hash_cookie(opened.cookie))
         before = dict(tx.one("SELECT last_seen_at, expires_at FROM oap.sessions WHERE id_hash = :h", h=sessions.hash_cookie(opened.cookie)))
     was = opened.row(pool)

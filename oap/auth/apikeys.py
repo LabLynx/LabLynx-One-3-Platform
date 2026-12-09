@@ -136,8 +136,8 @@ SELECT 1 FROM oap.users u
   JOIN oap.memberships m ON m.user_id = u.id AND m.team_id = :team AND NOT m.is_archived
  WHERE u.id = :person AND u.validated AND u.archived_at IS NULL AND u.deleted_at IS NULL
    AND NOT EXISTS (SELECT 1 FROM oap.api_keys k JOIN oap.key_limits l ON l.api_key_id = k.id WHERE k.user_id = u.id)
-   AND EXISTS (SELECT 1 FROM oap.sessions s WHERE s.user_id = u.id AND s.revoked_at IS NULL AND s.expires_at > now())
-"""
+   AND EXISTS (SELECT 1 FROM oap.sessions s WHERE s.user_id = u.id AND {live})
+"""      # {live}: sessions.LIVE, the session resolve() would still accept (6.2 review P62-07)
 
 
 def acting_as(tx, key, person, team):
@@ -148,7 +148,8 @@ def acting_as(tx, key, person, team):
     person holds in the team named, and is confined to it: see only_team. A site-scope key keeps all their memberships."""
     if person < 1 or team < 1 or (key.limit["act_for_scope"] == "team" and team != key.team_id):
         return None
-    if tx.val(_MAY_BE_NAMED, person=person, team=team) is None:
+    from . import sessions
+    if tx.val(_MAY_BE_NAMED.format(live=sessions.LIVE), person=person, team=team, **sessions.live_params(tx)) is None:
         return None
     named = _principal.load(tx, person, team, api_key_id=key.api_key_id, can_write=key.can_write, via="apikey", limit=key.limit,
                             acting=True)

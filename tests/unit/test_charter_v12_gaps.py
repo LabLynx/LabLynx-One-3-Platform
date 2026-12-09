@@ -416,6 +416,28 @@ def test_a63_every_refusal_of_who_was_named_is_one_identical_answer(client, cfg,
     assert client.post(ENTRIES, json={"title": "The control, after"}, headers=cast.acting(site, "alice")).status_code == 201
 
 
+@pytest.mark.parametrize("past", ["idle", "total"])
+def test_p62_07_a_session_past_its_idle_or_total_limit_names_nobody(client, cfg, pool, world, cast, past):
+    """6.2 review P62-07: acting counts a person's session only while sessions.resolve would: not revoked, not past
+    expires_at, and within the CURRENT idle and total limits. A stored expires_at from before a limit was shortened
+    does not keep it open."""
+    a, site = cast.a, cast.key("site")
+    who = _person(pool, cfg, "p6207" + past, (a,))["id"]
+    _sign_in(pool, cfg, who, a)                                   # expires_at 12 hours on, as an older limit left it
+    assert client.post(ENTRIES, json={"title": "P62-07 control " + past},
+                       headers=cast.acting(site, who, a)).status_code == 201
+    with pool.tx() as tx:
+        if past == "idle":            # no activity for longer than the idle limit (15 minutes by default)
+            tx.run("UPDATE oap.sessions SET last_seen_at = now() - interval '2 hours' WHERE user_id = :u", u=who)
+        else:                         # signed in longer ago than the total limit (12 hours by default)
+            tx.run("UPDATE oap.sessions SET created_at = now() - interval '13 hours', last_seen_at = now() "
+                   "WHERE user_id = :u", u=who)
+    top = _top(pool)
+    r = client.post(ENTRIES, json={"title": "P62-07 refused " + past}, headers=cast.acting(site, who, a))
+    assert r.status_code == 403, r.text
+    _nothing_happened(pool, top, "P62-07 refused " + past)
+
+
 def test_a63_a_revoked_key_answers_401(client, pool, cast):
     key = cast.make("site", "revoked-key")
     assert client.post(ENTRIES, json={"title": "Before revoking"}, headers=cast.acting(key, "alice")).status_code == 201
@@ -451,7 +473,8 @@ def test_a63_acting_does_not_keep_a_session_alive(client, cfg, pool, world, cast
     cookie = _sign_in(pool, cfg, person["id"], cast.a)
     h = sessions.hash_cookie(cookie)
     with pool.tx() as tx:
-        tx.run("UPDATE oap.sessions SET last_seen_at = now() - interval '2 hours', expires_at = now() + interval '1 hour' "
+        # still within the 15-minute idle limit: past it the session names nobody (6.2 review P62-07)
+        tx.run("UPDATE oap.sessions SET last_seen_at = now() - interval '10 minutes', expires_at = now() + interval '1 hour' "
                "WHERE id_hash = :h", h=h)
         before = tx.one("SELECT expires_at, last_seen_at FROM oap.sessions WHERE id_hash = :h", h=h)
     r = client.post(ENTRIES, json={"title": "While it fades"}, headers=cast.acting(cast.key("site"), person["id"]))
