@@ -283,7 +283,7 @@ def test_the_routes_catalog_entries_are_there_marked_open_and_the_code_agrees(cl
     """R115 (3): before the first test-sealed copy the catalog has the route's entry (A123 (p), #111 A72)."""
     entries = {e["id"]: e for e in _catalog()}
     want = {"PKG-33": ("POST", BASE), "PKG-34": ("GET", BASE), "PKG-35": ("POST", BASE + "/{record_id}/approval"),
-            "PKG-36": ("POST", BASE + "/{record_id}/check")}
+            "PKG-36": ("POST", BASE + "/{record_id}/check"), "PKG-37": ("PUT", BASE + "/checked-list")}
     served = _served(client)
     from oap.api import deps
     from oap.auth import grants
@@ -295,6 +295,11 @@ def test_the_routes_catalog_entries_are_there_marked_open_and_the_code_agrees(cl
         if method != "GET":
             assert deps.route_lock(ep) == "open" and getattr(ep, "oap_lock_only", None) is None
             assert getattr(ep, "oap_read_only_open", False) is True
-    # no other route carries the read_only mark
+    # no other route carries the read_only mark (R44: the two sealed records' routes, the Host's checked list among them)
     marked = sorted(k for k, ep in served.items() if getattr(ep, "oap_read_only_open", False))
     assert marked == sorted((m, grants._shape(p)) for m, p in want.values() if m != "GET")
+    # R44 also allows X-28, only to replace Core's or Entries' own key as R115 (3) says (D.4119): it carries the mark for one
+    # use, never the plain one, and it is the only route that does
+    only = sorted(k for k, ep in served.items() if getattr(ep, "oap_read_only_only", None) is not None)
+    assert only == [("POST", grants._shape("/api/v2/oap/application-keys"))]
+    assert served[only[0]].oap_read_only_only == deps.KEY_REPLACEMENT_UNDER_READ_ONLY

@@ -22,7 +22,12 @@ NOT_DATA_WRITES = {"/api/v2/oap/session", "/api/v2/oap/session/activity",   # th
                    # the two sealed records' route (R44, R115 (3)): each checks its own permission and changes no customer
                    # record; tests/unit/test_sealed_records.py proves each works under read_only and refuses everyone else
                    "/api/v2/oap/sealed-records", "/api/v2/oap/sealed-records/{record_id}/approval",
-                   "/api/v2/oap/sealed-records/{record_id}/check"}
+                   "/api/v2/oap/sealed-records/{record_id}/check",
+                   # and the Host's checked list of them (#111 R67 (1) (c)); tests/unit/test_d4118_checked_list.py proves it
+                   "/api/v2/oap/sealed-records/checked-list"}
+# X-28 (POST /api/v2/oap/application-keys) is NOT an exception: R44 allows it only to replace Core's or Entries' own key as
+# R115 (3) says, so the plain request this file sends is still refused with read_only's answer and writes nothing, and
+# tests/unit/test_d4119_x28_read_only.py proves the one use it allows.
 # the access-grant routes work on a read-only installation (#103 R44, R114 (8)); tests/unit/test_access_grants.py proves it
 NOT_DATA_WRITES = NOT_DATA_WRITES | {"/api/v2/oap/access-grants", "/api/v2/oap/access-grants/{grant_id}/approval",
                                      "/api/v2/oap/access-grants/{grant_id}/end"}

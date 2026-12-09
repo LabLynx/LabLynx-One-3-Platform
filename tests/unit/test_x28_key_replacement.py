@@ -10,8 +10,9 @@ scope, the audit entry is saved and the key is sealed on the wanted row, so only
 alone: no key. Every other use answers the lock's 403, is a refused try and changes nothing.
 
 Whether an application is Core or Entries at a version the two sealed records list comes from the Host's checked
-list of those records (#111 R67 (1) (c)), which isn't reported yet: record.sealed_listed lists nothing, and a test here
-pins that. The tests of the replacement itself stand in for that list with monkeypatch.
+list of those records (#111 R67 (1) (c), PKG-37): until the Host reports one, record.sealed_listed lists nothing, and a
+test here pins that. The tests of the replacement itself stand in for that list with monkeypatch;
+tests/unit/test_d4118_checked_list.py proves the replacement with a real reported list.
 
 Runs against this file's own scratch database; touches no live system."""
 import os

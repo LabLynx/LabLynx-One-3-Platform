@@ -216,6 +216,19 @@ keeps each service's replicas running, and the Host's first pass checks them the
 `python -m oap_host alive` reads the same list without changing anything. It prints how many services should run
 and names each that is not running, and it exits 1 when one is not. Run it once after a planned reboot.
 
+## The two sealed records
+
+The installation's active pair of sealed records sits in the Host's records folder (`records_dir` in host.json,
+`etc/oap-host/records` unless set): `oap.json` and `oap.seal.json` for LabLynx OAP's release record, `stack.json` and
+`stack.seal.json` for 3's stack record. The approved setup puts the first pair there (#103 R93 (12)). On every pass the
+Host checks each record's format 2 seal (the statement of the record's own name, version and SHA-256, signed by a
+publisher whose entry in the publisher file says `"records": true`), that each file holds its own kind of record, and
+that the stack record has exactly one complete state whose active pair is these two records, naming this OAP record's
+version. It then reports the fingerprints of both records and the exact list of that state to LabLynx OAP (#111 R4, R67
+(1) (c), R73 (4)), and again only when the list changes. LabLynx OAP refuses the list unless both fingerprints are approved
+there. Anything that fails is reported to no one: `status` shows the reason under `sealed_records`, and the list LabLynx
+OAP holds stays as it was.
+
 ## Installed files are checked
 
 The Host checks every installed version's folder (`opt/lablynx/apps/<app>/<version>`) against the sealed package it was

@@ -169,3 +169,121 @@ def host_check(tx, actor, principal, record_id, body):
 def read_all(tx):
     """Every record handed in, newest first, with its bytes (the Host checks them; a site administrator compares them)."""
     return [_out(r, with_body=True) for r in tx.all("SELECT " + _COLS + " FROM oap.sealed_records ORDER BY id DESC")]
+
+
+# ---------------------------------------------------------------------------- the Host's checked list of the records
+# #111 R4, R67 (1) (c), R73 (4); #103 R115 (3): the Host checks each of the installation's two sealed records (LabLynx OAP's
+# release record and 3's stack record) and reports their fingerprints and the exact list of the active state they give:
+# each sealed Core and Entries package by name, version, manifest fingerprint and the permissions 3's stack record allows
+# it, and LabLynx OAP by its version. LabLynx OAP uses only that list (record.sealed_listed, record.package_listed) and
+# never a license answer. A report is taken only from the Host's key, and only when both fingerprints are approved here:
+# the first records by the person who checked the setup record (#103 R93 (12), kept as its one audit entry), a later
+# record by this route's two site administrators and the Host's own check ('accepted' above). The list is kept as one
+# value of oap.site_config, which no site setting route reads or changes (people/config.py); each report replaces it and
+# is one audit entry naming both fingerprints and the list.
+LIST_SETTING = "sealed_checked_list"
+LIST_MOST = 8
+LIST_KEYS = {"records", "list"}
+ENTRY_KEYS = {"app", "version", "manifest_fingerprint", "permissions"}
+_NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*\Z")                    # oap_host/package.py NAME
+_VERSION = re.compile(r"^\d{1,6}(\.\d{1,6}){0,3}\Z", re.ASCII)       # oap_host/package.py VERSION
+_PERMISSION = re.compile(r"^api:[a-z][a-z0-9_]*\.(read|write)\Z")  # oap_host/package.py PERMISSION
+FIRST_RECORDS_AUDIT = "setup.first_records_approved"
+
+
+def approved_fingerprints(tx, kind):
+    """The fingerprints of kind's records ('oap' or 'stack') approved on this installation: the first record, approved by
+    the person who checked the setup record (#103 R93 (12)), and each later record the route above accepted."""
+    fps = {r["fingerprint"] for r in tx.all("SELECT fingerprint FROM oap.sealed_records WHERE kind = :k "
+                                            "AND host_result = 'checked'", k=kind)}
+    for r in tx.all("SELECT detail->>:f AS fp FROM oap.audit_events WHERE category = :c",
+                    f=kind + "_fingerprint", c=FIRST_RECORDS_AUDIT):
+        if r["fp"]:
+            fps.add(r["fp"])
+    return fps
+
+
+def _bad_list(why):
+    return errors.bad("The body is {records: {oap, stack}, list: [{app, version, manifest_fingerprint, permissions}]}: %s. "
+                      "Nothing was changed." % why)
+
+
+def _entry(e):
+    from .manifest import PLATFORM
+    if not isinstance(e, dict) or set(e) != ENTRY_KEYS:
+        raise _bad_list("each entry names exactly app, version, manifest_fingerprint and permissions")
+    app, version, fp, perms = e["app"], e["version"], e["manifest_fingerprint"], e["permissions"]
+    if not isinstance(app, str) or not _NAME.match(app) or len(app) > 64:
+        raise _bad_list("app is a package name")
+    if not isinstance(version, str) or not _VERSION.match(version):
+        raise _bad_list("version is an exact version")
+    if not isinstance(perms, list) or not all(isinstance(x, str) and _PERMISSION.match(x) for x in perms) \
+            or perms != sorted(set(perms)):
+        raise _bad_list("permissions is a sorted list of names such as api:entries.write, each once")
+    if app == PLATFORM:
+        if fp is not None or perms:
+            raise _bad_list("LabLynx OAP is listed by its version alone: no manifest fingerprint, no permissions")
+    elif not isinstance(fp, str) or not _HEX64.match(fp):
+        raise _bad_list("a Core or Entries package is listed with its manifest fingerprint, 64 lowercase hex digits")
+    return {"app": app, "version": version, "manifest_fingerprint": fp, "permissions": perms}
+
+
+def report_list(tx, actor, principal, body):
+    """The Host's key only. body: {records: {oap: fingerprint, stack: fingerprint}, list: [entry, ...]}, the checked
+    list of the active state (#111 R73 (4)). Replaces the list kept before."""
+    from .manifest import PLATFORM
+    if not (principal.limit and principal.limit.get("role") == "host"):
+        raise errors.forbidden("Only LabLynx OAP Host reports the checked list of the sealed records.")
+    if not isinstance(body, dict) or set(body) != LIST_KEYS:
+        raise _bad_list("records and list, and nothing else")
+    recs, rows = body["records"], body["list"]
+    if not isinstance(recs, dict) or set(recs) != set(KINDS) or not all(isinstance(recs[k], str) and _HEX64.match(recs[k])
+                                                                         for k in KINDS):
+        raise _bad_list("records names the fingerprint of each of the two records, 64 lowercase hex digits")
+    if recs["oap"] == recs["stack"]:
+        raise _bad_list("the two records can't have the same fingerprint")
+    if not isinstance(rows, list) or not rows or len(rows) > LIST_MOST:
+        raise _bad_list("list holds 1 to %d entries" % LIST_MOST)
+    listed = [_entry(e) for e in rows]
+    if len({e["app"] for e in listed}) != len(listed):
+        raise _bad_list("the active state lists each package once")
+    if PLATFORM not in {e["app"] for e in listed}:
+        raise _bad_list("the active state lists LabLynx OAP's version")
+    for kind in KINDS:
+        if recs[kind] not in approved_fingerprints(tx, kind):
+            raise errors.conflict("The %s record %s isn't approved on this installation (#103 R93 (12), R115 (3)). Nothing "
+                                  "was changed." % (kind, recs[kind]))
+    kept = {"records": {k: recs[k] for k in KINDS}, "list": sorted(listed, key=lambda e: e["app"])}
+    text = json.dumps(kept, sort_keys=True, separators=(",", ":"))
+    was = checked_list(tx)
+    tx.run("INSERT INTO oap.site_config (name, value) VALUES (:n, :v) ON CONFLICT (name) DO UPDATE SET value = EXCLUDED.value, "
+           "is_secret = false, value_enc = NULL, updated_at = now()", n=LIST_SETTING, v=text)
+    audit.write(tx, actor, "sealed_record.checked_list", target="sealed_record", new=kept["records"]["stack"],
+                detail={**kept, "previous": was["records"] if was else None})
+    return kept
+
+
+def checked_list(tx):
+    """The Host's latest checked list, or None when it has reported none."""
+    raw = tx.val("SELECT value FROM oap.site_config WHERE name = :n AND NOT is_secret", n=LIST_SETTING)
+    if not raw:
+        return None
+    try:
+        kept = json.loads(raw)
+    except ValueError:
+        return None
+    return kept if isinstance(kept, dict) and set(kept) == LIST_KEYS else None
+
+
+def listed(tx, app, version):
+    """The entry of the Host's checked list for exactly this package and version, or None. A list whose records are no
+    longer both approved here lists nothing."""
+    kept = checked_list(tx)
+    if kept is None:
+        return None
+    if any(kept["records"].get(k) not in approved_fingerprints(tx, k) for k in KINDS):
+        return None
+    for e in kept["list"]:
+        if e.get("app") == app and e.get("version") == version:
+            return e
+    return None

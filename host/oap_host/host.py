@@ -56,6 +56,7 @@ from . import files_check as files_mod
 from . import package as pkg
 from . import provisioner as prov
 from . import store as store_mod
+from . import sealed_list as sealed_mod
 from . import units as units_mod
 from .package import Refused, parts
 from .swarm import NO_BACKUP_V1, Swarm
@@ -155,6 +156,7 @@ class Host:
         self.swarm = Swarm(self) if self.driver == "swarm" else None
         self.units = units_mod.Units(self)
         self.files = files_mod.Files(self)       # the installed files checked after installation
+        self.sealed = sealed_mod.SealedList(self)   # the checked list of the two sealed records (#111 R67 (1) (c))
         self.at = None          # the step being worked, for a reason that names it
 
     def path(self, rel):
@@ -1836,6 +1838,10 @@ class Host:
                 self.files.scheduled()              # and the schedule (host.json files_check_minutes)
             except (KeyError, TypeError, AttributeError, ValueError, OSError) as e:
                 print("the installed files could not be checked: %s" % e, file=sys.stderr)
+        try:
+            self.sealed.report()                    # #111 R4, R67 (1) (c), R73 (4): the checked list, when it changes
+        except (Away, KeyError, TypeError, AttributeError, ValueError, OSError) as e:
+            print("the checked list of the sealed records could not be reported: %s" % e, file=sys.stderr)
         self.flush()
         if not (self.state["job"] and self.state["job"].get("stuck")):
             try:
@@ -1856,7 +1862,8 @@ class Host:
         s = self.state
         platform = dict(s["platform"], version=self.platform_current()) if self.platform_current() else {}
         out = {"job": s["job"], "apps": s["apps"], "platform": platform, "pending_reports": len(s["pending"]), "units": s.get("units") or {},
-               "held": self.units.held(), "files": self.files.status()}
+               "held": self.units.held(), "files": self.files.status(),
+               "sealed_records": self.sealed.status()}
         if self.swarm is not None:
             out.update(driver="swarm", waiting=self.swarm.waiting())
         return out

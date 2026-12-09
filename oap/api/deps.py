@@ -76,6 +76,16 @@ def read_only_open(endpoint):
     return endpoint
 
 
+def read_only_open_when(allowed, why):
+    """A route R44 allows while read_only is on for one use only: X-28, only to replace Core's or Entries' own key as R115 (3)
+    says. `allowed(request)` marks the request so the route decides that use from its body, and refuses every other use with
+    read_only's own answer."""
+    def mark(endpoint):
+        endpoint.oap_read_only_only = (allowed, why)
+        return endpoint
+    return mark
+
+
 def lock_open_when(allowed, why):
     """'open' for one use only (X-28's key replacement, R115 (3); the package routes, for the sealed Core, Entries and
     LabLynx OAP packages the two sealed records list). `allowed(request)` says whether this request is that use; every
@@ -118,14 +128,19 @@ def lock_deferred(check):
     return mark
 
 
-def _not_yet(_request):
-    return False
+def _packages_under_lock(request):
+    """R115 (3): while locked, the package routes work only for sealed LabLynx Core, Entries and OAP packages at a version
+    the two sealed records for the installation list (#111 R67 (1)), from the Host's checked list of them alone
+    (packages/sealed_records.py). Which package a request names needs its body, so the route decides
+    (applications.py _listed_under_lock) and answers every other use with the lock's own refusal."""
+    request.state.packages_under_lock = True
+    return True
 
 
-# R115 (3): while locked, the package routes work only for sealed LabLynx Core, Entries and OAP packages at a version the
-# two sealed records for the installation list (#111 R67 (1)). Those records aren't held here yet, so no package route
-# passes the lock until they are.
-PACKAGES_UNDER_LOCK = (_not_yet, "the check against the two sealed records (#111 R67 (1)) isn't built")
+PACKAGES_UNDER_LOCK = (_packages_under_lock, "only the sealed Core, Entries and OAP packages the Host's checked list of the "
+                                             "two sealed records names; the route refuses every other use")
+
+
 def _key_replacement(request):
     """R115 (3): while the lock is on, X-28 goes on only as the key replacement of Core's or Entries' application
     key. Whether this request is one needs its body and the record, so the route decides (packages/record.py
@@ -135,6 +150,8 @@ def _key_replacement(request):
 
 
 KEY_REPLACEMENT_UNDER_LOCK = (_key_replacement, "only R115 (3)'s key replacement; the route refuses every other use")
+KEY_REPLACEMENT_UNDER_READ_ONLY = (_key_replacement, "#103 R44: only R115 (3)'s key replacement; the route refuses every "
+                                                     "other use with read_only's answer")
 
 
 def route_lock(endpoint):
@@ -328,6 +345,10 @@ def _read_only_refusal(request, p):
     with request.app.state.pool.tx(readonly=True) as tx:
         on = tx.val("SELECT value FROM oap.site_config WHERE name = 'read_only' AND NOT is_secret")
     if str(on or "0") in ("1", "true", "yes"):
+        only = getattr(getattr(request.scope.get("route"), "endpoint", None), "oap_read_only_only", None)
+        if only is not None and only[0](request):
+            request.state.read_only_use = True
+            return     # #103 R44: X-28 only as R115 (3)'s key replacement; the route refuses every other use
         raise errors.forbidden(errors.READ_ONLY_MESSAGE)
 
 

@@ -277,10 +277,30 @@ KEY_GONE = ("failed", "refused")
 
 def sealed_listed(tx, app, version):
     """R115 (3): whether app is a sealed LabLynx Core or Entries package at a version the installation's two sealed
-    records list. The list comes only from the Host's checked list of those records (#111 R67 (1) (c)), which the Host
-    doesn't report yet, so no application is listed and no replacement passes. The package routes wait on the same list
-    (api/deps.py PACKAGES_UNDER_LOCK)."""
-    return False
+    records list, with every permission approved for it among those 3's stack record allows. The list comes only from the
+    Host's checked list of those records (#111 R67 (1) (c), R73 (4); sealed_records.listed); LabLynx OAP itself is never
+    an application here."""
+    from . import sealed_records
+    if app == M.PLATFORM:
+        return False
+    entry = sealed_records.listed(tx, app, version)
+    return entry is not None and set(approved_for(tx, app)) <= set(entry["permissions"])
+
+
+def package_listed(tx, name, version, kind, permissions):
+    """R115 (3): while locked, a package route works only for a sealed Core, Entries or LabLynx OAP package at a version
+    the Host's checked list of the two sealed records names, and a Core or Entries package may ask only for the
+    permissions 3's stack record allows it. None when it may go on, else why not."""
+    from . import sealed_records
+    if kind not in ("application", "platform") or (kind == "platform") != (name == M.PLATFORM):
+        return "only a sealed Core, Entries or LabLynx OAP package"
+    entry = sealed_records.listed(tx, name, version)
+    if entry is None:
+        return "%s %s isn't a version the two sealed records list" % (name, version)
+    more = sorted(set(permissions or ()) - set(entry["permissions"]))
+    if more:
+        return "%s %s asks for permissions 3's stack record doesn't allow it: %s" % (name, version, ", ".join(more))
+    return None
 
 
 def replace_application_key(tx, actor, p, pepper, body):

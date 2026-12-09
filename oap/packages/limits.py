@@ -49,7 +49,9 @@ HOST_ROUTES = frozenset((("GET", "/api/v2/oap/packages"), ("GET", "/api/v2/oap/p
                          ("POST", "/api/v2/oap/store/requests/{request_id}/refusal"),
                          ("POST", "/api/v2/oap/store/requests/{request_id}/package"),
                          # a later sealed record: the Host reads it and reports its check (#103 R115 (3), #111 R67 (1) (c))
-                         ("GET", "/api/v2/oap/sealed-records"), ("POST", "/api/v2/oap/sealed-records/{record_id}/check")))
+                         ("GET", "/api/v2/oap/sealed-records"), ("POST", "/api/v2/oap/sealed-records/{record_id}/check"),
+                         # and the checked list of the two sealed records (#111 R4, R67 (1) (c), R73 (4))
+                         ("PUT", "/api/v2/oap/sealed-records/checked-list")))
 TICKET_ROUTE = ("POST", "/api/v2/oap/application-tickets/redeem")
 IDENTITY = "api:identity.read"
 # oap-vocabulary: begin record-kind - the stored kind code, which waits on Charter 7.3

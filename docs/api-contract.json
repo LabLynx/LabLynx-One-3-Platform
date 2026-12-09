@@ -3199,6 +3199,20 @@
   "caps": []
  },
  {
+  "id": "PKG-37",
+  "family": "PKG",
+  "method": "PUT",
+  "path": "/api/v2/oap/sealed-records/checked-list",
+  "summary": "Report the checked list of the installation's two sealed records",
+  "params": "",
+  "body": "records {oap, stack} (each record's fingerprint, 64 lowercase hex digits), list [{app, version, manifest_fingerprint, permissions}] (1 to 8 entries, each package once; LabLynx OAP by its version alone, with manifest_fingerprint null and no permissions; a Core or Entries package with its manifest fingerprint and the sorted permissions 3's stack record allows it); nothing else",
+  "response": "{records, list}, as kept",
+  "codes": "200,400,401,403,409",
+  "perm": "the Host's key",
+  "probes": [],
+  "caps": []
+ },
+ {
   "id": "X-32",
   "family": "X",
   "method": "GET",

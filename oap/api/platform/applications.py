@@ -30,7 +30,8 @@ from ...packages import record as R
 from ...packages import tickets as T
 from ...packages import units as U
 from ...packages import sealed_records as SRec
-from ..deps import PACKAGES_UNDER_LOCK, KEY_REPLACEMENT_UNDER_LOCK, Ctx, ctx, lock_open, lock_open_when, read_only_open, top_level
+from ..deps import (PACKAGES_UNDER_LOCK, KEY_REPLACEMENT_UNDER_LOCK, KEY_REPLACEMENT_UNDER_READ_ONLY, Ctx, ctx, lock_open,
+                    lock_open_when, read_only_open, read_only_open_when, top_level)
 
 router = APIRouter(prefix="/api/v2/oap", tags=["applications"])
 MAX_PACKAGE = 512 * 1024 * 1024
@@ -51,6 +52,37 @@ def _reader(c: Ctx):
         raise errors.forbidden("Only a site administrator or LabLynx OAP Host can read that.")
 
 
+def _lock_refusal(c: Ctx, route, why):
+    """The lock's own answer, recorded as a refused try, saying why this use isn't one R115 (3) allows."""
+    row, ev = writelock.state(c.pool, c.settings)
+    try:
+        writelock.refuse(c.pool, row, ev, route, c.actor)
+    except errors.OAPError as e:
+        e.description = why
+        raise
+
+
+def _listed_under_lock(request: Request, c: Ctx, tx, route, name, version, kind, permissions):
+    """#103 R115 (3): while the write lock is on, a package route goes on only for a sealed Core, Entries or LabLynx OAP
+    package at a version the Host's checked list of the two sealed records names (#111 R67 (1) (c), R73 (4)), asking only
+    for the permissions 3's stack record allows it. Every other use gets the lock's refusal. With the lock off, nothing."""
+    if not getattr(request.state, "packages_under_lock", False):
+        return
+    why = R.package_listed(tx, name, version, kind, permissions)
+    if why is not None:
+        _lock_refusal(c, route, "While the lock is on, this route works only for the sealed packages the two sealed "
+                                "records list: %s." % why)
+
+
+def _package_under_lock(request: Request, c: Ctx, tx, route, package_id):
+    if not getattr(request.state, "packages_under_lock", False):
+        return
+    pkg = tx.one("SELECT name, version, kind, manifest FROM oap.packages WHERE id = :i", i=package_id)
+    if pkg is None:
+        _lock_refusal(c, route, "While the lock is on, this route works only for a sealed package the two sealed records list.")
+    _listed_under_lock(request, c, tx, route, pkg["name"], pkg["version"], pkg["kind"], pkg["manifest"].get("permissions"))
+
+
 @router.post("/packages", status_code=201, summary="Upload a package (site administrator). Stored as data; only its manifest is read")
 @lock_open_when(*PACKAGES_UNDER_LOCK)
 async def upload(request: Request, c: Ctx = Depends(ctx)):
@@ -62,6 +94,9 @@ async def upload(request: Request, c: Ctx = Depends(ctx)):
 
     def keep():
         m = M.check(M.read(part.file))
+        if getattr(request.state, "packages_under_lock", False):
+            with c.pool.tx(readonly=True) as tx:
+                _listed_under_lock(request, c, tx, "POST /api/v2/oap/packages", m["name"], m["version"], m["kind"], m["permissions"])
         part.file.seek(0)
         store = store_mod.for_settings(c.settings)
         try:
@@ -99,9 +134,10 @@ def read_archive(package_id: int, c: Ctx = Depends(ctx)):
 
 @router.post("/packages/{package_id}/approve", summary="Approve exactly what a package asks for (site administrator)")
 @lock_open_when(*PACKAGES_UNDER_LOCK)
-def approve(package_id: int, c: Ctx = Depends(ctx), body: Any = Body(None)):
+def approve(package_id: int, request: Request, c: Ctx = Depends(ctx), body: Any = Body(None)):
     _administrator(c)
     with c.pool.tx() as tx:
+        _package_under_lock(request, c, tx, "POST /api/v2/oap/packages/{package_id}/approve", package_id)
         return R.approve(tx, c.actor, c.principal, package_id, body, c.settings.units_memory_mb, c.settings.base_url)
 
 
@@ -130,6 +166,12 @@ def wanted(request: Request, c: Ctx = Depends(ctx), wait: int = Query(0, ge=0, l
 def want(app: str, request: Request, c: Ctx = Depends(ctx), body: Any = Body(None)):
     _administrator(c)
     with c.pool.tx() as tx:
+        if getattr(request.state, "packages_under_lock", False):
+            package_id = body.get("package_id") if isinstance(body, dict) else None
+            if not isinstance(package_id, int) or isinstance(package_id, bool):
+                _lock_refusal(c, "PUT /api/v2/oap/wanted/{app}", "While the lock is on, this route works only for a sealed "
+                                                                 "package the two sealed records list, named by its id.")
+            _package_under_lock(request, c, tx, "PUT /api/v2/oap/wanted/{app}", package_id)
         return R.want(tx, c.actor, c.principal, request.app.state.pepper(), app, body)
 
 
@@ -150,9 +192,15 @@ def outside_addresses(c: Ctx = Depends(ctx)):
 
 @router.put("/outside-addresses/{app}", summary="Approve an outside address for an application, named by its package or under a purpose it declares (site administrator)")
 @lock_open_when(*PACKAGES_UNDER_LOCK)
-def approve_outside_address(app: str, c: Ctx = Depends(ctx), body: Any = Body(None)):
+def approve_outside_address(app: str, request: Request, c: Ctx = Depends(ctx), body: Any = Body(None)):
     _administrator(c)
     with c.pool.tx() as tx:
+        if getattr(request.state, "packages_under_lock", False):
+            row = tx.one("SELECT p.id FROM oap.wanted w JOIN oap.packages p ON p.id = w.package_id WHERE w.app = :a", a=app)
+            if row is None:
+                _lock_refusal(c, "PUT /api/v2/oap/outside-addresses/{app}", "While the lock is on, this route works only for "
+                                                                             "a sealed package the two sealed records list.")
+            _package_under_lock(request, c, tx, "PUT /api/v2/oap/outside-addresses/{app}", row["id"])
         return O.approve(tx, c.actor, c.principal, app, body, c.settings.base_url)
 
 
@@ -237,6 +285,7 @@ def host_key(request: Request, c: Ctx = Depends(ctx), body: Any = Body(None)):
 
 @router.post("/application-keys", status_code=201, summary="Make an application's key that may act for a person; its text is answered once (site administrator)")
 @lock_open_when(*KEY_REPLACEMENT_UNDER_LOCK)
+@read_only_open_when(*KEY_REPLACEMENT_UNDER_READ_ONLY)
 def application_key(request: Request, c: Ctx = Depends(ctx), body: Any = Body(None)):
     if getattr(request.state, "key_replacement", False):
         return _replace_application_key(request, c, body)
@@ -254,11 +303,15 @@ def _replace_application_key(request, c, body):
             kid = R.replace_application_key(tx, c.actor, c.principal, request.app.state.pepper(), body)
     except R.NotAReplacement as why:
         row, ev = writelock.state(c.pool, c.settings)
-        try:
-            writelock.refuse(c.pool, row, ev, "POST /api/v2/oap/application-keys", c.actor)
-        except errors.OAPError as e:
-            e.description = "While the lock is on, this route only replaces Core's or Entries' key: %s." % why
-            raise
+        if ev["locked"] or not getattr(request.state, "read_only_use", False):
+            try:
+                writelock.refuse(c.pool, row, ev, "POST /api/v2/oap/application-keys", c.actor)
+            except errors.OAPError as e:
+                e.description = "While the lock is on, this route only replaces Core's or Entries' key: %s." % why
+                raise
+        # #103 R44: read_only alone is on, so this is read_only's own answer
+        raise errors.forbidden(errors.READ_ONLY_MESSAGE, "While read_only is on, this route only replaces Core's or "
+                                                         "Entries' key: %s." % why)
     return JSONResponse({"id": kid}, status_code=201, headers={"Cache-Control": "no-store"})
 
 
@@ -407,3 +460,13 @@ def sealed_record_approve(record_id: int, c: Ctx = Depends(ctx), body: Any = Bod
 def sealed_record_check(record_id: int, c: Ctx = Depends(ctx), body: Any = Body(None)):
     with c.pool.tx() as tx:
         return SRec.host_check(tx, c.actor, c.principal, record_id, body)
+
+
+@router.put("/sealed-records/checked-list", summary="Report the checked list of the installation's two sealed records (the Host's key only)")
+@read_only_open
+@lock_open
+def sealed_records_checked_list(c: Ctx = Depends(ctx), body: Any = Body(None)):
+    """#111 R4, R67 (1) (c), R73 (4): the Host reports the fingerprints of the two sealed records it has checked and the
+    exact list of the active state they give; LabLynx OAP uses only that list (#103 R115 (3))."""
+    with c.pool.tx() as tx:
+        return SRec.report_list(tx, c.actor, c.principal, body)

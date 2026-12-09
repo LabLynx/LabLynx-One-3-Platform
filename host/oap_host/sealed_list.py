@@ -1,0 +1,186 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
+"""The Host's checked list of the installation's two sealed records (#111 R4, R67 (1) (c), R73 (4); #103 R115 (3)).
+
+Every installation of 3 has two sealed records: LabLynx OAP's release record ('oap', #111 R67 (1) (a)) and 3's stack
+record ('stack', (b)). The pair that is active sits in the Host's records folder (host.json "records_dir", by default
+etc/oap-host/records), each as two files: <kind>.json, the record's exact bytes, and <kind>.seal.json, its seal. The
+approved setup puts the first pair there before the first start (#103 R93 (12)); a later record becomes active only as
+#111 R73 (4) says. No API route reaches the folder.
+
+On every pass the Host checks both records and reports to LabLynx OAP, which uses only what is reported and never a
+license answer (PUT /api/v2/oap/sealed-records/checked-list, PKG-37):
+
+  * THE SEAL. A record is sealed in format 2, as a package is (package.py): the signature is over the statement the
+    Host builds itself from the record's own name and version and the SHA-256 of its exact bytes. The publisher's entry
+    must say "records": true; a publisher that may seal only packages can't seal a record.
+  * THE RECORD. Each is the kind its file name says, with its own name, and the stack record's active state names this
+    OAP record by its fingerprint and LabLynx OAP's version as this OAP record's.
+  * THE APPROVAL. LabLynx OAP holds the approvals (the setup record's for the first pair, #103 R93 (12); the route's two
+    site administrators for a later record, R115 (3)), and refuses a list whose fingerprints aren't approved there, so a
+    record copied into the folder without an approval lists nothing.
+
+THE LIST is the exact list of the active state (#111 R73 (4)): Core and Entries each by name, version, manifest
+fingerprint and the permissions 3's stack record allows it, and LabLynx OAP by its version. The active state is the one
+state of the stack record whose active pair is exactly these two records; a record with none, or more than one, lists
+nothing. Anything that fails is refused before anything is reported, the reason is kept in the Host's status, and the
+list LabLynx OAP holds stays as it was. A list is reported again only when it changes.
+"""
+import base64
+import hashlib
+import json
+import os
+
+from . import package as pkg
+from .package import Refused
+
+KINDS = ("oap", "stack")
+NAMES = {"oap": "lablynx-oap", "stack": "lablynx-one-stack"}
+RECORD_KINDS = {"oap": "lablynx-oap-release-record", "stack": "lablynx-one-3-stack-record"}
+ITEMS = ("core", "notebook")          # the stack record's own keys for Core and Entries (#111 R67 (1) (b))
+PLATFORM = "lablynx-oap"              # LabLynx OAP's own package name (the platform's packages/manifest.py PLATFORM)
+THIS_RECORD = "this record"           # a record can't hold its own fingerprint (#111 R73 (1))
+ROUTE = "/oap/sealed-records/checked-list"
+MAX_RECORD = 4 * 1024 * 1024
+
+
+def _read(path, most=MAX_RECORD):
+    with open(path, "rb") as fh:
+        raw = fh.read(most + 1)
+    if len(raw) > most:
+        raise Refused("records", "%s is larger than a sealed record may be" % os.path.basename(path))
+    return raw
+
+
+def check_record(kind, raw, seal_raw, publishers):
+    """The record of kind, read from its exact bytes, once its seal holds; or Refused."""
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    try:
+        record = json.loads(raw)
+    except (ValueError, UnicodeDecodeError):
+        raise Refused("records", "the %s record can't be read" % kind)
+    if not isinstance(record, dict):
+        raise Refused("records", "the %s record can't be read" % kind)
+    if record.get("kind") != RECORD_KINDS[kind] or record.get("name") != NAMES[kind]:
+        raise Refused("records", "the file for the %s record holds another kind of record" % kind)
+    try:
+        seal = json.loads(seal_raw)
+    except (ValueError, UnicodeDecodeError):
+        raise Refused("records", "the seal of the %s record can't be read" % kind)
+    if not isinstance(seal, dict) or set(seal) != set(pkg.SEAL_KEYS) or seal.get("format") != 2 \
+            or seal.get("algorithm") != "ed25519":
+        raise Refused("records", "the %s record isn't sealed in format 2, the way LabLynx OAP Host checks a record" % kind)
+    entry = publishers.get(seal.get("key_id"))
+    if entry is None:
+        raise Refused("records", "the %s record is sealed by an unknown publisher" % kind)
+    if entry.get("records") is not True:
+        raise Refused("records", "the publisher that sealed the %s record may not seal records" % kind)
+    statement = pkg.statement(record.get("name"), record.get("version"), pkg.fingerprint(raw))
+    try:
+        Ed25519PublicKey.from_public_bytes(base64.b64decode(entry["public_key"])).verify(
+            base64.b64decode(seal.get("signature") or "", validate=True), statement)
+    except (InvalidSignature, ValueError, KeyError, TypeError):
+        raise Refused("records", "the seal does not match the %s record" % kind)
+    return record
+
+
+def _active_state(stack, oap_fp):
+    states = stack.get("allowed_states")
+    if not isinstance(states, list):
+        raise Refused("records", "the stack record lists no allowed states")
+    active = [s for s in states if isinstance(s, dict) and s.get("state") == "complete"
+              and s.get("active_records") == {"oap": oap_fp, "stack": THIS_RECORD}]
+    if len(active) != 1:
+        raise Refused("records", "the stack record doesn't name exactly one complete state whose active pair is these two "
+                                 "records")
+    return active[0]
+
+
+def checked_list(oap_raw, oap, stack_raw, stack):
+    """The report for two records whose seals hold: {records: {oap, stack}, list: [...]}; or Refused."""
+    oap_fp, stack_fp = pkg.fingerprint(oap_raw), pkg.fingerprint(stack_raw)
+    state = _active_state(stack, oap_fp)
+    versions, prints = state.get("versions") or {}, state.get("packages") or {}
+    if versions.get("oap") != oap.get("version"):
+        raise Refused("records", "the stack record's active state names LabLynx OAP %s, not this OAP record's %s"
+                      % (versions.get("oap"), oap.get("version")))
+    if not any(isinstance(o, dict) and o.get("version") == oap.get("version") and o.get("release_record_fingerprint") == oap_fp
+               for o in stack.get("oap") or []):
+        raise Refused("records", "the stack record wasn't tested with this OAP record")
+    out = [{"app": PLATFORM, "version": oap["version"], "manifest_fingerprint": None, "permissions": []}]
+    packages = stack.get("packages") or {}
+    for item in ITEMS:
+        p = packages.get(item)
+        if not isinstance(p, dict):
+            raise Refused("records", "the stack record has no %s package" % item)
+        if p.get("version") != versions.get(item) or p.get("manifest_fingerprint") != prints.get(item):
+            raise Refused("records", "the stack record's %s package isn't the one its active state names" % item)
+        perms = p.get("permissions")
+        if not isinstance(perms, list) or not all(isinstance(x, str) and pkg.PERMISSION.match(x) for x in perms):
+            raise Refused("records", "the stack record doesn't list the %s package's permissions" % item)
+        if not (isinstance(p.get("name"), str) and pkg.NAME.match(p["name"]) and p["name"] != PLATFORM):
+            raise Refused("records", "the stack record's %s package has no good name" % item)
+        out.append({"app": p["name"], "version": p["version"], "manifest_fingerprint": p["manifest_fingerprint"],
+                    "permissions": sorted(set(perms))})
+    if len({e["app"] for e in out}) != len(out):
+        raise Refused("records", "the stack record names one package twice")
+    return {"records": {"oap": oap_fp, "stack": stack_fp}, "list": sorted(out, key=lambda e: e["app"])}
+
+
+def from_folder(folder, publishers):
+    """The report from the two records in folder; or Refused."""
+    raws, records = {}, {}
+    for kind in KINDS:
+        try:
+            raws[kind] = _read(os.path.join(folder, kind + ".json"))
+            seal_raw = _read(os.path.join(folder, kind + ".seal.json"), 64 * 1024)
+        except FileNotFoundError:
+            raise Refused("records", "the %s record or its seal is missing from the records folder" % kind)
+        records[kind] = check_record(kind, raws[kind], seal_raw, publishers)
+    return checked_list(raws["oap"], records["oap"], raws["stack"], records["stack"])
+
+
+def body_fingerprint(body):
+    return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+class SealedList:
+    """The Host's side: check the folder on each pass and report the list when it changes."""
+
+    def __init__(self, host):
+        self.host = host
+
+    def folder(self):
+        return self.host.path(self.host.conf.get("records_dir") or "etc/oap-host/records")
+
+    def state(self):
+        return self.host.state.setdefault("sealed_list", {})
+
+    def report(self):
+        """Check and report. Returns the report sent, or None (nothing to report, nothing changed, or refused)."""
+        st = self.state()
+        if not os.path.isdir(self.folder()):
+            st.update(result="none", reason="no records folder")
+            return None
+        try:
+            body = from_folder(self.folder(), self.host.publishers())
+        except Refused as e:
+            st.update(result="refused", reason=e.reason)
+            return None
+        fp = body_fingerprint(body)
+        if st.get("reported") == fp:
+            return None
+        import urllib.error
+        try:
+            with self.host.call("PUT", ROUTE, body) as answer:
+                answer.read()
+        except urllib.error.HTTPError as e:
+            st.update(result="refused", reason="LabLynx OAP answered %d to the checked list" % e.code)
+            return None
+        st.update(result="reported", reason="", reported=fp, records=body["records"])
+        return body
+
+    def status(self):
+        st = self.state()
+        return {k: st.get(k) for k in ("result", "reason", "records")}

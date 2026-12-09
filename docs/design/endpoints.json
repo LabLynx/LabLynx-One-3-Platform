@@ -2821,7 +2821,7 @@
   "probes": [
    "oap.application-keys"
   ],
-  "notes": "An application has one live key: a second answers 409, and changing a scope means revoking the key with KEY-03 and making another. The apikey.create row names the application, the scope and the permissions (R65). An application on the record holds what its package and approval say, and sending permissions for it answers 400. One with no package on the record holds what permissions names, which replace any named before: left out means none, they count only when a person is named, and they are never a package's approval (R65 (8)). A key made for an application on the record is sealed on its wanted row, so PKG-06 carries it to the Host's key once (R71). Write lock (R115 (3), (9)): open only for (3)'s key replacement of Core's or Entries' application key; every other use answers the lock's 403 and is a refused try. The replacement is by a site administrator in their own signed-in session, for an application approved on the record at a version the two sealed records list, after the Host's latest report since its last key says that key is missing or refused; scope, if sent, is the earlier key's, and permissions is refused. In one transaction every earlier key of the application ends, one key is made with the same scope and the application's approved permissions, the apikey.replace row is written, and the key is sealed on the wanted row so only the Host gets it (R71 (3)); the answer is {id} alone, with no key. Until the Host reports the two sealed records' checked list (#111 R67 (1) (c)) no application is listed, so every use is still refused while the lock is on.",
+  "notes": "An application has one live key: a second answers 409, and changing a scope means revoking the key with KEY-03 and making another. The apikey.create row names the application, the scope and the permissions (R65). An application on the record holds what its package and approval say, and sending permissions for it answers 400. One with no package on the record holds what permissions names, which replace any named before: left out means none, they count only when a person is named, and they are never a package's approval (R65 (8)). A key made for an application on the record is sealed on its wanted row, so PKG-06 carries it to the Host's key once (R71). Write lock (R115 (3), (9)): open only for (3)'s key replacement of Core's or Entries' application key; every other use answers the lock's 403 and is a refused try. The replacement is by a site administrator in their own signed-in session, for an application approved on the record at a version the two sealed records list, after the Host's latest report since its last key says that key is missing or refused; scope, if sent, is the earlier key's, and permissions is refused. In one transaction every earlier key of the application ends, one key is made with the same scope and the application's approved permissions, the apikey.replace row is written, and the key is sealed on the wanted row so only the Host gets it (R71 (3)); the answer is {id} alone, with no key. The versions the two sealed records list come only from the Host's checked list of them (PKG-37, #111 R67 (1) (c)); until the Host reports one, no application is listed and every use is refused while the lock is on. read_only (R44): the same, only (3)'s key replacement while read_only is on, for anyone who isn't write_exempt; every other use answers read_only's 403.",
   "caps": [],
   "family": "X",
   "lock": "open"
@@ -3696,6 +3696,22 @@
   "perm": "the Host's key",
   "probes": [],
   "notes": "The one approved route for a later 3 stack record or LabLynx OAP release record (#103 R115 (3), #111 R67 (1) (c)); PKG-33 to PKG-36 are its parts. 'checked' says the Host checked the record's seal, its approval and its matching fingerprint; the record is then accepted. Only an approved record can be reported on (409 before), once (409 after); a report naming another fingerprint answers 422 and changes nothing. Audited as sealed_record.accepted or sealed_record.refused. Write lock (R115 (3)): open. read_only (R44): allowed.",
+  "caps": [],
+  "family": "PKG",
+  "lock": "open"
+ },
+ {
+  "id": "PKG-37",
+  "method": "PUT",
+  "path": "/api/v2/oap/sealed-records/checked-list",
+  "summary": "Report the checked list of the installation's two sealed records",
+  "params": "",
+  "body": "records {oap, stack} (each record's fingerprint, 64 lowercase hex digits), list [{app, version, manifest_fingerprint, permissions}] (1 to 8 entries, each package once; LabLynx OAP by its version alone, with manifest_fingerprint null and no permissions; a Core or Entries package with its manifest fingerprint and the sorted permissions 3's stack record allows it); nothing else",
+  "response": "{records, list}, as kept",
+  "codes": "200,400,401,403,409",
+  "perm": "the Host's key",
+  "probes": [],
+  "notes": "The Host's checked list of the two sealed records (#111 R4, R67 (1) (c), R73 (4); #103 R115 (3)): the Host checks each record's seal and fingerprint and reports both fingerprints and the exact list of the active state they give. LabLynx OAP uses only that list, and never a license answer: X-28's key replacement under the write lock or read_only (R115 (3), R44) and the package routes under the write lock (PKG-01, PKG-03, PKG-06's PUT, the outside-address approval) go on only for a package and version it names, with no permission it doesn't allow. Both fingerprints must be approved here: a first record by the person who checked the setup record (#103 R93 (12), its setup.first_records_approved entry), a later record accepted through PKG-33 to PKG-36; otherwise 409 and nothing changes. Each report replaces the list kept before. Audited as sealed_record.checked_list, naming both fingerprints, the list and the fingerprints it replaced. Write lock (R115 (3)): open. read_only (R44): allowed. Changes no customer record and gives no package any permission.",
   "caps": [],
   "family": "PKG",
   "lock": "open"

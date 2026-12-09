@@ -17,6 +17,7 @@ from .. import errors, timefmt
 from ..audit import writer as audit
 from ..auth.apikeys import PEPPER_CHECK
 from ..auth.binding import NAMES as BINDING_NAMES
+from ..packages.sealed_records import LIST_SETTING as CHECKED_LIST
 from . import lastadmin
 
 # 2.x site settings by name (148, read from the answer of GET /api/v2/config on 2026-10-28).
@@ -201,6 +202,8 @@ def read_config(tx, p, cfg=None):
     for name in sorted(NAMES | set(stored)):
         if name in BINDING_NAMES or name == PEPPER_CHECK:
             continue      # sign-in binding's own state: changed only through its own acts, never as a site setting
+        if name == CHECKED_LIST:
+            continue      # the Host's checked list of the sealed records (#111 R67 (1) (c)): only the Host's report changes it
         r = stored.get(name)
         if name in SECRETS or (r is not None and r["is_secret"]):
             out[name] = ""

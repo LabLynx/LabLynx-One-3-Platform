@@ -633,9 +633,23 @@ kind, application or Host can hand a record in or approve one. Each step is in t
 fingerprint, who did it and the result. Accepting a record changes no customer record and gives no package any
 permission.
 
-**Not built in this release:** repairing Core's or another sealed application's key while locked, and installing
-packages while locked. Until they are, the package routes and `POST /api/v2/oap/application-keys` are refused while the
-lock is on.
+**The checked list of the two sealed records.** LabLynx OAP Host checks the installation's two sealed records (LabLynx
+OAP's release record and 3's stack record) on every pass and reports their fingerprints and the exact list of the active
+state they give with `PUT /api/v2/oap/sealed-records/checked-list` (#111 R67 (1) (c), R73 (4)): Core and Entries each by
+name, version, manifest fingerprint and the permissions 3's stack record allows it, and LabLynx OAP by its version. Only
+the Host's key can report it, and only when both fingerprints are approved here: the first records by the person who
+checked the setup record (#103 R93 (12)), a later record through the route above. The report is in the audit log as
+`sealed_record.checked_list`. LabLynx OAP uses only that list, and never a license, for what the lock allows:
+
+* **Repairing Core's or Entries' key while locked or read-only.** `POST /api/v2/oap/application-keys` replaces the key
+  only for an application approved at a version the list names, with no approved permission the list doesn't allow,
+  after the Host's latest report says the key is missing or refused (#103 R115 (3)). With read-only on and the lock off,
+  every other use answers the read-only message (#103 R44); a write_exempt account isn't refused by read-only.
+* **Installing or repairing packages while locked.** Uploading, approving and choosing a package, and approving its
+  outside address, go on only for a package and version the list names, asking only for permissions the list allows it.
+  Every other use answers the lock's message and is a refused try.
+
+Until the Host has reported a list, both stay refused while the lock is on.
 
 **What the lock can't do.** It doesn't stop someone who controls the server or the database.
 

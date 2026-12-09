@@ -2262,6 +2262,17 @@
    "response": "{id, kind, fingerprint, state, handed_in_by, handed_in_at, approved_by, approved_at, host_result, host_reason, host_checked_at}"
   },
   {
+   "body": "records {oap, stack} (each record's fingerprint, 64 lowercase hex digits), list [{app, version, manifest_fingerprint, permissions}] (1 to 8 entries, each package once; LabLynx OAP by its version alone, with manifest_fingerprint null and no permissions; a Core or Entries package with its manifest fingerprint and the sorted permissions 3's stack record allows it); nothing else",
+   "codes": "200,400,401,403,409",
+   "covered": true,
+   "id": "PKG-37",
+   "method": "PUT",
+   "params": "",
+   "path": "/api/v2/oap/sealed-records/checked-list",
+   "reason": null,
+   "response": "{records, list}, as kept"
+  },
+  {
    "body": "",
    "codes": "200,401",
    "covered": false,
