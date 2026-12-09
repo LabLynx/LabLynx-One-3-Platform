@@ -63,7 +63,12 @@ def attach_tag(tx, p, actor, kind, row, tag):
         allowed = tx.val("SELECT user_create_tag FROM oap.teams WHERE id = :t", t=row["team_id"])
         if not allowed and row["team_id"] not in p.admin_teams:
             raise errors.forbidden("Only team admins can create new tags in this team.")
-        tid = tx.val("INSERT INTO oap.tags (team_id, tag) VALUES (:t, :tag) RETURNING id", t=row["team_id"], tag=tag)
+        # D.4626: two requests putting the same new tag on two records at once (an import's writers) both found none;
+        # the second insert broke tags_team_tag_uq and answered 500. The loser now waits for the winner and uses its tag.
+        tid = tx.val("INSERT INTO oap.tags (team_id, tag) VALUES (:t, :tag) ON CONFLICT (team_id, tag) DO NOTHING "
+                     "RETURNING id", t=row["team_id"], tag=tag)
+        if tid is None:
+            tid = tx.val("SELECT id FROM oap.tags WHERE team_id = :t AND tag = :tag", t=row["team_id"], tag=tag)
     n = tx.run("INSERT INTO oap.record_tags (rid, tag_id) VALUES (:rid, :tid) ON CONFLICT DO NOTHING",
                rid=row["rid"], tid=tid)
     if n:

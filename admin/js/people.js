@@ -2,6 +2,7 @@
 // Copyright (c) 2026 LabLynx, Inc.
 import { call } from './api.js';
 import { attempt, button, confirm, rowButton, dateText, field, formArea, h, save, say, table } from './ui.js';
+import { joinable, shown } from './teampick.js';
 
 const PAGE = 100;
 
@@ -64,7 +65,7 @@ export async function people(el) {
     const first = h('input', { type: 'text', required: true, autocomplete: 'off' });
     const last = h('input', { type: 'text', required: true, autocomplete: 'off' });
     const email = h('input', { type: 'email', required: true, autocomplete: 'off' });
-    const team = h('select', null, teams.filter((t) => !t.archived).map((t) => h('option', { value: t.id }, t.name)));
+    const team = h('select', null, joinable(teams).map((t) => h('option', { value: t.id }, t.name)));
     const lead = h('input', { type: 'checkbox' });
     area.open(h('form', { onsubmit: (e) => {
       e.preventDefault();
@@ -128,7 +129,7 @@ export async function people(el) {
           : rowButton('Archive', `in ${t.name}`, () => flag(t, 'is_archived', 1, 'Membership archived.'), { write: true }),
         rowButton('Remove', `from ${t.name}`, () => remove(t), { class: 'danger', write: true })) },
     ];
-    const free = teams.filter((t) => !person.teams.some((m) => m.id === t.id));
+    const free = shown(teams).filter((t) => !person.teams.some((m) => m.id === t.id));
     const pick = h('select', null, free.map((t) => h('option', { value: t.id }, t.name)));
     const form = h('form', { onsubmit: (e) => {
       e.preventDefault();

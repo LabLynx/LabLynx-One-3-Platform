@@ -3,6 +3,7 @@
 import { call } from './api.js';
 import { attempt, button, confirm, dateText, rowButton, field, formArea, h, save, say, table } from './ui.js';
 import { configForm } from './settings.js';
+import { shown } from './teampick.js';
 
 const ATTRIBUTES = [['email_attr', 'Email attribute'], ['fname_attr', 'First name attribute'], ['lname_attr', 'Last name attribute'], ['team_attr', 'Team attribute']];
 
@@ -11,7 +12,11 @@ const ATTRIBUTES = [['email_attr', 'Email attribute'], ['fname_attr', 'First nam
 async function newPeople() {
   const [conf, teams] = await Promise.all([call('GET', '/config'), call('GET', '/oap/teams')]);
   const current = conf.saml_team_default === null || conf.saml_team_default === undefined ? '' : String(conf.saml_team_default);
-  const choices = teams.map((t) => [String(t.id), `${t.name} (team ${t.id}${t.archived ? ', archived: nobody joins it' : ''})`]);
+  // a hidden team is not offered (#1 R45, D.4627); a stored one is still shown as it is, labeled hidden
+  const offered = shown(teams);
+  const stored = teams.find((t) => String(t.id) === current && !offered.includes(t));
+  const choices = offered.map((t) => [String(t.id), `${t.name} (team ${t.id}${t.archived ? ', archived: nobody joins it' : ''})`]);
+  if (stored) choices.unshift([current, `${stored.name} (team ${stored.id}, hidden)`]);
   if (!choices.some(([v]) => v === current)) choices.unshift([current, current ? `${current}: no such team` : 'No team chosen']);
   const groups = [['New people', [
     { name: 'saml_user_default', label: 'Make an account for a person who signs in without one', kind: 'check',
