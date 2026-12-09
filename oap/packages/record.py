@@ -118,6 +118,11 @@ def approve(tx, actor, p, package_id, body, units_memory_mb=4096, base_url=None)
     also = (body or {}).get("asks", []) if isinstance(body, dict) else []
     if not isinstance(also, list) or sorted(map(str, also)) != more:
         raise M.refuse("An approval names exactly what else the package asks for, in asks: %s." % (", ".join(more) or "nothing"))
+    from . import sealed_records
+    allowed = sealed_records.allowed_permissions(tx, pkg["name"])
+    if allowed is not None and set(asked) - set(allowed):
+        raise errors.forbidden("3's stack record doesn't allow %s these permissions, so nothing was approved (#103 R115 (3)): %s."
+                               % (pkg["name"], ", ".join(sorted(set(asked) - set(allowed)))))
     left_out = outside.opened_by_first_approval(tx, actor, p, pkg, base_url)   # before this approval is on the record: the first
     ceilings = units.from_approval(tx, actor, p, pkg, body, units_memory_mb)
     row = tx.one("INSERT INTO oap.package_approvals (package_id, permissions, approved_by) VALUES (:p, CAST(:j AS jsonb), :u) "
