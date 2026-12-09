@@ -101,6 +101,9 @@ class Settings:
     site_app: str = ""
     site_address: str = ""
     site_signin_prefix: str = "/oap"   # where the front publishes the Platform on the site: the sign-in is handed back here
+    # D.4017: the path on the stack's site that a ticket for the site's application comes back to (empty: the site's root).
+    # For a site whose root is a page of its own, such as the demo's Welcome Page, with the application's ticket page elsewhere.
+    site_ticket_path: str = ""
     # The __Host- names for the session and sign-in cookies, wherever the cookie's path is /: a host to itself, or a
     # host shared only with the one named application. A browser then refuses one set by any other host. An install
     # whose cookie must carry a path keeps the plain names, and so does one whose neighbor on the host reads the plain name.
@@ -270,6 +273,7 @@ _MAP = {
     "OAP_SITE_APP": "site_app",
     "OAP_SITE_ADDRESS": "site_address",
     "OAP_SITE_SIGNIN_PREFIX": "site_signin_prefix",
+    "OAP_SITE_TICKET_PATH": "site_ticket_path",
     "OAP_ACT_WRITES_ON_LIVE_SESSION": "act_writes_on_live_session",
     "OAP_UNITS_MEMORY_MB": "units_memory_mb",
     "OAP_DATABASE_PASSWORD_FILE": "database_password_file",
@@ -335,6 +339,11 @@ def _site_rules(s):
         raise ValueError("OAP_SITE_SIGNIN_PREFIX=%r: it is a path such as /oap, with no trailing slash (or empty for the "
                          "site's root)" % s.site_signin_prefix)
     named = stack_site(s)
+    path = s.site_ticket_path or ""
+    if path and (not SIGNIN_PREFIX.fullmatch(path) or ".." in path.split("/") or not named):     # D.4017
+        raise ValueError("OAP_SITE_TICKET_PATH=%r: it is a path on the stack's site such as /eln-ai/one/ticket, with no "
+                         "trailing slash, '..', query or fragment, and only with OAP_SITE_APP and OAP_SITE_ADDRESS (or "
+                         "empty for the site's root)" % path)
     if named and named[1] != (urlparse(s.base_url).hostname or "").lower() and not s.session_cookie_host_prefix:
         raise ValueError("OAP_SITE_ADDRESS puts %s on %s, another host than this platform's own, and signing in there "
                          "needs OAP_SESSION_COOKIE_HOST_PREFIX=1" % (named[0], named[1]))
