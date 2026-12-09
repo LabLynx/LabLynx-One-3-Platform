@@ -37,7 +37,6 @@ from .package import Refused
 KINDS = ("oap", "stack")
 NAMES = {"oap": "lablynx-oap", "stack": "lablynx-one-stack"}
 RECORD_KINDS = {"oap": "lablynx-oap-release-record", "stack": "lablynx-one-3-stack-record"}
-ITEMS = ("core", "notebook")          # the stack record's own keys for Core and Entries (#111 R67 (1) (b))
 PLATFORM = "lablynx-oap"              # LabLynx OAP's own package name (the platform's packages/manifest.py PLATFORM)
 THIS_RECORD = "this record"           # a record can't hold its own fingerprint (#111 R73 (1))
 ROUTE = "/oap/sealed-records/checked-list"
@@ -110,7 +109,9 @@ def checked_list(oap_raw, oap, stack_raw, stack):
         raise Refused("records", "the stack record wasn't tested with this OAP record")
     out = [{"app": PLATFORM, "version": oap["version"], "manifest_fingerprint": None, "permissions": []}]
     packages = stack.get("packages") or {}
-    for item in ITEMS:
+    if not isinstance(prints, dict) or not prints or set(prints) != set(packages) or not set(prints) <= set(versions):
+        raise Refused("records", "the stack record's active state doesn't name exactly the packages the record holds")
+    for item in sorted(prints):        # Core's and Entries' own keys in 3's stack record (#111 R67 (1) (b))
         p = packages.get(item)
         if not isinstance(p, dict):
             raise Refused("records", "the stack record has no %s package" % item)

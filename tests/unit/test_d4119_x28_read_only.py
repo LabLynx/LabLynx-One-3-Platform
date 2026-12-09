@@ -3,7 +3,7 @@
 """X-28 while read_only is on (work list D.4119; #103 R44, R115 (3) (i), (ii)).
 
 R44: while read_only is on, LabLynx OAP refuses every write for a person who isn't write_exempt, except named routes,
-among them "X-28 only to replace Core's or the Notebook's own key as R115 (3) says". Proved here, with the write lock off:
+among them "X-28 only to replace Core's or Entries' own key as R115 (3) says". Proved here, with the write lock off:
 
   * a site administrator who isn't write_exempt replaces Core's key while read_only is on, with every limit of R115 (3):
     own signed-in session, an application approved at a version the two sealed records list, the Host's latest report

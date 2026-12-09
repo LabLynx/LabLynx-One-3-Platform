@@ -2152,6 +2152,7 @@
   "PKG-34": "Needs a sealed release record made with the sealing keys' test fixture; covered by tests/unit/test_sealed_records.py, not yet in this table.",
   "PKG-35": "Needs a sealed release record made with the sealing keys' test fixture; covered by tests/unit/test_sealed_records.py, not yet in this table.",
   "PKG-36": "Needs a sealed release record made with the sealing keys' test fixture; covered by tests/unit/test_sealed_records.py, not yet in this table.",
+  "PKG-37": "Needs the two sealed records' approval (the setup record's first records or an accepted later record) and the Host's key; covered by tests/unit/test_d4118_checked_list.py and tests/unit/test_d4118_host_sealed_list.py, not yet in this table.",
   "X-60": "Needs an account whose end date is near so a notice exists; covered by tests/unit/test_r113_standing.py, not yet in this table.",
   "X-61": "Needs an account whose end date is near so a notice exists; covered by tests/unit/test_r113_standing.py, not yet in this table.",
   "X-62": "Needs an account awaiting approval; covered by tests/unit/test_r113_refusal.py and tests/unit/test_r92_last_admin.py, not yet in this table.",

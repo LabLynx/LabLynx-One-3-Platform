@@ -63,12 +63,12 @@ def _records(oap_version="1.0.0", core_version="3.0.3", tweak=None):
     stack = {"format": 1, "kind": SL.RECORD_KINDS["stack"], "name": "lablynx-one-stack", "version": core_version,
              "packages": {"core": {"name": "lablynx-core", "version": core_version, "manifest_fingerprint": "c" * 64,
                                    "permissions": CORE_PERMS},
-                          "notebook": {"name": "lablynx-entries", "version": "3.0.3", "manifest_fingerprint": "d" * 64,
+                          "entries": {"name": "lablynx-entries", "version": "3.0.3", "manifest_fingerprint": "d" * 64,
                                        "permissions": ["api:entries.read"]}},
              "oap": [{"version": oap_version, "release_record_fingerprint": oap_fp}],
              "allowed_states": [{"order": 1, "state": "complete",
-                                 "versions": {"core": core_version, "notebook": "3.0.3", "host": "1.0.0", "oap": oap_version},
-                                 "packages": {"core": "c" * 64, "notebook": "d" * 64},
+                                 "versions": {"core": core_version, "entries": "3.0.3", "host": "1.0.0", "oap": oap_version},
+                                 "packages": {"core": "c" * 64, "entries": "d" * 64},
                                  "active_records": {"oap": oap_fp, "stack": "this record"}}]}
     if tweak:
         tweak(oap, stack)
@@ -118,6 +118,7 @@ BAD = {
     "a package the state doesn't name": "isn't the one its active state names",
     "a stack record not tested with this OAP record": "wasn't tested with this OAP record",
     "a missing seal": "missing from the records folder",
+    "a package the record holds that the state leaves out": "exactly the packages the record holds",
 }
 
 
@@ -154,6 +155,8 @@ def test_anything_wrong_lists_nothing(folder, case):
         write(*_stack_with(lambda s, fp: s["packages"]["core"].update(manifest_fingerprint="f" * 64)))
     elif case == "a stack record not tested with this OAP record":
         write(*_stack_with(lambda s, fp: s.update(oap=[{"version": "1.0.0", "release_record_fingerprint": "e" * 64}])))
+    elif case == "a package the record holds that the state leaves out":
+        write(*_stack_with(lambda s, fp: s["allowed_states"][0]["packages"].pop("entries")))
     elif case == "a missing seal":
         os.remove(os.path.join(p, "stack.seal.json"))
     with pytest.raises(Refused) as e:
