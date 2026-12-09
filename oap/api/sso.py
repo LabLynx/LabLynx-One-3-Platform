@@ -171,9 +171,45 @@ def _team_for(tx, user_id, hint=None):
                   "LIMIT 1", u=user_id)
 
 
+REFUSED_PAGE = ('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Not signed in</title></head>'
+                '<body><h1>Not signed in</h1><p>%s</p>%s<p>Nothing was signed in.</p>'
+                '<p><a href="%s">Sign in again</a></p>%s</body></html>')
+
+
+def _wants_page(request):
+    """A browser's own form post (the identity provider's answer) asks for a page; a program asks for anything."""
+    return "text/html" in (request.headers.get("accept") or "").lower()
+
+
+def _refused_page(request, e):
+    """D.4163: a refusal at the ACS, answered to a browser as a page with words meant for the person and a way on, under
+    the page policy (#103 R101). The words are the refusal's own; the reference lets an administrator find the log line."""
+    request.state.refusal_message = e.message          # kept as a refused try, as the JSON answer's handler does
+    cfg = request.app.state.settings
+    rid_ = getattr(request.state, "request_id", None)
+    hint = "<p>%s</p>" % escape(e.description) if e.description else ""
+    ref = "<p>Reference: %s</p>" % escape(str(rid_)) if rid_ else ""
+    resp = HTMLResponse(REFUSED_PAGE % (escape(e.message), hint, escape((cfg.root_path or "") + "/"), ref),
+                        status_code=e.status, headers=dict(e.headers or {}))
+    resp.headers["Content-Security-Policy"] = pagepolicy.page_policy()
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    return resp
+
+
 @router.post("/acs", summary="Receive the identity provider's assertion; set the session cookie",
              response_class=Response, responses={302: {"description": "to next"}})
 def acs(request: Request, SAMLResponse: str = Form(""), RelayState: str = Form("")):
+    """Every refusal is logged with its reason (D.4161). A browser gets it as a page (D.4163); a program gets JSON."""
+    try:
+        return _acs(request, SAMLResponse, RelayState)
+    except errors.OAPError as e:
+        if not _wants_page(request):
+            raise
+        return _refused_page(request, e)
+
+
+def _acs(request, SAMLResponse, RelayState):
     sp = _sp(request)
     pepper = _pepper(request)
     pool = request.app.state.pool
@@ -201,6 +237,8 @@ def acs(request: Request, SAMLResponse: str = Form(""), RelayState: str = Form("
         login_ = saml.read_response(sp, SAMLResponse, provider, ids)
     except saml.ProviderStatus as e:
         refused_tries.mark(request)
+        logs.security_event(request, "auth.signin.refused", "the identity provider did not sign the person in: %s"
+                            % (e.sub or e.code))                                                    # D.4161
         raise _err(e)
     except saml.SamlError as e:
         refused_tries.mark(request)      # #103 R95 (3), R108: a refused sign-in is a refused try
@@ -245,6 +283,8 @@ def acs(request: Request, SAMLResponse: str = Form(""), RelayState: str = Form("
                 team = _team_for(tx, user_id, p.get("team"))
                 if team is None:
                     refused_tries.mark(request)
+                    logs.security_event(request, "auth.signin.refused",
+                                        "account %s is not a member of any team" % user_id)          # D.4161
                     raise errors.forbidden("Your account is not a member of any team.")
                 ident = binding.identifier(tx, login_)
                 tx.run("UPDATE oap.users SET last_login_at = now() WHERE id = :u", u=user_id)
@@ -256,9 +296,13 @@ def acs(request: Request, SAMLResponse: str = Form(""), RelayState: str = Form("
                             detail={"idp": login_.idp_id, "passive": False, "identifier": bool(ident)})
     except signup.Refused as refusal:      # nothing was created: the transaction rolled back
         refused_tries.mark(request)
+        logs.security_event(request, "auth.signin.refused", "no account made: %s%s"                # D.4161
+                            % (refusal.message, (" " + refusal.hint) if refusal.hint else ""))
         raise errors.forbidden(refusal.message, refusal.hint or "")
     except binding.Refused as refusal:
         refused_tries.mark(request)
+        logs.security_event(request, "auth.signin.refused", "sign-in identity refused: %s (account %s, provider %s)"
+                            % (refusal.why, refusal.user_id, refusal.idp_id))                       # D.4161
         with pool.tx() as tx:      # the refused sign-in rolled back; its refusal is kept
             binding.write_refusal(tx, refusal, rid_)
         raise errors.forbidden(refusal.message)
