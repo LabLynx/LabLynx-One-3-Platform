@@ -266,6 +266,75 @@ def make_acting_key(tx, actor, p, pepper, body):
     return kid, key
 
 
+# ------------------------------------------------------------------------- R115 (3)'s key replacement under the lock
+class NotAReplacement(Exception):
+    """A use of X-28 while the installation write lock is on that isn't R115 (3)'s key replacement. The route refuses it
+    with the lock's own answer, and this says why."""
+
+
+KEY_GONE = ("failed", "refused")
+
+
+def sealed_listed(tx, app, version):
+    """R115 (3): whether app is a sealed LabLynx Core or Entries package at a version the installation's two sealed
+    records list. The list comes only from the Host's checked list of those records (#111 R67 (1) (c)), which the Host
+    doesn't report yet, so no application is listed and no replacement passes. The package routes wait on the same list
+    (api/deps.py PACKAGES_UNDER_LOCK)."""
+    return False
+
+
+def replace_application_key(tx, actor, p, pepper, body):
+    """X-28 while the lock is on (#103 R115 (3) (i), (ii)): a site administrator, in their own signed-in session, replaces
+    Core's or Entries' application key after the Host's latest report from this server says that key is missing or
+    refused. In this one transaction every earlier key of the application ends, one key is made with the same scope and
+    the application's approved permissions, the audit entry is saved, and the new key is sealed on the wanted row, so only
+    the Host gets it (R71 (3)). The answer is the new key's id alone: the key's text is in no answer. Anything else raises
+    NotAReplacement and changes nothing."""
+    from .sealed_records import signed_in_site_administrator
+    try:
+        signed_in_site_administrator(p)
+    except errors.OAPError:
+        raise NotAReplacement("only a site administrator in their own signed-in session replaces a key")
+    body = body if isinstance(body, dict) else {}
+    if "permissions" in body:
+        raise NotAReplacement("a replacement keeps the application's approved permissions")
+    if set(body) - {"app", "scope", "name"}:
+        raise NotAReplacement("a replacement takes app, name and scope only")
+    app, name = (str(body.get(f) or "").strip() for f in ("app", "name"))
+    if not M.NAME.match(app) or len(app) > 64 or not name:
+        raise NotAReplacement("a replacement names the application and the new key")
+    tx.run("SELECT pg_advisory_xact_lock(7031002, hashtext(:a))", a=app)
+    wanted = tx.one("SELECT w.action, w.approved_by, p.version FROM oap.wanted w JOIN oap.packages p ON p.id = w.package_id "
+                    "WHERE w.app = :a", a=app)
+    if wanted is None or wanted["action"] != "install" or wanted["approved_by"] is None:
+        raise NotAReplacement("the application isn't approved on the record")
+    if not sealed_listed(tx, app, wanted["version"]):
+        raise NotAReplacement("the application isn't Core or Entries at a version the two sealed records list")
+    was = tx.one("SELECT l.act_for_scope, k.team_id, k.created_at FROM oap.key_limits l JOIN oap.api_keys k ON k.id = l.api_key_id "
+                 "WHERE l.app = :a AND l.role = 'application' ORDER BY k.id DESC LIMIT 1", a=app)
+    if was is None:
+        raise NotAReplacement("the application has no earlier key: a first key isn't a replacement")
+    if "scope" in body and body.get("scope") != was["act_for_scope"]:
+        raise NotAReplacement("a replacement keeps the earlier key's scope")
+    said = tx.one("SELECT id, step, result, reported_at FROM oap.host_reports WHERE app = :a AND unit = '' ORDER BY id DESC LIMIT 1",
+                  a=app)
+    if said is None or said["step"] != "key" or said["result"] not in KEY_GONE or said["reported_at"] <= was["created_at"]:
+        raise NotAReplacement("the Host's latest report since the last key doesn't say this key is missing or refused")
+    ended = [r["id"] for r in tx.all(
+        "UPDATE oap.api_keys SET revoked_at = now() WHERE revoked_at IS NULL AND id IN "
+        "(SELECT api_key_id FROM oap.key_limits WHERE app = :a AND role = 'application') RETURNING id", a=app)]
+    tx.run("DELETE FROM oap.key_limits WHERE app = :a AND role = 'application'", a=app)
+    uid = _service_account(tx, actor, "app-%s@oap-service.invalid" % app, "Application", app)
+    kid, key = apikeys.create(tx, pepper, uid, was["team_id"], name, can_write=True)
+    tx.run("INSERT INTO oap.key_limits (api_key_id, role, app, act_for_scope) VALUES (:k, 'application', :a, :s)",
+           k=kid, a=app, s=was["act_for_scope"])
+    audit.write(tx, actor, "apikey.replace", target="api_key", new=name,
+                detail={"api_key_id": kid, "role": "application", "app": app, "act_for_scope": was["act_for_scope"],
+                        "ended": ended, "host_report": said["id"], "version": wanted["version"]})
+    tx.run("UPDATE oap.wanted SET app_key_sealed = :s WHERE app = :a", s=_seal_key(pepper, app, key), a=app)
+    return kid
+
+
 def want(tx, actor, p, pepper, app, body):
     """Say what should be running. The checks here are for the administrator's sake, and the Host makes them
     again, because a record is only a request."""

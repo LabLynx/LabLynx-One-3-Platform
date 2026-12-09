@@ -21,6 +21,7 @@ from starlette.concurrency import run_in_threadpool
 from ... import errors
 from ...audit import writer as audit
 from ... import settings as settings_mod
+from ... import writelock
 from ...auth import handoff, sessions
 from ...files import store as store_mod
 from ...packages import manifest as M
@@ -237,10 +238,28 @@ def host_key(request: Request, c: Ctx = Depends(ctx), body: Any = Body(None)):
 @router.post("/application-keys", status_code=201, summary="Make an application's key that may act for a person; its text is answered once (site administrator)")
 @lock_open_when(*KEY_REPLACEMENT_UNDER_LOCK)
 def application_key(request: Request, c: Ctx = Depends(ctx), body: Any = Body(None)):
+    if getattr(request.state, "key_replacement", False):
+        return _replace_application_key(request, c, body)
     _administrator(c)
     with c.pool.tx() as tx:
         kid, key = R.make_acting_key(tx, c.actor, c.principal, request.app.state.pepper(), body)
     return JSONResponse({"id": kid, "key": key}, status_code=201, headers={"Cache-Control": "no-store"})
+
+
+def _replace_application_key(request, c, body):
+    """X-28 while the installation write lock is on: R115 (3)'s key replacement, or the lock's refusal, recorded as a
+    refused try, with why. The answer holds the new key's id and never its text: only the Host gets the key (R71 (3))."""
+    try:
+        with c.pool.tx() as tx:
+            kid = R.replace_application_key(tx, c.actor, c.principal, request.app.state.pepper(), body)
+    except R.NotAReplacement as why:
+        row, ev = writelock.state(c.pool, c.settings)
+        try:
+            writelock.refuse(c.pool, row, ev, "POST /api/v2/oap/application-keys", c.actor)
+        except errors.OAPError as e:
+            e.description = "While the lock is on, this route only replaces Core's or Entries' key: %s." % why
+            raise
+    return JSONResponse({"id": kid}, status_code=201, headers={"Cache-Control": "no-store"})
 
 
 @router.post("/reports", status_code=201, summary="Report what happened (the Host's key only)")

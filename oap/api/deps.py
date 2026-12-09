@@ -126,9 +126,15 @@ def _not_yet(_request):
 # two sealed records for the installation list (#111 R67 (1)). Those records aren't held here yet, so no package route
 # passes the lock until they are.
 PACKAGES_UNDER_LOCK = (_not_yet, "the check against the two sealed records (#111 R67 (1)) isn't built")
-# R115 (3): X-28 is open only for the key replacement of Core's or Entries' application key, after the Host's
-# latest report says that key is missing or refused. That replacement isn't built, so every use of X-28 is locked.
-KEY_REPLACEMENT_UNDER_LOCK = (_not_yet, "X-28's key replacement of R115 (3) (i), (ii) isn't built")
+def _key_replacement(request):
+    """R115 (3): while the lock is on, X-28 goes on only as the key replacement of Core's or Entries' application
+    key. Whether this request is one needs its body and the record, so the route decides (packages/record.py
+    replace_application_key) and answers every other use with the lock's own refusal."""
+    request.state.key_replacement = True
+    return True
+
+
+KEY_REPLACEMENT_UNDER_LOCK = (_key_replacement, "only R115 (3)'s key replacement; the route refuses every other use")
 
 
 def route_lock(endpoint):

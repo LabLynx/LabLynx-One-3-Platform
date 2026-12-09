@@ -2207,8 +2207,8 @@
   "access": null,
   "audited": [],
   "params": "",
-  "body": "app, scope (team|site), name, permissions? (a list of names, for an application with no package)",
-  "response": "{id, key}",
+  "body": "app, scope (team|site), name, permissions? (a list of names, for an application with no package); while the write lock is on, app, name and scope? only",
+  "response": "{id, key}; while the write lock is on, the key replacement answers {id} alone, with no key",
   "codes": "201,400,401,403,409"
  },
  {

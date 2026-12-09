@@ -600,7 +600,9 @@ def test_x28_is_open_only_for_the_key_replacement(client, world):
     assert x28["lock"] == "open" and "only for" in x28["notes"]
     ep = _served(client)[("POST", "/api/v2/oap/application-keys")]
     allowed, _why = ep.oap_lock_only
-    assert allowed(None) is False          # the replacement isn't built, so every use is locked
+    # The gate hands a locked request to the route, which allows only the key replacement and answers every other use
+    # with the lock's refusal (tests/unit/test_x28_key_replacement.py).
+    assert allowed is deps.KEY_REPLACEMENT_UNDER_LOCK[0]
 
 
 def test_a_route_marked_locked_lets_no_locked_change_through(client, pool, cfg, world):

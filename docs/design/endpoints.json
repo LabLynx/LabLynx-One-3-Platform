@@ -2814,14 +2814,14 @@
   "path": "/api/v2/oap/application-keys",
   "summary": "Make an application's key that may act for a person; its text is answered once",
   "params": "",
-  "body": "app, scope (team|site), name, permissions? (a list of names, for an application with no package)",
-  "response": "{id, key}",
+  "body": "app, scope (team|site), name, permissions? (a list of names, for an application with no package); while the write lock is on, app, name and scope? only (R115 (3))",
+  "response": "{id, key}; while the write lock is on, the key replacement answers {id} alone, with no key (R115 (3))",
   "codes": "201,400,401,403,409",
   "perm": "sysadmin",
   "probes": [
    "oap.application-keys"
   ],
-  "notes": "An application has one live key: a second answers 409, and changing a scope means revoking the key with KEY-03 and making another. The apikey.create row names the application, the scope and the permissions (R65). An application on the record holds what its package and approval say, and sending permissions for it answers 400. One with no package on the record holds what permissions names, which replace any named before: left out means none, they count only when a person is named, and they are never a package's approval (R65 (8)). A key made for an application on the record is sealed on its wanted row, so PKG-06 carries it to the Host's key once (R71). Write lock (R115 (3), (9)): open only for (3)'s key replacement of Core's or Entries' application key; every other use is locked. The replacement isn't built yet, so every use is locked while the lock is on.",
+  "notes": "An application has one live key: a second answers 409, and changing a scope means revoking the key with KEY-03 and making another. The apikey.create row names the application, the scope and the permissions (R65). An application on the record holds what its package and approval say, and sending permissions for it answers 400. One with no package on the record holds what permissions names, which replace any named before: left out means none, they count only when a person is named, and they are never a package's approval (R65 (8)). A key made for an application on the record is sealed on its wanted row, so PKG-06 carries it to the Host's key once (R71). Write lock (R115 (3), (9)): open only for (3)'s key replacement of Core's or Entries' application key; every other use answers the lock's 403 and is a refused try. The replacement is by a site administrator in their own signed-in session, for an application approved on the record at a version the two sealed records list, after the Host's latest report since its last key says that key is missing or refused; scope, if sent, is the earlier key's, and permissions is refused. In one transaction every earlier key of the application ends, one key is made with the same scope and the application's approved permissions, the apikey.replace row is written, and the key is sealed on the wanted row so only the Host gets it (R71 (3)); the answer is {id} alone, with no key. Until the Host reports the two sealed records' checked list (#111 R67 (1) (c)) no application is listed, so every use is still refused while the lock is on.",
   "caps": [],
   "family": "X",
   "lock": "open"

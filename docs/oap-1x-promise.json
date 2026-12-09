@@ -70,7 +70,7 @@
    "what": "the site administrators' state in X-25"
   },
   {
-   "built": false,
+   "built": true,
    "requirement": "#103 R115 (3)",
    "what": "X-28's answer with no key for R115 (3)'s replacement"
   },
@@ -1723,7 +1723,7 @@
    "response": "{fields:[{name, records, teams:[{id, name, records}]}]}"
   },
   {
-   "body": "app, scope (team|site), name, permissions? (a list of names, for an application with no package)",
+   "body": "app, scope (team|site), name, permissions? (a list of names, for an application with no package); while the write lock is on, app, name and scope? only (R115 (3))",
    "codes": "201,400,401,403,409",
    "covered": true,
    "id": "X-28",
@@ -1731,7 +1731,7 @@
    "params": "",
    "path": "/api/v2/oap/application-keys",
    "reason": null,
-   "response": "{id, key}"
+   "response": "{id, key}; while the write lock is on, the key replacement answers {id} alone, with no key (R115 (3))"
   },
   {
    "body": "",

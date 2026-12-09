@@ -87,8 +87,16 @@ def test_the_release_is_refused_without_john_jones_s_recorded_approval_of_exactl
     assert any("not John Jones's approval" in r for r in P.release_refusals(doc, str(approval), str(promise)))
     approval.write_text(json.dumps({"approved_by": "John Jones", "approved_at": "2026-12-02",
                                     "sha256": hashlib.sha256(promise.read_bytes()).hexdigest()}))
-    left = P.release_refusals(doc, str(approval), str(promise))
-    assert left and all(r.startswith("listed change not built") for r in left)    # the approval alone isn't enough
+    assert P.release_refusals(doc, str(approval), str(promise)) == []     # every listed change is built (D.4103)
+    # The approval alone isn't enough: a listed change that isn't built still refuses the release.
+    import copy
+    unbuilt = copy.deepcopy(doc)
+    unbuilt["listed_changes"][0]["built"] = False
+    promise.write_text(P.text_of(unbuilt))
+    approval.write_text(json.dumps({"approved_by": "John Jones", "approved_at": "2026-12-02",
+                                    "sha256": hashlib.sha256(promise.read_bytes()).hexdigest()}))
+    left = P.release_refusals(unbuilt, str(approval), str(promise))
+    assert left and all(r.startswith("listed change not built") for r in left)
 
 
 def test_the_committed_list_is_what_the_catalog_and_api_give_now(built):
