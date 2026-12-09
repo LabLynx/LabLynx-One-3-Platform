@@ -89,6 +89,15 @@ def app_address(cfg, app):
     return address(web_settings(cfg), app)
 
 
+def app_path(cfg, app):
+    """D.4017: the path a ticket for this application comes back to: OAP_SITE_TICKET_PATH for the application the stack
+    names on its own site, else the root. Like the host, it comes from the stack file alone, never from a request."""
+    site = settings_mod.stack_site(cfg)
+    if site and isinstance(app, str) and app == site[0] and getattr(cfg, "site_ticket_path", ""):
+        return cfg.site_ticket_path
+    return "/"
+
+
 def _key(pepper):
     return hashlib.sha256(b"oap application ticket\0" + pepper).digest()
 

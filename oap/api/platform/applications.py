@@ -384,7 +384,7 @@ def ticket_start(request: Request, app: str = Query(..., max_length=64), state: 
     if not allowed:
         raise errors.forbidden("This application cannot ask who is signed in.")
     ticket = T.make(request.app.state.pepper(), app, c.principal.user_id, state, request.cookies.get(sessions.cookie_name(c.settings)))
-    return _bare_redirect("https://%s/#%s" % (host, urlencode({"ticket": ticket, "state": state})))
+    return _bare_redirect("https://%s%s#%s" % (host, T.app_path(c.settings, app), urlencode({"ticket": ticket, "state": state})))
 
 
 @router.post("/application-tickets/redeem", summary="An application's own key, or its act-for unit's, presents a ticket and learns who is signed in")
