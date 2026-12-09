@@ -645,9 +645,11 @@ checked the setup record (#103 R93 (12)), a later record through the route above
   only for an application approved at a version the list names, with no approved permission the list doesn't allow,
   after the Host's latest report says the key is missing or refused (#103 R115 (3)). With read-only on and the lock off,
   every other use answers the read-only message (#103 R44); a write_exempt account isn't refused by read-only.
-* **Installing or repairing packages while locked.** Uploading, approving and choosing a package, and approving its
-  outside address, go on only for a package and version the list names, asking only for permissions the list allows it.
-  Every other use answers the lock's message and is a refused try.
+* **Installing or repairing packages while locked or read-only.** Uploading, approving and choosing a package, and
+  approving its outside address, go on only for a package and version the list names, asking only for permissions the
+  list allows it. While the lock is on, every other use answers the lock's message and is a refused try; with read-only
+  on and the lock off, every other use answers the read-only message (#103 R44). So Core can be installed on a new
+  installation that is locked and read-only.
 
 Until the Host has reported a list, both stay refused while the lock is on.
 

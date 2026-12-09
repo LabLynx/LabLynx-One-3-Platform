@@ -206,7 +206,10 @@ def test_an_upload_is_refused_with_no_credentials(client):
 
 
 def test_an_upload_is_refused_on_a_read_only_installation(client, world, read_only):
-    assert upload(client, world, package("while-read-only")).status_code == READ_ONLY_REFUSED
+    # #103 R44 (work list D.4150): read_only lets the package routes through only for the sealed packages the two sealed
+    # records list (tests/unit/test_d4150_packages_read_only.py); any other package gets read_only's own answer
+    r = upload(client, world, package("while-read-only"))
+    assert r.status_code == READ_ONLY_REFUSED and "sealed records list" in r.json()["description"], r.text
 
 
 BEYOND_API = ["database", "db:read", "filesystem", "file:/etc/oap/oap.env", "network", "network:*", "root", "shell", "exec",

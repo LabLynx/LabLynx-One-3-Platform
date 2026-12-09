@@ -174,5 +174,9 @@ def test_the_read_only_gate_marks_the_request_for_the_replacement_and_only_x28_c
             pass
     assert allowed(Req) is True and Req.state.key_replacement is True and "R44" in why
     from test_write_lock import _served
-    marked = sorted(k for k, ep in _served(client).items() if getattr(ep, "oap_read_only_only", None) is not None)
-    assert marked == [("POST", X28)]
+    served = _served(client)
+    marked = sorted(k for k, ep in served.items() if getattr(ep, "oap_read_only_only", None) is not None)
+    # X-28 is the only route with the key replacement's one-use mark; the package routes carry their own (D.4150)
+    assert [k for k in marked if served[k].oap_read_only_only == deps.KEY_REPLACEMENT_UNDER_READ_ONLY] == [("POST", X28)]
+    assert all(served[k].oap_read_only_only in (deps.KEY_REPLACEMENT_UNDER_READ_ONLY, deps.PACKAGES_UNDER_READ_ONLY)
+               for k in marked)

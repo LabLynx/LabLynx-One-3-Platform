@@ -30,7 +30,8 @@ from ...packages import record as R
 from ...packages import tickets as T
 from ...packages import units as U
 from ...packages import sealed_records as SRec
-from ..deps import (PACKAGES_UNDER_LOCK, KEY_REPLACEMENT_UNDER_LOCK, KEY_REPLACEMENT_UNDER_READ_ONLY, Ctx, ctx, lock_open,
+from ..deps import (PACKAGES_UNDER_LOCK, PACKAGES_UNDER_READ_ONLY, KEY_REPLACEMENT_UNDER_LOCK,
+                    KEY_REPLACEMENT_UNDER_READ_ONLY, Ctx, ctx, lock_open,
                     lock_open_when, read_only_open, read_only_open_when, top_level)
 
 router = APIRouter(prefix="/api/v2/oap", tags=["applications"])
@@ -62,29 +63,46 @@ def _lock_refusal(c: Ctx, route, why):
         raise
 
 
+def _listing_rules(request: Request):
+    """True while the write lock (R115 (3)) or read_only (#103 R44, D.4150) limits the package routes to the listed
+    sealed packages."""
+    return bool(getattr(request.state, "packages_under_lock", False)
+                or getattr(request.state, "packages_under_read_only", False))
+
+
+def _listing_refusal(request: Request, c: Ctx, route, why):
+    """The lock's own answer while the lock is on (recorded as a refused try); otherwise read_only's own answer (R44)."""
+    if getattr(request.state, "packages_under_lock", False):
+        _lock_refusal(c, route, "While the lock is on, this route works only for the sealed packages the two sealed "
+                                "records list: %s." % why)
+    raise errors.forbidden(errors.READ_ONLY_MESSAGE, "While read_only is on, this route works only for the sealed "
+                                                     "packages the two sealed records list: %s." % why)
+
+
 def _listed_under_lock(request: Request, c: Ctx, tx, route, name, version, kind, permissions):
     """#103 R115 (3): while the write lock is on, a package route goes on only for a sealed Core, Entries or LabLynx OAP
     package at a version the Host's checked list of the two sealed records names (#111 R67 (1) (c), R73 (4)), asking only
-    for the permissions 3's stack record allows it. Every other use gets the lock's refusal. With the lock off, nothing."""
-    if not getattr(request.state, "packages_under_lock", False):
+    for the permissions 3's stack record allows it. Every other use gets the lock's refusal. #103 R44: while read_only is
+    on, the same rule, with read_only's refusal (D.4150). With both off, nothing."""
+    if not _listing_rules(request):
         return
     why = R.package_listed(tx, name, version, kind, permissions)
     if why is not None:
-        _lock_refusal(c, route, "While the lock is on, this route works only for the sealed packages the two sealed "
-                                "records list: %s." % why)
+        _listing_refusal(request, c, route, why)
 
 
 def _package_under_lock(request: Request, c: Ctx, tx, route, package_id):
-    if not getattr(request.state, "packages_under_lock", False):
+    if not _listing_rules(request):
         return
     pkg = tx.one("SELECT name, version, kind, manifest FROM oap.packages WHERE id = :i", i=package_id)
     if pkg is None:
-        _lock_refusal(c, route, "While the lock is on, this route works only for a sealed package the two sealed records list.")
+        _listing_refusal(request, c, route, "no stored package has that id")
     _listed_under_lock(request, c, tx, route, pkg["name"], pkg["version"], pkg["kind"], pkg["manifest"].get("permissions"))
 
 
 @router.post("/packages", status_code=201, summary="Upload a package (site administrator). Stored as data; only its manifest is read")
 @lock_open_when(*PACKAGES_UNDER_LOCK)
+@read_only_open_when(*PACKAGES_UNDER_READ_ONLY)
 async def upload(request: Request, c: Ctx = Depends(ctx)):
     _administrator(c)
     form = await request.form(max_files=1, max_fields=5)
@@ -94,7 +112,7 @@ async def upload(request: Request, c: Ctx = Depends(ctx)):
 
     def keep():
         m = M.check(M.read(part.file))
-        if getattr(request.state, "packages_under_lock", False):
+        if _listing_rules(request):
             with c.pool.tx(readonly=True) as tx:
                 _listed_under_lock(request, c, tx, "POST /api/v2/oap/packages", m["name"], m["version"], m["kind"], m["permissions"])
         part.file.seek(0)
@@ -134,6 +152,7 @@ def read_archive(package_id: int, c: Ctx = Depends(ctx)):
 
 @router.post("/packages/{package_id}/approve", summary="Approve exactly what a package asks for (site administrator)")
 @lock_open_when(*PACKAGES_UNDER_LOCK)
+@read_only_open_when(*PACKAGES_UNDER_READ_ONLY)
 def approve(package_id: int, request: Request, c: Ctx = Depends(ctx), body: Any = Body(None)):
     _administrator(c)
     with c.pool.tx() as tx:
@@ -163,14 +182,14 @@ def wanted(request: Request, c: Ctx = Depends(ctx), wait: int = Query(0, ge=0, l
 
 @router.put("/wanted/{app}", summary="Say which package should be running for an application (site administrator)")
 @lock_open_when(*PACKAGES_UNDER_LOCK)
+@read_only_open_when(*PACKAGES_UNDER_READ_ONLY)
 def want(app: str, request: Request, c: Ctx = Depends(ctx), body: Any = Body(None)):
     _administrator(c)
     with c.pool.tx() as tx:
-        if getattr(request.state, "packages_under_lock", False):
+        if _listing_rules(request):
             package_id = body.get("package_id") if isinstance(body, dict) else None
             if not isinstance(package_id, int) or isinstance(package_id, bool):
-                _lock_refusal(c, "PUT /api/v2/oap/wanted/{app}", "While the lock is on, this route works only for a sealed "
-                                                                 "package the two sealed records list, named by its id.")
+                _listing_refusal(request, c, "PUT /api/v2/oap/wanted/{app}", "the package must be named by its id")
             _package_under_lock(request, c, tx, "PUT /api/v2/oap/wanted/{app}", package_id)
         return R.want(tx, c.actor, c.principal, request.app.state.pepper(), app, body)
 
@@ -192,14 +211,15 @@ def outside_addresses(c: Ctx = Depends(ctx)):
 
 @router.put("/outside-addresses/{app}", summary="Approve an outside address for an application, named by its package or under a purpose it declares (site administrator)")
 @lock_open_when(*PACKAGES_UNDER_LOCK)
+@read_only_open_when(*PACKAGES_UNDER_READ_ONLY)
 def approve_outside_address(app: str, request: Request, c: Ctx = Depends(ctx), body: Any = Body(None)):
     _administrator(c)
     with c.pool.tx() as tx:
-        if getattr(request.state, "packages_under_lock", False):
+        if _listing_rules(request):
             row = tx.one("SELECT p.id FROM oap.wanted w JOIN oap.packages p ON p.id = w.package_id WHERE w.app = :a", a=app)
             if row is None:
-                _lock_refusal(c, "PUT /api/v2/oap/outside-addresses/{app}", "While the lock is on, this route works only for "
-                                                                             "a sealed package the two sealed records list.")
+                _listing_refusal(request, c, "PUT /api/v2/oap/outside-addresses/{app}", "no package is wanted for that "
+                                                                                         "application")
             _package_under_lock(request, c, tx, "PUT /api/v2/oap/outside-addresses/{app}", row["id"])
         return O.approve(tx, c.actor, c.principal, app, body, c.settings.base_url)
 
