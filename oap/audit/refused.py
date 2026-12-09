@@ -4,7 +4,8 @@
 
 WHAT IS KEPT. Every refused try to view, search, download, export or print records, and every refused sign-in, leaves one
 group in oap.refused_tries (migration 0032): who tried (a key's number, a signed-in person's number, or the source address
-when the credential is unknown), the route as its template (never the address with a record's number in it), the kind of
+when the credential is unknown: behind the front, the person's address the front forwards, believed from the front only by
+oap/proxies.py, D.4232), the route as its template (never the address with a record's number in it), the kind of
 refusal, the team named if there is one, the minute, a count and the first and last times. It never holds a secret or a
 value that was presented, search words or record contents, and a try at a record that does not exist is kept exactly as a
 try at one the person can't open (both are KIND_NOT_OPENABLE).
