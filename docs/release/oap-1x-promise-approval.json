@@ -1,0 +1,8 @@
+{
+ "approved_by": "John Jones",
+ "approved_at": "2026-12-08T18:41:00-06:00",
+ "sha256": "86c2701f4dd3fb874d1044891435a2f34f9fdf3b7d4dc1e9d3a6677c62ae8fac",
+ "file": "docs/oap-1x-promise.json",
+ "routes": 236,
+ "how": "Home task 1307, question 662: 'Approve this exact file' (#103 R91, A125)"
+}
