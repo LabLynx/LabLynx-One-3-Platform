@@ -378,7 +378,7 @@ def sealed_records_for(world):
 
 def seal_states(folder, states):
     """(folder, publishers): an OAP record and a stack record in FOLDER, sealed with a test key, whose allowed states are
-    STATES [(LabLynx OAP version, {part: "sha256:..."})], all complete, the first active."""
+    STATES [(LabLynx OAP version, {part: "sha256:..."})], all complete, the first with a plain X.Y.Z version active."""
     import base64
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
@@ -393,7 +393,9 @@ def seal_states(folder, states):
 
     def canon(obj):
         return json.dumps(obj, indent=1, sort_keys=True).encode() + b"\n"
-    first = states[0][0]
+    # the active state is the first whose version a sealed record can carry (a pre-release such as 1.0.0-rc.1 cannot)
+    act = next((i for i, (v, _p) in enumerate(states) if re.fullmatch(r"\d+\.\d+\.\d+", v)), 0)
+    first = states[act][0]
     oap = {"format": 1, "kind": SL.RECORD_KINDS["oap"], "name": "lablynx-oap", "version": first, "images": {}}
     oap_raw = canon(oap)
     oap_fp = pkg.fingerprint(oap_raw)
@@ -403,7 +405,7 @@ def seal_states(folder, states):
                         "versions": {"core": "3.0.3", "entries": "3.0.3", "oap": version},
                         "packages": {"core": "c" * 64, "entries": "d" * 64},
                         "images": {p: {"digest": d} for p, d in parts.items()},
-                        "active_records": {"oap": oap_fp, "stack": SL.THIS_RECORD} if i == 0 else
+                        "active_records": {"oap": oap_fp, "stack": SL.THIS_RECORD} if i == act else
                         {"oap": "%064x" % (i + 1), "stack": "%064x" % (i + 100)}})
     stack = {"format": 1, "kind": SL.RECORD_KINDS["stack"], "name": "lablynx-one-stack", "version": "3.0.3",
              "packages": {"core": {"name": "lablynx-core", "version": "3.0.3", "manifest_fingerprint": "c" * 64,
