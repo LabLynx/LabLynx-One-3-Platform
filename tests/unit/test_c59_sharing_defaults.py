@@ -108,6 +108,26 @@ def test_a_persons_default_of_a_wide_level_makes_a_team_record_while_it_is_off(c
             tx.run("UPDATE oap.users SET default_read_base = 30, default_write_base = 20 WHERE id = :u", u=world.users["alice"])
 
 
+def test_a_templates_default_of_a_wide_level_makes_a_team_record_while_it_is_off(client, world, pool, off):
+    """D.4117 (C59 (b)): the template's targets reach a new record through the same narrowing as a person's default, and
+    were untested: a template whose targets are 'anyone with the link' (read) and 'every connected user' (write) makes a
+    record only the team reaches while both levels are off."""
+    h = world.h("admin")
+    r = client.post("/api/v2/experiments_templates", json={"title": "C59 wide template"}, headers=h)
+    assert r.status_code == 201, r.text
+    tid = int(r.headers["location"].rstrip("/").rsplit("/", 1)[-1])
+    with pool.tx() as tx:
+        tx.run("UPDATE oap.records SET canread_target = CAST(:r AS jsonb), canwrite_target = CAST(:w AS jsonb) "
+               "WHERE kind_id = 3 AND id = :i", i=tid,
+               r=json.dumps({"base": 50, "teams": [], "users": [], "teamgroups": []}),
+               w=json.dumps({"base": 40, "teams": [], "users": [], "teamgroups": []}))
+    r = client.post("/api/v2/experiments", json={"title": "from the wide template", "template": tid}, headers=h)
+    assert r.status_code == 201, r.text
+    e = client.get(r.headers["location"], headers=h).json()
+    assert (e["canread_base"], e["canwrite_base"]) == (30, 30)
+    assert client.get("/api/v2/experiments/%d" % e["id"], headers=world.h("bea")).status_code in (403, 404)
+
+
 def test_the_default_is_kept_when_the_level_is_on(client, world, pool):
     with pool.tx() as tx:
         tx.run("UPDATE oap.users SET default_read_base = 40 WHERE id = :u", u=world.users["alice"])

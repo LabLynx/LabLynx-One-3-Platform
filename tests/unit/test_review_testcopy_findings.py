@@ -69,10 +69,25 @@ def test_f001_a_refresh_leaves_a_hand_made_or_another_sources_provider_alone(poo
         tx.run("DELETE FROM oap.idp_sources WHERE id IN (:a, :b)", a=s1, b=s2)
 
 
-def test_f001_first_start_enables_nothing_from_a_federation_aggregate(pool, world, logs):
+@pytest.fixture
+def first_start_pool(base_params):
+    """A database of its own, with no provider yet: first start is what this test proves, so it never shares the module's
+    database (where another test may already have made a provider) and never skips (security findings N-3, release
+    row 6.1: a required test fails instead of skipping)."""
+    from oap import db
+    from oap.db import scratch
+    with scratch.scratch(base_params, suffix="f001fs%d" % os.getpid()) as name:
+        p = db.Pool(scratch.params_for(base_params, name), size=2)
+        try:
+            yield p
+        finally:
+            p.close()
+
+
+def test_f001_first_start_enables_nothing_from_a_federation_aggregate(first_start_pool, logs):
+    pool = first_start_pool
     with pool.tx(readonly=True) as tx:
-        if tx.val("SELECT 1 FROM oap.idps"):
-            pytest.skip("this module's database already has a provider")
+        assert not tx.val("SELECT 1 FROM oap.idps"), "a new database has no identity provider"
     agg = _doc(_entity("https://a.agg.f001.test/idp", CERT, "https://a.agg.f001.test/sso"),
                _entity("https://b.agg.f001.test/idp", CERT, "https://b.agg.f001.test/sso"))
     url = "https://agg.f001.test/metadata.xml"
