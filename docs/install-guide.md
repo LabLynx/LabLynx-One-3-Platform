@@ -49,6 +49,13 @@ set by any other host, and the platform reads only those names. It will not star
 or with an `OAP_BASE_URL` that is not https, and it will not start with this off beside the named application. Turning it
 on signs everyone out once. An install whose cookie must carry a path keeps the plain names.
 
+**A release installation always uses the `__Host-` names.** On an installation with a setup record
+(`OAP_SETUP_RECORD_FILE`), the names are on without the setting, and the platform will not start with
+`OAP_SESSION_COOKIE_HOST_PREFIX` set off. Its cookie path is therefore `/` (set `OAP_SESSION_COOKIE_PATH=/` under a root
+path), and its `OAP_BASE_URL` is https. The release check (`tools/release/required_settings_check.py`) refuses a shipped
+file that turns the setting off. A scratch, development or test installation has no setup record and keeps the plain
+names unless it asks for the others.
+
 ### What a new server sets up for itself at start
 
 A server provisioned with only its settings and secrets has an empty database, so nobody can sign in to set it up. Three
