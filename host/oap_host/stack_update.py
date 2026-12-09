@@ -1025,15 +1025,19 @@ class SwarmDriver:
             raise Refused("%r is not a stack name" % stack)
         self.stack, self.docker, self.timeout, self.sleep = stack, docker, timeout, sleep
         self.volumes = {k: v.format(stack=stack) for k, v in self.VOLUMES.items()}
-        for k, v in sorted((volumes or {}).items()):
-            if not re.match(r"^%s_[a-z0-9][a-z0-9_.-]{0,80}$" % re.escape(stack), str(v)):
-                raise Refused("volume %s is not one of stack %s's own volumes: %s" % (k, stack, v))
-            self.volumes[k] = v
         self.apps = {}
         for short, full in sorted((apps or {}).items()):
             if not PART.match(str(short)) or not re.match(r"^[a-z0-9][a-z0-9_.-]{0,120}$", str(full)) or short in STOP_ORDER + KEPT_UP:
                 raise Refused("%r is not an application service the update can name" % short)
             self.apps[short] = full
+        for k, v in sorted((volumes or {}).items()):
+            # An application's data volume is made by the server's provisioning service, not the stack, and is named
+            # oap-app-<app>-data there (oap_host/provisioner.py, the /v1 route; D.4249, found 2026-12-09 preparing 5.7).
+            # Exactly that name is taken for an application the plan names, and for nothing else.
+            own_app = k in self.apps and str(v) == "oap-app-%s-data" % k
+            if not own_app and not re.match(r"^%s_[a-z0-9][a-z0-9_.-]{0,80}$" % re.escape(stack), str(v)):
+                raise Refused("volume %s is not one of stack %s's own volumes: %s" % (k, stack, v))
+            self.volumes[k] = v
         self._run = run or (lambda argv, **kw: subprocess.run(argv, capture_output=True, text=True, **kw))
 
     def sh(self, *argv, check=True):
