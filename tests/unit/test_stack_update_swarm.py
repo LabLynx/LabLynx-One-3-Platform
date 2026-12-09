@@ -255,3 +255,19 @@ def test_a_plan_cannot_point_the_driver_at_another_stacks_volume():
         SU.SwarmDriver(STACK, volumes={"files": "otherstack_oap-files"})
     with pytest.raises(SU.Refused):
         SU.SwarmDriver(STACK, apps={"api": "lablynxone_api"})
+
+
+def test_an_applications_provisioned_volume_is_taken_only_for_that_application():
+    """D.4249: on a server whose Host provisions through /v1, LabLynx.One's data volume is oap-app-lablynx-one-data
+    (provisioner.py), not a lablynxone_ volume. The driver takes exactly that name for the application the plan names,
+    and still refuses it for any other part, for an application the plan doesn't name, and another application's."""
+    d = SU.SwarmDriver(STACK, volumes={"lablynx-one": "oap-app-lablynx-one-data"},
+                       apps={"lablynx-one": "oap-app-lablynx-one"})
+    assert d.volumes["lablynx-one"] == "oap-app-lablynx-one-data"
+    with pytest.raises(SU.Refused):
+        SU.SwarmDriver(STACK, volumes={"lablynx-one": "oap-app-lablynx-one-data"})
+    with pytest.raises(SU.Refused):
+        SU.SwarmDriver(STACK, volumes={"files": "oap-app-files-data"}, apps={"lablynx-one": "oap-app-lablynx-one"})
+    with pytest.raises(SU.Refused):
+        SU.SwarmDriver(STACK, volumes={"lablynx-one": "oap-app-notebook-data"},
+                       apps={"lablynx-one": "oap-app-lablynx-one", "notebook": "oap-app-notebook"})
