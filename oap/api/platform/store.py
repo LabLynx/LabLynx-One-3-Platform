@@ -6,6 +6,11 @@ A site administrator asks; LabLynx OAP Host reads what is waiting and answers. N
 the Host opens every connection, with its own key, as it does for the record. A version the Host fetched and checked is
 handed in as an ordinary package, kept as data, with only its manifest read, and is then approved and installed on the
 package routes like an uploaded one.
+
+A version LabLynx sent to this installation (#111 R74) arrives the same way: the Host records its own daily read and its fetch
+of the sent version (host-requests) and answers them on the same routes. A site administrator then approves it in one step,
+Approve and install (or Approve and update), or declines it. No route accepts the mark itself: it is kept only from the
+Host's listing.
 """
 import hashlib
 import tempfile
@@ -20,6 +25,7 @@ from ...files import store as store_mod
 from ...packages import manifest as M
 from ...packages import record as R
 from ...packages import store_requests as S
+from ...packages import store_sent as SS
 from ..deps import PACKAGES_UNDER_LOCK, Ctx, ctx, lock_open_when
 from .applications import CHUNK, MAX_PACKAGE, _administrator, _is_host, _reader
 
@@ -61,7 +67,33 @@ def store_waiting(c: Ctx = Depends(ctx)):
 def store_listing(request_id: int, c: Ctx = Depends(ctx), body: Any = Body(None)):
     _host(c)
     with c.pool.tx() as tx:
-        return S.answer_listing(tx, c.actor, request_id, body)
+        return S.answer_listing(tx, c.actor, request_id, body, store_mod.for_settings(c.settings))
+
+
+@router.post("/host-requests", status_code=201,
+             summary="LabLynx OAP Host's own read of the package store, or its fetch of a version LabLynx sent (the Host's key only)")
+def store_host_request(c: Ctx = Depends(ctx), body: Any = Body(None)):
+    _host(c)
+    with c.pool.tx() as tx:
+        return JSONResponse(S.ask_by_host(tx, c.actor, body), status_code=201)
+
+
+@router.post("/sent/{sent_id}/approve", summary="Approve and install, or Approve and update, a version LabLynx sent (site administrator)")
+@lock_open_when(*PACKAGES_UNDER_LOCK)
+def store_sent_approve(sent_id: int, request: Request, c: Ctx = Depends(ctx), body: Any = Body(None)):
+    if not c.principal.is_sysadmin or not c.principal.can_write:
+        raise errors.forbidden("Only a site administrator can do that.")
+    with c.pool.tx() as tx:
+        return SS.approve_and_want(tx, c.actor, c.principal, request.app.state.pepper(), sent_id, body,
+                                   c.settings.units_memory_mb, c.settings.base_url)
+
+
+@router.post("/sent/{sent_id}/decline", summary="Decline a version LabLynx sent; nothing that runs changes (site administrator)")
+def store_sent_decline(sent_id: int, c: Ctx = Depends(ctx)):
+    if not c.principal.is_sysadmin or not c.principal.can_write:
+        raise errors.forbidden("Only a site administrator can do that.")
+    with c.pool.tx() as tx:
+        return SS.decline(tx, c.actor, c.principal, sent_id, store_mod.for_settings(c.settings))
 
 
 @router.post("/requests/{request_id}/refusal", summary="Why a request to the package store could not be done (the Host's key only)")

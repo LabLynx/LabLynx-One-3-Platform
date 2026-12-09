@@ -77,6 +77,8 @@ HOST_ROUTES = {("GET", PACKAGES), ("GET", PACKAGES + "/{package_id}"), ("GET", P
                # Reading what an administrator asked of LabLynx's package store, and answering it
                ("GET", "/api/v2/oap/store/requests"), ("POST", "/api/v2/oap/store/requests/{request_id}/listing"),
                ("POST", "/api/v2/oap/store/requests/{request_id}/refusal"), ("POST", "/api/v2/oap/store/requests/{request_id}/package"),
+               # its own daily read of the store, and its fetch of a version LabLynx sent (#111 R74 (2))
+               ("POST", "/api/v2/oap/store/host-requests"),
                # Reading a site administrator's request to check the installed files
                ("GET", "/api/v2/oap/files-check"),
                # A later sealed record: reading it and reporting the Host's check (#103 R115 (3), #111 R67 (1) (c))

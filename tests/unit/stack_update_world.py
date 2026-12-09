@@ -6,7 +6,8 @@
 stack's services, done to processes and folders on this machine, so the whole procedure runs for real offline.
 
   * VERSIONS. Each "image" is a copy of the Platform's own code (oap/) named by a digest made from its contents:
-    1.0.0 is this tree as it is; 1.0.1-test is the same with the version raised and a migration 0044 that adds a table,
+    1.0.0 is this tree as it is; 1.0.1-test is the same with the version raised and the next migration (TEST_MIGRATION, numbered
+    after the tree's newest) that adds a table,
     a column and rows; the planted failures are 1.0.1-test with one change each (see make_version).
   * SERVICES. api is uvicorn from the version's copy, answering /readyz on 127.0.0.1; worker is `oap worker`; notes is a
     small application with its own data folder, in two versions. A stopped service is a stopped process.
@@ -32,6 +33,11 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(ROOT, "host"))
 sys.path.insert(0, HERE)
 
+# The planted migrations are numbered after the newest one in this tree, so a migration added to the Platform never collides
+# with them (they were 0044 and 0045 while 0043 was the newest).
+NEXT = max(int(n[:4]) for n in os.listdir(os.path.join(ROOT, "oap", "migrations")) if re.match(r"^\d{4}_", n)) + 1
+TEST_MIGRATION = "%04d_update_test.sql" % NEXT
+FAIL_MIGRATION = "%04d_planted_failure.sql" % (NEXT + 1)
 MIGRATION_0044 = """-- 1.0.1-test only: what a later version's data change looks like (never shipped)
 CREATE TABLE oap.update_test_marker (id serial PRIMARY KEY, note text NOT NULL);
 INSERT INTO oap.update_test_marker (note) VALUES ('added by 1.0.1-test');
@@ -39,7 +45,7 @@ ALTER TABLE oap.teams ADD COLUMN update_test_col text;
 UPDATE oap.teams SET update_test_col = 'set by 1.0.1-test';
 INSERT INTO oap.site_config (name, value) VALUES ('update_test', '1.0.1-test');
 """
-MIGRATION_0045_FAILS = """-- planted failure: the data change stops part way (0044 has been applied by then)
+MIGRATION_0045_FAILS = """-- planted failure: the data change stops part way (TEST_MIGRATION has been applied by then)
 INSERT INTO oap.site_config (name, value) VALUES ('update_test_0045', 'x');
 SELECT oap.no_such_function_planted_failure();
 """

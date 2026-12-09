@@ -118,3 +118,8 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
   td[data-label]::before { content: attr(data-label) ": "; color: var(--muted); font-weight: 600; }
 }
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+/* A version LabLynx sent to this installation (#111 R74): shown first, marked, and never read as an approval. */
+.sent-part { margin: 0 0 var(--gap); padding: 12px; border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: var(--radius); background: var(--panel); }
+.sent-part h3 { font-size: 1rem; margin: 0 0 4px; }
+.badge { display: inline-block; padding: 0 6px; border-radius: var(--radius); font-size: 0.8125rem; font-weight: 600; white-space: nowrap; }
+.badge.sent { border: 1px solid var(--accent); color: var(--accent); background: transparent; }

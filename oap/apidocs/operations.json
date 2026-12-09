@@ -2763,7 +2763,7 @@
   "audited": [],
   "params": "",
   "body": "",
-  "response": "{packages: [{name, version, released, size, sha256, kind, seal, seal_reason, installed, newer}], read_at, list_request, fetches: [request]}",
+  "response": "{packages: [{name, version, released, size, sha256, kind, seal, seal_reason, installed, newer, sent_by?, sent_at?}], read_at, list_request, fetches: [request], sent: [{id, name, version, sent_by, sent_at, state (waiting|refused), reason, running, package, brand}]}",
   "codes": "200,401,403"
  },
  {
@@ -2807,7 +2807,7 @@
   "access": null,
   "audited": [],
   "params": "",
-  "body": "packages: [{name, version, released?, size?, sha256?, kind?, seal, seal_reason?, installed?, newer?}]",
+  "body": "packages: [{name, version, released?, size?, sha256?, kind?, seal, seal_reason?, installed?, newer?, sent_by?, sent_at?}]",
   "response": "request",
   "codes": "200,401,403,404,409,422"
  },
@@ -2936,6 +2936,57 @@
   "body": "fingerprint, result (checked|refused), reason? (at most 500 characters; required when refused)",
   "response": "{id, kind, fingerprint, state, handed_in_by, handed_in_at, approved_by, approved_at, host_result, host_reason, host_checked_at}",
   "codes": "200,400,401,403,404,409,422"
+ },
+ {
+  "id": "PKG-37",
+  "family": "PKG",
+  "method": "POST",
+  "path": "/api/v2/oap/store/host-requests",
+  "summary": "LabLynx OAP Host's own read of the package store, or its fetch of a version LabLynx sent",
+  "who": "the Host's key",
+  "lock": "locked",
+  "access": null,
+  "audited": [
+   "The Host's daily read of the store, unasked, and its fetch of a version the store marks as sent by LabLynx to this installation, recorded by_host and answered on PKG-28 to PKG-30 like an administrator's request."
+  ],
+  "params": "",
+  "body": "kind (list|fetch), name?, version?",
+  "response": "request {id, kind, name, version, state, by_host, requested_by, requested_at, step, reason, finished_at}",
+  "codes": "201,401,403,404,409,422"
+ },
+ {
+  "id": "PKG-38",
+  "family": "PKG",
+  "method": "POST",
+  "path": "/api/v2/oap/store/sent/{sent_id}/approve",
+  "summary": "Approve and install, or Approve and update, a version LabLynx sent",
+  "who": "sysadmin",
+  "lock": "open",
+  "access": null,
+  "audited": [
+   "Audited as store.sent.approved with the name, version, who sent it, when and the administrator."
+  ],
+  "params": "",
+  "body": "permissions, asks?",
+  "response": "{sent, approval, wanted, action (install|update)}",
+  "codes": "200,401,403,404,409,422"
+ },
+ {
+  "id": "PKG-39",
+  "family": "PKG",
+  "method": "POST",
+  "path": "/api/v2/oap/store/sent/{sent_id}/decline",
+  "summary": "Decline a version LabLynx sent; nothing that runs changes",
+  "who": "sysadmin",
+  "lock": "locked",
+  "access": null,
+  "audited": [
+   "Audited as store.sent.declined."
+  ],
+  "params": "",
+  "body": "",
+  "response": "{id, name, version, sent_by, sent_at, state, reason, package_id, decided_by, decided_at}",
+  "codes": "200,401,403,404,409"
  },
  {
   "id": "X-32",

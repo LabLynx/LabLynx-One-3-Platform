@@ -19,6 +19,7 @@ from . import limits
 from . import manifest as M
 from . import outside
 from . import store_requests
+from . import store_sent
 from . import units
 
 ACTIONS = ("install", "update", "remove", "rollback")
@@ -411,6 +412,9 @@ def _wanted_shape(tx, r, pepper):
            "approved_asks": sorted(set(approved_asks_for(tx, r["app"])) & set(M.asks(r["manifest"]))), "platform_version": RUNNING_VERSION,
            "approved_addresses": outside.for_app(tx, r["app"]), "units": units.for_host(tx, r["app"], pepper),
            "unit_ceilings": units.ceilings_for_host(tx, r["app"]), "brand": r["manifest"].get("brand")}
+    sent = store_sent.for_wanted(tx, r["package_id"])
+    if sent is not None:        # a version LabLynx sent (#111 R74 (6)): the Host reads the store again before it acts
+        row["sent"] = sent
     if pepper is not None and r["app_key_sealed"] is not None:
         row["app_key"] = unseal_key(pepper, r["app"], r["app_key_sealed"])
         row["app_key_ref"] = _sealing_ref(r["app_key_sealed"])

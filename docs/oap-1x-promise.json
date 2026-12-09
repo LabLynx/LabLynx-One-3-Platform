@@ -2138,7 +2138,7 @@
    "params": "",
    "path": "/api/v2/oap/store",
    "reason": null,
-   "response": "{packages: [{name, version, released, size, sha256, kind, seal, seal_reason, installed, newer}], read_at, list_request, fetches: [request]}"
+   "response": "{packages: [{name, version, released, size, sha256, kind, seal, seal_reason, installed, newer, sent_by?, sent_at?}], read_at, list_request, fetches: [request], sent: [{id, name, version, sent_by, sent_at, state (waiting|refused), reason, running, package, brand}]}"
   },
   {
    "body": "kind (list|fetch), name?, version?",
@@ -2163,7 +2163,7 @@
    "response": "[{id, kind, name, version}]"
   },
   {
-   "body": "packages: [{name, version, released?, size?, sha256?, kind?, seal, seal_reason?, installed?, newer?}]",
+   "body": "packages: [{name, version, released?, size?, sha256?, kind?, seal, seal_reason?, installed?, newer?, sent_by?, sent_at?}]",
    "codes": "200,401,403,404,409,422",
    "covered": true,
    "id": "PKG-28",
@@ -2260,6 +2260,39 @@
    "path": "/api/v2/oap/sealed-records/{record_id}/check",
    "reason": null,
    "response": "{id, kind, fingerprint, state, handed_in_by, handed_in_at, approved_by, approved_at, host_result, host_reason, host_checked_at}"
+  },
+  {
+   "body": "kind (list|fetch), name?, version?",
+   "codes": "201,401,403,404,409,422",
+   "covered": true,
+   "id": "PKG-37",
+   "method": "POST",
+   "params": "",
+   "path": "/api/v2/oap/store/host-requests",
+   "reason": null,
+   "response": "request {id, kind, name, version, state, by_host, requested_by, requested_at, step, reason, finished_at}"
+  },
+  {
+   "body": "permissions, asks?",
+   "codes": "200,401,403,404,409,422",
+   "covered": true,
+   "id": "PKG-38",
+   "method": "POST",
+   "params": "",
+   "path": "/api/v2/oap/store/sent/{sent_id}/approve",
+   "reason": null,
+   "response": "{sent, approval, wanted, action (install|update)}"
+  },
+  {
+   "body": "",
+   "codes": "200,401,403,404,409",
+   "covered": true,
+   "id": "PKG-39",
+   "method": "POST",
+   "params": "",
+   "path": "/api/v2/oap/store/sent/{sent_id}/decline",
+   "reason": null,
+   "response": "{id, name, version, sent_by, sent_at, state, reason, package_id, decided_by, decided_at}"
   },
   {
    "body": "",
