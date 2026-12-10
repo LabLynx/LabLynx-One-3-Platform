@@ -729,6 +729,15 @@ connections replaced is `oap_db_reconnects_total` in `/metrics`. Deciding whethe
 same however many teams and labs they have: one pass over the platform's own settings and one conversation with its
 database. LabLynx Core opens no connection to the platform's database.
 
+Nothing outside the platform needs to open its database to check what it stores. A site administrator, in their own
+signed-in session or with a site-scope key, reads the platform's storage facts at `GET /api/v2/oap/storage-facts`: the
+schema and how many tables it holds, any column whose name suggests a password or an address, which settings are stored
+sealed and that none of them keeps a plain value beside it, the triggers that protect the audit trail, how many queued jobs
+share one key, how many people hold more than one identifier from one provider, whether the Host's key appears in any
+stored key, and the newest application session's shape. With `?experiment=<id>` it also gives that experiment's UUID and
+the UUID's version. It answers names, counts and yes or no, never a stored value, hash or secret, and it changes nothing.
+Anyone else, an application acting for a person, and the Host's key are refused.
+
 ## The API reference
 
 LabLynx OAP gives its own API reference as a Swagger page, at `/api/v2/oap/api-docs` on the installation's address. Only a
