@@ -19,6 +19,7 @@ from .. import old_names
 from ...people import site as SITE
 from ...people import setup_record as SR
 from ...records import request_numbers as RN
+from ... import storage_facts as SF
 from ..deps import Ctx, ctx, lock_3a, query_dict
 from .. import lockgate
 
@@ -47,6 +48,21 @@ def patch_config(c: Ctx = Depends(ctx), body: Any = Body(None)):
             audit.write(tx, c.actor, "config.refused", target=",".join(e.names), detail={"why": "required protection"})
         raise
 
+
+
+# ------------------------------------------------------------------------------------ storage facts
+@router.get("/api/v2/oap/storage-facts", summary="What the Platform stores, as facts (#103 R85; no value is answered)")
+def storage_facts(c: Ctx = Depends(ctx), experiment: int = Query(None)):
+    if not SF.may_ask(c.principal):
+        raise errors.forbidden("Only a site administrator's own session or site-scope key may read the storage facts.")
+    with c.pool.tx(readonly=True) as tx:
+        out = SF.facts(tx, getattr(c.settings, "host_key", "") or "")
+        if experiment is not None:
+            got = SF.record_uuid(tx, experiment)
+            if got is None:
+                raise errors.not_found("There is no experiment %d." % experiment)
+            out["record_uuid"] = got
+    return out
 
 # ---------------------------------------------------------------------------------- usage report
 @router.get("/api/v2/reports", summary="Usage report")

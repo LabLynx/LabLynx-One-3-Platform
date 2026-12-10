@@ -3593,5 +3593,20 @@
   "body": "",
   "response": "the file (404 for any name the page does not use)",
   "codes": "200,401,404"
+ },
+ {
+  "id": "X-98",
+  "family": "X",
+  "method": "GET",
+  "path": "/api/v2/oap/storage-facts",
+  "summary": "The platform's own storage facts: names, counts and yes or no, never a stored value",
+  "who": "a site administrator's own session, or a site-scope key whose person is a site administrator; never acting, an application's key, a job's or the Host's key",
+  "lock": "open",
+  "access": "none",
+  "audited": [],
+  "params": "experiment (optional): an experiment's id, to read its UUID and the UUID's version",
+  "body": "",
+  "response": "{schema {name, exists, base_tables}, password_columns [table.column], ip_columns [table.column], sealed_settings [{name, plain_value_stored, sealed}], triggers {audit_events [], audit_checkpoints []}, queued_per_dedupe_key, identifiers_per_provider, host_key_stored (true|false|null), latest_application_session ({user_id, app, token_hash_bytes, has_session, has_key, teams, opened_before_last_use}|null), record_uuid ({experiment, uuid, version}, with ?experiment only)}",
+  "codes": "200,401,403,404"
  }
 ]

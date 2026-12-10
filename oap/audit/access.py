@@ -154,7 +154,7 @@ ROUTES = {
         "/api/v2/oap/identifiers/history", "/api/v2/oap/installation-write-lock", "/api/v2/oap/jobs", "/api/v2/oap/notices",
         "/api/v2/oap/outside-addresses", "/api/v2/oap/packages",
         "/api/v2/oap/packages/{package_id}", "/api/v2/oap/packages/{package_id}/archive", "/api/v2/oap/reported",
-        "/api/v2/oap/sealed-records",
+        "/api/v2/oap/sealed-records", "/api/v2/oap/storage-facts",
         "/api/v2/oap/session", "/api/v2/oap/sessions", "/api/v2/oap/site/assets/{name}", "/api/v2/oap/store",
         "/api/v2/oap/store/requests", "/api/v2/oap/teams", "/api/v2/oap/teams/{team_id}/stats",
         "/api/v2/oap/teams/{team}/identifier-rule", "/api/v2/oap/teams/{team}/member-names",
