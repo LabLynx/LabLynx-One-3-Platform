@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 LabLynx, Inc.
+import { setupPanel } from './setupstatus.js';
 import { at, call } from './api.js';
 import { attempt, button, confirm, dateText, rowButton, field, formArea, h, save, say, table } from './ui.js';
 import { configForm } from './settings.js';
@@ -211,4 +212,9 @@ export async function providers(el) {
     h('p', { class: 'lead' }, 'The identity providers people sign in through. At least one stays enabled.'),
     h('p', { class: 'lead' }, 'Other sign-in settings are left out because the platform signs in from these provider records and the server\'s own key files.'),
     h('div', { class: 'bar' }, add), area.host, list, await sources(), await newPeople());
+  // #110 R26 (D.4810): the same setup line Overview shows, from the administrators' health answer.
+  try {
+    const health = await call('GET', '/oap/health');
+    el.querySelector('h1').after(setupPanel(health.setup));
+  } catch (e) { /* the screen still works without it; Overview says Unknown */ }
 }
