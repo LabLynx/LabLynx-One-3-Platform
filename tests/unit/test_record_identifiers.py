@@ -331,10 +331,11 @@ def test_a_read_only_key_changes_nothing_and_the_preview_is_a_read(client, world
     assert client.post("/api/v2/oap/teams/%d/identifier-rule/preview" % world.teams["A"], json={}, headers=h).status_code == 200
 
 
-def test_a_lookup_answers_only_within_what_the_caller_may_read(client, world, numbered):
-    """[#123 R7] (#125, work list D.2122) Under the scope 'team' a member's lookup covers their own teams and the records
-    they may read: a value another team holds answers free to them, held to its own team and to a site administrator.
-    Under the scope 'site', one sequence for every team, the answer covers the whole site. Uniqueness is unchanged."""
+def test_a_lookup_answers_only_within_what_the_caller_may_read(client, world, pool, numbered):
+    """[#123 R7] [#123 R22] (#125, work list D.2122) Under the scope 'team' a member's lookup covers their own teams and
+    the records they may read: a value another team holds answers free to them, held to its own team and to a site
+    administrator. Under the scope 'site', one sequence for every team, the answer covers the whole site. Uniqueness is
+    unchanged: a value that answers free to another team is still refused if anyone sets it there (D.4437)."""
     def look(who, v):
         return client.get("/api/v2/oap/identifiers", params={"value": v}, headers=world.h(who)).json()["state"]
     e = _id(client.post(E, json={"title": "Team A's own"}, headers=world.h("alice")))
@@ -343,6 +344,18 @@ def test_a_lookup_answers_only_within_what_the_caller_may_read(client, world, nu
     assert look("sys", v) == "held" and look("sys_site", v) == "held"
     assert look("bea", v) == "free" and look("out", v) == "free"            # team B, and a person in neither team
     assert look("bea", v.lower()) == "free"
+    # [#123 R22] what the lookup answers never changes what is enforced: the value is still refused in team B
+    b = _id(client.post(E, json={"title": "Team B's own"}, headers=world.h("bea")))
+    with pool.tx() as tx:                                   # bea administers team B for this one change
+        tx.run("UPDATE oap.memberships SET is_admin = true WHERE user_id = :u AND team_id = :t",
+               u=world.users["bea"], t=world.teams["B"])
+    try:
+        r = client.post("/api/v2/oap/entries/%d/identifier" % b, json={"value": v, "reason": "R22"}, headers=world.h("bea"))
+        assert r.status_code == 409, r.text
+    finally:
+        with pool.tx() as tx:
+            tx.run("UPDATE oap.memberships SET is_admin = false WHERE user_id = :u AND team_id = :t",
+                   u=world.users["bea"], t=world.teams["B"])
     assert client.delete("%s/%d" % (E, e), headers=world.h("alice")).status_code == 204
     assert look("alice", v) == "retired" and look("bea", v) == "free"
     try:
