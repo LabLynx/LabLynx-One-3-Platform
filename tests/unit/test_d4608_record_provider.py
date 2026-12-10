@@ -264,5 +264,6 @@ def test_nothing_else_is_opened(setup, pool, cfg):
                        tx.all("SELECT category, target FROM oap.audit_events WHERE id > :i", i=last)})
     assert writelock.is_locked(pool, cfg) == locked
     allowed = {("config.update", "idp_source"), ("config.update", "idp_source.refresh"), ("config.update", "idp.enabled"),
-               ("idp.check", "idp"), ("auth.binding", "first-provider")}
+               ("idp.check", "idp"), ("auth.binding", "first-provider"),
+               ("config.update", "idp.trust")}      # 3.0.1 F-019: the refresh records the provider's trusted values
     assert set(cats) <= allowed, cats
