@@ -532,3 +532,41 @@ def handover_check(pool, cfg):
         out += database_problems(tx, record)
         out += old_import_problems(cfg, tx)
     return out
+
+
+# ------------------------------------------------------------------------- what Overview shows (#110 R26, D.4810)
+BUILTIN_WORDS = ("This installation uses a built-in sign-in provider or administrator. It can't be updated or marked "
+                 "validated, and it can't be repaired in place: a new installation is needed.")
+
+
+def setup_state(pool, cfg, now=None):
+    """#110 R26: whether this installation's setup is complete, for the administrators' health answer (Overview and Sign-in
+    providers show it). Reads only; nothing here changes, skips or approves the record. It shows who checked the record and
+    when, and the words of each missing check; never a secret and never a value from the record other than those two.
+    A built-in value (R93 (6), (7)) is said plainly and is never cleared by anything a person does on a screen."""
+    builtin = list(builtin_setting_problems(cfg))
+    try:
+        with pool.tx(readonly=True) as tx:
+            builtin += builtin_database_problems(tx)
+    except Exception:  # noqa: BLE001 - an unreadable database is said as unknown below
+        return {"state": "unknown", "complete": False, "missing": ["The installation's database can't be read."],
+                "builtin": bool(builtin), "builtin_words": BUILTIN_WORDS if builtin else None}
+    out = {"release": bool(is_release(cfg)), "builtin": bool(builtin), "builtin_words": BUILTIN_WORDS if builtin else None,
+           "checked_at": None, "checked_by": None}
+    try:
+        record = SR.load(cfg)
+    except Exception:  # noqa: BLE001
+        return dict(out, state="unreadable", complete=False, missing=["The installation's setup record can't be read."])
+    if record is None:
+        return dict(out, state="none", complete=False, missing=["This installation has no setup record."])
+    problems = record_problems(record, now) + settings_problems(cfg)
+    with pool.tx(readonly=True) as tx:
+        problems += database_problems(tx, record)
+    seen, missing = set(), []
+    for _check, words in problems + builtin:
+        if words not in seen:
+            seen.add(words)
+            missing.append(words)
+    out.update(checked_at=_s(record.get("checked_at")) or None, checked_by=_s(record.get("checked_by")) or None)
+    complete = not missing and not builtin
+    return dict(out, state="complete" if complete else "incomplete", complete=complete, missing=missing)

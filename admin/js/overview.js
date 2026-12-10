@@ -2,6 +2,7 @@
 // Copyright (c) 2026 LabLynx, Inc.
 import { call } from './api.js';
 import { h, tile } from './ui.js';
+import { setupPanel, setupTile } from './setupstatus.js';
 
 const CHECKS = { database: 'Database', migrations: 'Migrations', file_store: 'File store', api_key_pepper: 'API key check',
   secret_sealing_key: 'Secret-sealing key' };
@@ -17,10 +18,19 @@ function auditTile(a) {
 
 // #103 R115 (7): the installation write lock. A display of the time only: no license, credential or note.
 const WARN_HOURS = 48;
-function lockTile(w) {
-  if (!w || w.time === 'unreadable') return tile('Changes', 'Locked (time unreadable)', 'bad');
-  if (w.locked) return tile('Changes', w.writes_until ? 'Locked' : 'Locked (no time set)', 'bad');
-  return tile('Changes', 'Allowed', 'good');
+// #110 R29 (D.4810): shown apart from read_only, with the time writes end or ended, or that no time is set. A missing,
+// unreadable or old value is Unknown, never Allowed; a lock on for any other reason says only that it's on.
+export function lockTileText(w, zone) {
+  if (!w || !w.time || w.time === 'unreadable') return ['Unknown', 'bad'];
+  if (w.time === 'not set') return ['Locked (no time set)', 'bad'];
+  if (w.time === 'ended') return [`Locked since ${lockTimeText(w.writes_until, zone)}`, 'bad'];
+  if (!w.locked && w.time === 'ends' && w.writes_until) return [`Allowed until ${lockTimeText(w.writes_until, zone)}`, 'good'];
+  return ['Locked', 'bad'];
+}
+
+function lockTile(w, zone) {
+  const [text, cls] = lockTileText(w, zone);
+  return tile('Changes', text, cls);
 }
 
 // The time as the installation's own zone shows it, with the zone named ('2027-01-31 17:00:00 (America/Chicago)').
@@ -88,9 +98,10 @@ export async function overview(el) {
       tile('People', info.all_users_count),
       tile('Teams', info.teams_count),
       auditTile(health.audit_copy),
-      lockTile(health.write_lock),
+      lockTile(health.write_lock, info.timezone),
+      setupTile(health.setup),
       adminTile(health.administrators)),
-    ...[lockWarning(health.write_lock, info.timezone), adminWarning(health.administrators), endingPanel(health.accounts_ending)].filter(Boolean),
+    ...[lockWarning(health.write_lock, info.timezone), setupPanel(health.setup), adminWarning(health.administrators), endingPanel(health.accounts_ending)].filter(Boolean),
     h('section', { class: 'panel' }, h('h2', null, 'Health checks'),
       h('ul', { class: 'checks' }, Object.keys(CHECKS).filter((k) => k in health.checks).map((k) => h('li', null, `${CHECKS[k]}: ${health.checks[k]}`)))),
     h('p', { class: 'lead' }, `API revision ${info.oap_api_revision}. Server time ${info.server_time} (${info.timezone}).`),

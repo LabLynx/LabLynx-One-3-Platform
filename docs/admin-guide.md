@@ -178,6 +178,15 @@ provider's confirmation that an address cannot be claimed again, closes that.
 **Overview.** The version, whether the installation is healthy, whether it is read-only, and how many
 people and teams it has. If it is not healthy, the health checks say which part failed and why. **Accounts ending
 soon** lists each account warned of its end date (30 and 7 days before), soonest first, with the zone the date ends in.
+The **Setup** tile says whether this installation's own sign-in setup is complete: its provider and first administrator
+were set on purpose and checked. The panel below it names who checked the setup record and when, and each check that is
+missing, in the platform's own words; it never shows a secret. **Sign-in providers** shows the same panel. Nothing on
+either screen can skip, approve or change the setup record. If the installation still uses a built-in default provider
+or administrator, both screens say so plainly: it can't be updated or marked validated, and it can't be repaired in place,
+so a new installation is needed. That message stays while a built-in value is set or in use, whatever anyone dismisses.
+The **Changes** tile shows the installation write lock, apart from read-only: *Allowed until* the time writes end,
+*Locked since* the time they ended, or *Locked (no time set)*. A value that is missing or can't be read shows as
+*Unknown*, never as allowed.
 
 **Site settings.** Messages, how many revisions of an entry or item are kept, and whether a team's entries
 and items may be purged. **Save settings** sends only what you changed, and each
@@ -617,7 +626,8 @@ ended, that no time is set, or that it can't be read, and nothing else about it.
 
 **The warning.** From 48 hours before the time, Overview shows when writes end and that the time hasn't been renewed,
 naming no application. Each site administrator gets one notice for each lock time, at their next sign-in in its last 48
-hours.
+hours: LabLynx OAP Admin shows it at the top of the screen when you sign in, and it goes in the audit log. A renewal that
+sets a later time brings one new notice in that time's own 48 hours.
 
 **The clock.** LabLynx OAP compares the time with the later of the server's clock and the latest time it has seen, which
 it moves forward by a counter a clock change can't affect. So setting the clock back doesn't reopen writes. After a

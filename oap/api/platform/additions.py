@@ -271,9 +271,16 @@ def health(request: Request, c: Ctx = Depends(ctx)):
     from ...people import standing
     with c.pool.tx(readonly=True) as tx:
         accounts_ending = standing.ending(tx)      # #103 R113 (4): the site administrators' list of warned accounts
+    # #110 R26 (D.4810): whether this installation's setup is complete, shown on Overview and Sign-in providers; never part
+    # of ok, never a secret, and nothing here changes the record.
+    from ...people import handover
+    try:
+        setup = handover.setup_state(c.pool, c.settings)
+    except Exception:  # noqa: BLE001 - the health answer never fails because of this line
+        setup = {"state": "unknown", "complete": False, "missing": ["The setup state can't be read."], "builtin": False}
     return {"ok": ok, "checks": checks, "audit_copy": audit_copy,
             "write_lock": writelock.health(c.pool, c.settings), "accounts_ending": accounts_ending,
-            "administrators": administrators}
+            "administrators": administrators, "setup": setup}
 
 
 @router.get("/jobs", summary="The background work: jobs by state, the schedules and the newest jobs (sysadmin)")

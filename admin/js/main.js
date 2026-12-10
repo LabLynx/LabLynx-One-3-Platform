@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 LabLynx, Inc.
 // The frame: sign-in, the refusal for anyone who is not a site administrator, and the screens.
-import { ApiError, loadSession, signInAddress, signOut, watchActivity } from './api.js';
+import { ApiError, call, loadSession, signInAddress, signOut, watchActivity } from './api.js';
 import { attempt, button, h, holdWrites, icon, plain, quiet, say, useNotice } from './ui.js';
 import { overview } from './overview.js';
 import { mail, other, security, settings, storage } from './settings.js';
@@ -50,6 +50,22 @@ async function leave() {
   });
 }
 
+// #110 R29, #103 R115 (7) (D.4810): each site administrator's one write-lock notice for each lock time, at their next
+// sign-in in its last 48 hours. The platform decides whether there is one, gives it once and audits it; this only shows it.
+// Its words are the platform's, which name no application.
+export function lockNoticeText(list) {
+  const n = (list || []).find((x) => x && x.kind === 'write_lock');
+  return n ? n.message : null;
+}
+
+async function lockNotice() {
+  try {
+    const got = await call('GET', '/oap/notices');
+    const text = lockNoticeText(got && got.notices);
+    if (text) say(text, false);
+  } catch (e) { /* no notice shown; Overview's tile and warning still say it */ }
+}
+
 function frame() {
   const nav = h('nav', { class: 'side', id: 'side', 'aria-label': 'Main' }, h('ul', null, SCREENS.map(([id, label]) => h('li', null,
     h('a', { href: `#${id}`, 'data-screen': id }, icon(id), label)))));
@@ -92,6 +108,7 @@ function frame() {
         watching = true;
         watchActivity((e) => say(e && e.status === 401 ? 'Your session has ended. Copy anything unsaved, then sign in again.'
           : 'Your activity could not reach the platform: the session may end while you work. Save your work.', false));
+        lockNotice();
       }
       if (mine !== showing) return;
       banner.hidden = Boolean(ctx.session.can_write);
