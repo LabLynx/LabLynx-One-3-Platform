@@ -7,7 +7,7 @@ code is ever an input.
 """
 import os
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 # The API revision the Compatibility API answers for: GET /info reports it as compatibility_api_version.
 MIRRORED_API_VERSION = "5.6.12"
 MIRRORED_API_VERSION_INT = 50612
