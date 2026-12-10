@@ -32,6 +32,14 @@ NEW = dict(OLD, api="lablynx/lablynxone-api@sha256:" + "a" * 64, worker="lablynx
            **{"backup-nightly": "lablynx/lablynxone-api@sha256:" + "a" * 64})
 
 
+
+@pytest.fixture(autouse=True)
+def _no_real_chown(monkeypatch):
+    """D.4777: the driver gives its own volumes to the steps' account with os.chown, which a test account can't do;
+    here it is recorded instead (test_the_update_tools_own_volumes_belong_to_the_steps_account checks the calls)."""
+    monkeypatch.setattr(SU.SwarmDriver, "own", lambda self, path: None)
+
+
 class R:
     def __init__(self, rc=0, out="", err=""):
         self.returncode, self.stdout, self.stderr = rc, out, err
@@ -91,6 +99,8 @@ class FakeSwarm:
             return R(out=self.vols[name])
         if a[:2] == ["volume", "create"]:
             return R()
+        if a[:2] == ["service", "logs"]:
+            return R(out=getattr(self, "task_log", ""))
         raise AssertionError("unexpected docker call: %s" % a)
 
     def create(self, a):
@@ -123,6 +133,8 @@ class FakeSwarm:
             if answer is not None:
                 with open(os.path.join(shared, ("part-%s.json" % arg) if word == "part-check" else word + ".json"), "w") as fh:
                     json.dump(answer, fh)
+        if "platform-step" in argv and getattr(self, "fail_step", None) == argv[argv.index("platform-step") + 1]:
+            code = 1
         if argv[:2] == ["python", "-c"] and "readyz" in argv[2] and self.fail_health \
                 and self.svcs[STACK + "_api"]["image"] == NEW["api"]:
             code = 1
@@ -321,3 +333,38 @@ def test_the_update_tools_own_volumes_are_made_on_first_use_by_a_backup(tmp_path
     with pytest.raises(RuntimeError):
         d.mountpoint("db")
     assert len(made) == 1
+
+
+def test_a_failed_platform_steps_own_last_line_reaches_the_journal_with_secrets_hidden(tmp_path):
+    """D.4776: the one-off task is removed after it fails; its last log lines are read first, so StepFailed says why
+    (a live 5.7 backup said only 'read-only-state ended with exit 1'). A password in the line is never kept."""
+    fake = FakeSwarm(str(tmp_path / "vols"))
+    fake.fail_step = "read-only-state"
+    fake.task_log = ("Traceback (most recent call last):\n"
+                     "oap.db.ConnectError: password authentication failed for user oap password=hunter2\n")
+    d = SU.SwarmDriver(STACK, run=fake, sleep=lambda s: None)
+    with pytest.raises(SU.StepFailed) as e:
+        d.platform_step("read-only-state", OLD["api"])
+    why = str(e.value)
+    assert "password authentication failed for user oap" in why
+    assert "hunter2" not in why and "[hidden]" in why
+    assert ["service", "logs", "--no-trunc", "--tail", "40", "lablynxone_update-task"] in fake.calls
+
+
+def test_the_update_tools_own_volumes_belong_to_the_steps_account(tmp_path, monkeypatch):
+    """D.4777: the platform's steps run as the API's account (10001) and write into the shared and sets volumes; a new
+    volume belongs to root, so the live backup's first step failed 'Permission denied'. The driver gives both volumes
+    to that account (0700), and corrects a wrong owner on an existing one; data volumes are never touched."""
+    fake = FakeSwarm(str(tmp_path / "vols"))
+    owned = []
+    d = SU.SwarmDriver(STACK, run=fake, sleep=lambda s: None)
+    monkeypatch.setattr(d, "own", lambda p: owned.append(p))
+    d.mountpoint("shared")
+    d.mountpoint("sets")
+    d.mountpoint("db")
+    assert owned == [fake.vols[STACK + "_update-shared"], fake.vols[STACK + "_update-sets"]]
+    assert SU.TASK_UID == 10001
+    flags = []
+    d.task(OLD["api"], ["true"])
+    t = fake.tasks[-1]
+    assert ("--user", "10001:10001") in t["flags"]
