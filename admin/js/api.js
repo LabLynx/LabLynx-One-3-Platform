@@ -13,6 +13,12 @@ export class ApiError extends Error {
   }
 }
 
+// ASVS V1.2.2: an address built from data (an id, a name) carries each value encoded as one path part, so a value can
+// never add a path step, a query or a fragment. Every call whose path holds a value is written at`/teams/${id}`.
+export function at(strings, ...values) {
+  return strings.reduce((out, part, i) => out + part + (i < values.length ? encodeURIComponent(String(values[i])) : ''), '');
+}
+
 export async function call(method, path, body) {
   const init = { method, credentials: 'same-origin', headers: { Accept: 'application/json' } };
   if (body instanceof FormData) {

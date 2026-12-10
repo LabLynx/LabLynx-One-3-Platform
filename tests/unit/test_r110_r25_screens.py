@@ -69,7 +69,7 @@ def test_people_offers_approve_refuse_and_end_date_never_on_the_persons_own_row(
         assert "write: true" in line                                    # a change: held on a read-only installation
     assert "const ends = own ? null : h('input', { type: 'date'" in src
     assert "if (ends && ends.value !== was) send.valid_until = ends.value;" in src
-    assert "call('POST', `/oap/users/${u.userid}/refuse`" in src and "reason: 'Reason'" in src
+    assert "call('POST', at`/oap/users/${u.userid}/refuse`" in src and "reason: 'Reason'" in src
     assert "{ action: 'validate' }" in src
 
 
@@ -148,9 +148,9 @@ def test_the_platform_answers_a_limit_change_as_the_screen_reads_it(client, worl
 def test_the_sessions_panel_uses_the_administrator_routes_with_a_reason_and_is_never_held():
     src = _src("people.js")
     part = src[src.index("async function openSessions"):src.index("function openAdd")]
-    assert "call('GET', `/oap/users/${u.userid}/sessions`)" in part                                   # X-90
-    assert "call('DELETE', `/oap/users/${u.userid}/sessions/${encodeURIComponent(s.handle)}`" in part  # X-91
-    assert "call('DELETE', `/oap/users/${u.userid}/sessions`" in part                                 # X-45
+    assert "call('GET', at`/oap/users/${u.userid}/sessions`)" in part                                   # X-90
+    assert "call('DELETE', at`/oap/users/${u.userid}/sessions/${s.handle}`" in part  # X-91
+    assert "call('DELETE', at`/oap/users/${u.userid}/sessions`" in part                                 # X-45
     assert part.count("reason: 'Reason'") == 2
     assert "write: true" not in part                         # ending sessions works on a read-only installation
 

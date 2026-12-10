@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 LabLynx, Inc.
-import { call } from './api.js';
+import { at, call } from './api.js';
 import { attempt, button, confirm, rowButton, field, formArea, h, save, say, table } from './ui.js';
 
 const stateOf = (t) => (t.archived ? 'Archived' : t.visible ? 'Active' : 'Hidden');
@@ -46,7 +46,7 @@ export async function teams(el) {
     });
     if (!yes) return;
     await attempt(async () => {
-      await call('POST', `/oap/teams/${t.id}/archive`, { action, confirm: t.name });
+      await call('POST', at`/oap/teams/${t.id}/archive`, { action, confirm: t.name });
       say(`${t.name} is ${on ? 'archived' : 'restored'}.`);
       await load();
     });
@@ -56,7 +56,7 @@ export async function teams(el) {
     const yes = await confirm({ title: 'Delete this team?', text: `${t.name} is deleted for good. A team that is not empty cannot be deleted.`, action: 'Delete', typed: t.name });
     if (!yes) return;
     await attempt(async () => {
-      await call('DELETE', `/teams/${t.id}`);
+      await call('DELETE', at`/teams/${t.id}`);
       say(`${t.name} is deleted.`);
       await load();
     });
@@ -85,7 +85,7 @@ export async function teams(el) {
         const send = {};
         if (name.value.trim() !== t.name) send.name = name.value.trim();
         if (seen.checked !== Boolean(t.visible)) send.visible = seen.checked ? 1 : 0;
-        if (Object.keys(send).length) await call('PATCH', `/teams/${t.id}`, send);
+        if (Object.keys(send).length) await call('PATCH', at`/teams/${t.id}`, send);
         area.close();
         say('Saved.');
         await load();

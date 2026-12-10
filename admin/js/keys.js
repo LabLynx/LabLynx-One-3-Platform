@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 LabLynx, Inc.
-import { call } from './api.js';
+import { at, call } from './api.js';
 import { attempt, button, confirm, rowButton, dateText, field, formArea, h, save, say, table } from './ui.js';
 
 export async function keys(el, ctx) {
@@ -29,7 +29,7 @@ export async function keys(el, ctx) {
     const yes = await confirm({ title: 'Revoke this key?', text: `${k.name}, owned by ${k.fullname}, stops working at once. This cannot be undone.`, action: 'Revoke' });
     if (!yes) return;
     await attempt(async () => {
-      await call('DELETE', `/apikeys/${k.id}`);
+      await call('DELETE', at`/apikeys/${k.id}`);
       say(`${k.name} is revoked.`);
       await load();
     });

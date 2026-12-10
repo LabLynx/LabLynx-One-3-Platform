@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 LabLynx, Inc.
-import { call } from './api.js';
+import { at, call } from './api.js';
 import { attempt, button, confirm, rowButton, dateText, field, formArea, h, save, say, table } from './ui.js';
 import { joinable, shown } from './teampick.js';
 
@@ -77,7 +77,7 @@ export async function people(el, ctx = {}) {
     });
     if (!yes) return;
     await attempt(async () => {
-      await call('PATCH', `/users/${u.userid}`, { action: on ? 'archive' : 'unarchive' });
+      await call('PATCH', at`/users/${u.userid}`, { action: on ? 'archive' : 'unarchive' });
       say(`${u.fullname} is ${on ? 'archived' : 'restored'}.`);
       await load();
     });
@@ -88,7 +88,7 @@ export async function people(el, ctx = {}) {
     const yes = await confirm({ title: 'Approve this account?', text: `${u.fullname} can sign in from now on.`, action: 'Approve', danger: false });
     if (!yes) return;
     await attempt(async () => {
-      await call('PATCH', `/users/${u.userid}`, { action: 'validate' });
+      await call('PATCH', at`/users/${u.userid}`, { action: 'validate' });
       say(`${u.fullname} is approved.`);
       await load();
     });
@@ -100,7 +100,7 @@ export async function people(el, ctx = {}) {
       action: 'Refuse', reason: 'Reason' });
     if (!yes) return;
     await attempt(async () => {
-      await call('POST', `/oap/users/${u.userid}/refuse`, yes.reason ? { reason: yes.reason } : {});
+      await call('POST', at`/oap/users/${u.userid}/refuse`, yes.reason ? { reason: yes.reason } : {});
       say(`${u.fullname} is refused.`);
       await load();
     });
@@ -110,12 +110,12 @@ export async function people(el, ctx = {}) {
   // sign-in and works on a read-only installation, so these buttons are never held. The reason goes to the audit log.
   async function openSessions(u) {
     area.close();
-    const list = await call('GET', `/oap/users/${u.userid}/sessions`);
+    const list = await call('GET', at`/oap/users/${u.userid}/sessions`);
     const endOne = async (s) => {
       const yes = await confirm({ title: 'End this session?', text: `The session ends at its next request.`, action: 'End session', reason: 'Reason' });
       if (!yes) return;
       await attempt(async () => {
-        await call('DELETE', `/oap/users/${u.userid}/sessions/${encodeURIComponent(s.handle)}`, yes.reason ? { reason: yes.reason } : undefined);
+        await call('DELETE', at`/oap/users/${u.userid}/sessions/${s.handle}`, yes.reason ? { reason: yes.reason } : undefined);
         say('The session is ended.');
         await openSessions(u);
       });
@@ -124,7 +124,7 @@ export async function people(el, ctx = {}) {
       const yes = await confirm({ title: `End every session of ${u.fullname}?`, text: 'Each one ends at its next request.', action: 'End all sessions', reason: 'Reason' });
       if (!yes) return;
       await attempt(async () => {
-        const got = await call('DELETE', `/oap/users/${u.userid}/sessions`, yes.reason ? { reason: yes.reason } : undefined);
+        const got = await call('DELETE', at`/oap/users/${u.userid}/sessions`, yes.reason ? { reason: yes.reason } : undefined);
         say(`${got.ended} session${got.ended === 1 ? '' : 's'} ended.`);
         await openSessions(u);
       });
@@ -182,7 +182,7 @@ export async function people(el, ctx = {}) {
         if (email.value.trim() !== u.email) send.email = email.value.trim();
         if (sys.checked !== Boolean(u.is_sysadmin)) send.is_sysadmin = sys.checked ? 1 : 0;
         if (ends && ends.value !== was) send.valid_until = ends.value;
-        if (Object.keys(send).length) await call('PATCH', `/users/${u.userid}`, send);
+        if (Object.keys(send).length) await call('PATCH', at`/users/${u.userid}`, send);
         area.close();
         say('Saved.');
         await load();
@@ -197,9 +197,9 @@ export async function people(el, ctx = {}) {
   // Memberships, below the list, so the list stays in view above them.
   async function openTeams(u) {
     area.close();
-    const person = await call('GET', `/users/${u.userid}`);
+    const person = await call('GET', at`/users/${u.userid}`);
     const change = (body, done) => attempt(async () => {
-      await call('PATCH', `/users/${u.userid}`, { ...body });
+      await call('PATCH', at`/users/${u.userid}`, { ...body });
       say(done);
       await openTeams(u);
     });

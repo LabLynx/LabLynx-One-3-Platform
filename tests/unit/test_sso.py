@@ -108,6 +108,9 @@ def test_signed_assertion_signs_the_person_in(app, idp, world, cfg, pool):
     cookie = set_cookie_header(r, "oap_session")[0]
     low = cookie.lower()
     assert "httponly" in low and "secure" in low and "samesite=lax" in low and "path=/" in low
+    # a browser session cookie (no expiry date): the browser drops it when it quits; the server's own idle and total
+    # limits end the session whatever the browser does (Security & Compliance Guide, Sign-in and sessions; D.4723)
+    assert "max-age" not in low and "expires=" not in low, cookie
     s = b.get("/api/v2/oap/session")
     assert s.status_code == 200, s.text
     assert s.json()["userid"] == world.users["alice"] and s.json()["via"] == "session"
