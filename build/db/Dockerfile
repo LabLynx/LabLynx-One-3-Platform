@@ -54,12 +54,20 @@ RUN rm -f /usr/local/bin/gosu \
  && ! command -v gosu \
  && find / -xdev -type f \( -perm -4000 -o -perm -2000 \) -exec chmod u-s,g-s {} +
 
+# D.4615 (7.1, 2026-12-09): a COPY with --chmod that creates its target's folder can give the new folder that mode too;
+# with 0644 postgres could not enter /usr/local/share/lablynxone-db, and serve refused at every start ("the access rules
+# ... missing, empty or unreadable"). The folders are made 0755 first, and the build is refused below unless the
+# image's own user can read and run what the start program takes from the image.
+RUN mkdir -p -m 0755 /usr/local/share/lablynxone-db /etc/lablynxone-db /etc/lablynxone-db/tls
 COPY --chmod=0755 build/db/lablynxone-db /usr/local/bin/lablynxone-db
 COPY --chmod=0644 build/db/pg_hba.conf /usr/local/share/lablynxone-db/pg_hba.conf
 RUN printf '#!/bin/sh\nexec /usr/local/bin/lablynxone-db runtime-role\n' > /docker-entrypoint-initdb.d/10-lablynxone-runtime-role.sh \
- && chmod 0755 /docker-entrypoint-initdb.d/10-lablynxone-runtime-role.sh \
- && mkdir -p /etc/lablynxone-db/tls
+ && chmod 0755 /docker-entrypoint-initdb.d/10-lablynxone-runtime-role.sh
 
 USER postgres
+RUN test -r /usr/local/share/lablynxone-db/pg_hba.conf && test -s /usr/local/share/lablynxone-db/pg_hba.conf \
+ && test -r /usr/local/bin/lablynxone-db && test -x /usr/local/bin/lablynxone-db \
+ && test -r /docker-entrypoint-initdb.d/10-lablynxone-runtime-role.sh && test -x /docker-entrypoint-initdb.d/10-lablynxone-runtime-role.sh \
+ && test -x /etc/lablynxone-db/tls
 ENTRYPOINT ["/usr/local/bin/lablynxone-db", "serve"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=5 CMD ["pg_isready", "-q"]

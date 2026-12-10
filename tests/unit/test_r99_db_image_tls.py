@@ -204,6 +204,26 @@ def test_dockerfile_starts_serve_and_hooks_runtime_role():
     assert "PRIVATE KEY" not in open(SCRIPT).read() + open(HBA).read() + text
 
 
+def test_dockerfile_postgres_can_read_every_file_the_start_program_needs():
+    """D.4615 (7.1, 2026-12-09): the FINAL db image refused at every start, "the access rules (...) is missing, empty or
+    unreadable". `COPY --chmod=0644` created /usr/local/share/lablynxone-db itself, and the builder gave the new folder that
+    mode too, so postgres could not enter it. The folder is made 0755 BEFORE the COPY, and the build is refused unless the
+    image's own user can read every file the start program takes from the image."""
+    lines = [ln.strip() for ln in open(DOCKERFILE).read().splitlines()]
+    copy_hba = next(i for i, ln in enumerate(lines) if ln.startswith("COPY") and "pg_hba.conf" in ln)
+    mk = [i for i, ln in enumerate(lines) if "mkdir" in ln and "-m 0755" in ln and "/usr/local/share/lablynxone-db" in ln]
+    assert mk and mk[0] < copy_hba, "the access rules' folder must be made 0755 before the COPY"
+    user = next(i for i, ln in enumerate(lines) if ln == "USER postgres")
+    after = " ".join(lines[user:])
+    for need in ("test -r /usr/local/share/lablynxone-db/pg_hba.conf", "test -s /usr/local/share/lablynxone-db/pg_hba.conf",
+                 "test -x /usr/local/bin/lablynxone-db", "test -r /usr/local/bin/lablynxone-db",
+                 "test -x /docker-entrypoint-initdb.d/10-lablynxone-runtime-role.sh",
+                 "test -x /etc/lablynxone-db/tls"):
+        assert need in after, "the build must check, as postgres: " + need
+    run_as_postgres = [ln for ln in lines[user:] if ln.startswith("RUN")]
+    assert run_as_postgres, "the check runs after USER postgres, as the image's own user"
+
+
 # ------------------------------------------------------------------------------------------------- a real server, served
 ENTRY = r'''#!/bin/sh
 # Stands in for the official image's docker-entrypoint.sh, in its order: initdb on an empty data folder, a temporary server
