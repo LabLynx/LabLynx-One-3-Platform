@@ -85,6 +85,7 @@ PART = re.compile(r"^[a-z][a-z0-9-]{0,40}$")
 STOP_ORDER = ("worker", "backup", "backup-nightly", "host", "relay", "admin", "api")
 KEPT_UP = ("db", "front")
 WRITE_LOCK_TABLES = ("write_lock", "write_lock_credentials")
+TASK_UID = 10001          # the API image's account: every one-off platform step runs as it (D.4777)
 PREVIEW_MAX_AGE = 1800      # seconds a go-back's preview stays good for its confirmation
 
 
@@ -1152,9 +1153,6 @@ class SwarmDriver:
         return self.inspect(name)["Spec"]["TaskTemplate"]["ContainerSpec"]["Image"]
 
     def room(self):
-        for v in ("sets", "shared"):
-            if self.sh("volume", "inspect", self.volumes[v], check=False).returncode != 0:
-                self.sh("volume", "create", "--label", "com.docker.stack.namespace=" + self.stack, self.volumes[v])
         st = os.statvfs(self.mountpoint("sets"))
         # the set (database and files), the new images and a restore at the same time (R67 (4)): three times the data
         need = sum(self.du(self.mountpoint(v)) for v in ("files", "db")) * 3
@@ -1177,7 +1175,19 @@ class SwarmDriver:
         # room() makes them, under the stack's label; no other volume is ever made by this driver.
         if role in ("sets", "shared") and self.sh("volume", "inspect", self.volumes[role], check=False).returncode != 0:
             self.sh("volume", "create", "--label", "com.docker.stack.namespace=" + self.stack, self.volumes[role])
-        return self.sh("volume", "inspect", "-f", "{{.Mountpoint}}", self.volumes[role]).stdout.strip()
+        path = self.sh("volume", "inspect", "-f", "{{.Mountpoint}}", self.volumes[role]).stdout.strip()
+        if role in ("sets", "shared"):
+            # D.4777 (2026-12-10, live): the platform's steps run as TASK_UID (the API's account) and write here; a new
+            # local volume belongs to root, so the first step failed with "Permission denied". The update tool's two own
+            # volumes belong to that account, readable by it alone; a wrong owner is corrected each time.
+            stt = os.stat(path)
+            if (stt.st_uid, stt.st_gid) != (TASK_UID, TASK_UID) or stt.st_mode & 0o777 != 0o700:
+                self.own(path)
+        return path
+
+    def own(self, path):
+        os.chown(path, TASK_UID, TASK_UID)
+        os.chmod(path, 0o700)
 
     def stop(self, name):
         self.sh("service", "scale", "--detach=false", "%s=0" % self.svc(name))
@@ -1211,7 +1221,7 @@ class SwarmDriver:
         api = self.inspect("api")["Spec"]["TaskTemplate"]["ContainerSpec"]
         name = self.svc("update-task")
         self.sh("service", "rm", name, check=False)
-        flags = ["--name", name, "--restart-condition", "none", "--detach=true", "--user", "10001:10001",
+        flags = ["--name", name, "--restart-condition", "none", "--detach=true", "--user", "%d:%d" % (TASK_UID, TASK_UID),
                  "--label", "com.lablynx.update-task=1"]
         for s in api.get("Secrets") or []:
             flags += ["--secret", "source=%s,target=%s,uid=10001,gid=10001,mode=0400" % (s["SecretName"], s["File"]["Name"])]
