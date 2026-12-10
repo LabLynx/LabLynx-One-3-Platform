@@ -379,8 +379,10 @@ class Units:
             swarm.choose_unit(app, version, name, kind)
         data = self.host.path(self.folder(app, name))
         if swarm is None and not os.path.isdir(data):
-            os.makedirs(data)
-            os.chmod(data, 0o777)   # until the unit's account step gives it to the unit's one account; the folder above is closed
+            # 6.2 review P62-08: the Host's own, 0700, never world-writable; the root account step gives it to the unit's
+            # one account (deploy/oap-app-step.py own_all, which sets 0700 again for that account)
+            os.makedirs(data, mode=0o700)
+            os.chmod(data, 0o700)
         env = {"OAP_API_KEY": keys[teams[0]], "OAP_UNIT_KEYS": ",".join("%s:%s" % (t, keys[t]) for t in teams),
                "OAP_APP": app, "OAP_APP_VERSION": version, "OAP_UNIT": name, "OAP_UNIT_KIND": kind["kind"], "OAP_UNIT_TEAMS": ",".join(teams),
                "OAP_UNIT_PORT": self.port(app, name), "OAP_UNIT_HEALTH": kind["health"],

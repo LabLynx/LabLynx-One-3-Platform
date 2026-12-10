@@ -589,6 +589,8 @@ def create_idp(tx, p, actor, body, record=None):
     _apply_idp(tx, idp_id, vals)
     _put_children(tx, idp_id, certs, endpoints, body)
     audit.write(tx, actor, "config.update", target="idp", new=vals["name"], detail={"idp_id": idp_id, "op": "create"})
+    from . import idp_refresh
+    idp_refresh.audit_trust(tx, actor, idp_id, None, "create")      # 3.0.1 F-019: its fingerprints and addresses
     _apply_first_sign_in(tx, p, actor, idp_id, first, to, before=before)
     return idp_id
 
@@ -628,8 +630,11 @@ def patch_idp(tx, p, actor, idp_id, body, record=None):
             not tx.val("SELECT 1 FROM oap.idps WHERE enabled AND id <> :i", i=idp_id):
         raise errors.bad("This is the only enabled identity provider: enable another one first.")
     changed = {k: v for k, v in vals.items() if row[k] != v}
+    from . import idp_refresh
+    trusted = idp_refresh.trust_values(tx, idp_id)
     _apply_idp(tx, idp_id, changed)
     _put_children(tx, idp_id, certs, endpoints, body)
+    idp_refresh.audit_trust(tx, actor, idp_id, trusted, "change")      # 3.0.1 F-019: old and new, when they differ
     for k, v in changed.items():
         audit.write(tx, actor, "config.update", target="idp.%s" % k, old=row[k], new=v, detail={"idp_id": idp_id})
     _apply_first_sign_in(tx, p, actor, idp_id, first, to, before=before)
@@ -649,7 +654,10 @@ def delete_idp(tx, p, actor, idp_id, first_to=None):
         raise errors.bad("This is the only enabled identity provider: it cannot be removed.")
     if tx.val("SELECT 1 FROM oap.user_identities WHERE idp_id = :i LIMIT 1", i=idp_id):
         raise errors.bad("People sign in through this identity provider: disable it instead.")
+    from . import idp_refresh
+    trusted = idp_refresh.trust_values(tx, idp_id)
     tx.run("DELETE FROM oap.idps WHERE id = :i", i=idp_id)
+    idp_refresh.audit_trust(tx, actor, idp_id, trusted, "delete")      # 3.0.1 F-019: what it was trusted with
     audit.write(tx, actor, "config.update", target="idp", old=row["name"], detail={"idp_id": idp_id, "op": "delete"})
     _apply_first_sign_in(tx, p, actor, idp_id, False, first_to, removed=True)     # R94: another is named, or the removal is refused
 

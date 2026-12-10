@@ -499,6 +499,37 @@ def test_signing_out_at_either_address_ends_both_sessions(app, idp, where, index
     assert other.get(SITE + "/api/v2/oap/session").status_code == 200 and other.get(PLATFORM + "/api/v2/oap/session").status_code == 200
 
 
+def test_v724_signing_in_again_on_the_site_ends_the_browsers_previous_sessions_at_both_addresses(app, idp):
+    """ASVS V7.2.4: a new sign-in ends the session the browser already had, at the site and at the Platform's address."""
+    b = _signed_in_on_both(app, idp)
+    old_site, old_platform = jar(b, SESSION, SITE_HOST), jar(b, SESSION, urlparse(PLATFORM).hostname)
+    _r, code, _a = walk_to_code(b, idp)
+    assert redeem(b, code).status_code == 303
+    assert jar(b, SESSION, SITE_HOST) != old_site and jar(b, SESSION, urlparse(PLATFORM).hostname) != old_platform
+    assert b.get(SITE + "/api/v2/oap/session").status_code == 200 and b.get(PLATFORM + "/api/v2/oap/session").status_code == 200
+    for where, host, old in ((SITE, SITE_HOST, old_site), (PLATFORM, urlparse(PLATFORM).hostname, old_platform)):
+        stale = browser(app)
+        stale.cookies.set(SESSION, old, domain=host)
+        assert stale.get(where + "/api/v2/oap/session").status_code == 401, where
+
+
+def test_v724_signing_in_directly_at_the_platform_ends_the_browsers_previous_session(app, idp):
+    b = _signed_in_on_both(app, idp)
+    old_site, old_platform = jar(b, SESSION, SITE_HOST), jar(b, SESSION, urlparse(PLATFORM).hostname)
+    r = b.get(PLATFORM + "/auth/saml/login", params={"idp": idp.id})
+    assert r.status_code == 302, r.text
+    rid = xmldsig.parse(saml.inflate(parse_qs(urlparse(r.headers["location"]).query)["SAMLRequest"][0])).get("ID")
+    nid = "_nid" + os.urandom(4).hex()
+    r = b.post(ACS, data={"SAMLResponse": idp.response(sp_entity=SP_ENTITY, acs_url=ACS, in_response_to=rid,
+                                                       email="alice@example.com", name_id=nid, session_index="_si-" + nid),
+                          "RelayState": rid})
+    assert r.status_code == 302, r.text
+    for where, host, old in ((SITE, SITE_HOST, old_site), (PLATFORM, urlparse(PLATFORM).hostname, old_platform)):
+        stale = browser(app)
+        stale.cookies.set(SESSION, old, domain=host)
+        assert stale.get(where + "/api/v2/oap/session").status_code == 401, where
+
+
 def test_a_signed_sign_out_from_the_identity_provider_ends_both(app, idp):
     b = browser(app)
     nid = "_nid" + os.urandom(4).hex()

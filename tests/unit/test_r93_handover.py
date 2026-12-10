@@ -172,7 +172,7 @@ def test_the_api_does_not_start_and_the_command_refuses_on_a_bad_record(cfg, tmp
         with TestClient(create_app(c)):
             pass
     envf = tmp_path / "oap.env"
-    envf.write_text("OAP_SETUP_RECORD_FILE=%s\n" % (tmp_path / "setup.json"))
+    envf.write_text("OAP_SETUP_RECORD_FILE=%s\nOAP_BASE_URL=https://lab.example.org\n" % (tmp_path / "setup.json"))  # a release: https, __Host- names (3.0.2 F-019)
     monkeypatch.setenv("OAP_ENV_FILE", str(envf))
     assert cli.main(["migrate"]) == 1
     assert "emergency_process" in capsys.readouterr().out

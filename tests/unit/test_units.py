@@ -429,6 +429,8 @@ def test_the_host_starts_a_unit_as_its_own_account_folder_limits_reach_and_secre
     assert env["OAP_APP_SERVICE"].startswith("127.0.0.1:") and secret and secret not in json.dumps(env), "the secret is in no environment"
     assert os.stat(h.units.secret_file(APP, "1.0.0", "team-12-run")).st_mode & 0o777 == 0o600
     assert os.path.isdir(server.path("var/lib/oap-apps/%s--team-12-run" % APP))
+    # 6.2 review P62-08: the unit's data folder is never world-writable, not even until its account step runs
+    assert os.stat(server.path("var/lib/oap-apps/%s--team-12-run" % APP)).st_mode & 0o777 == 0o700
     assert secret not in open(server.path("etc/oap-apps/%s--1.0.0.env" % APP)).read(), "the application never receives it"
 
 

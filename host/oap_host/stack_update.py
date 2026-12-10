@@ -6,7 +6,7 @@
 """ONE SAFE UPDATE PROCEDURE for the lablynxone stack (#111 R11, R12, R13, R14, R26, R45, R67 (4), R68; #103 R44, R90 (e);
 release change C24: every update has planned downtime, and the first release is put only on new installations).
 
-    python3 -m oap_host.stack_update --state DIR [--driver swarm --stack NAME] run PLAN.json
+    python3 -m oap_host.stack_update --state DIR [--driver swarm --stack NAME] --records DIR --publishers FILE run PLAN.json
     python3 -m oap_host.stack_update --state DIR [--driver ...] resume        carry on, or undo, after a restart
     python3 -m oap_host.stack_update --state DIR status                       where it is, and every step so far
     python3 -m oap_host.stack_update --state DIR sets                         the complete backup sets kept (R68 (9), (11))
@@ -21,7 +21,11 @@ The steps, each saved before it starts and after it finishes, so a restart carri
 
   1 CHECK BEFORE ANYTHING CHANGES (R67 (4)). Refused, with every reason and nothing changed, unless: the plan is whole
     and approved, its starting version is listed, what runs now is exactly the starting state, every next image is named
-    by digest, the version goes forward, there is room for the backup set, and no other update is open.
+    by digest, the version goes forward, there is room for the backup set, and no other update is open. And (6.2 review
+    P62-01; #111 R67 (1) (d)) the installation's two sealed records hold, as the Host checks them at install, and the
+    starting state and the next state are each one complete state the stack record allows: the same LabLynx OAP
+    version, each part (api, worker, ...) at exactly that state's digest, any other service at a digest the state lists.
+    The matched states are written in the journal's check row.
   2 CLOSE (R68 (2); #103 R44). read_only is turned on (what it was is kept, and put back at the end), the front shows
     only the maintenance page, and every service that can write or copy data stops: the worker, the backups, every
     application and the API. Each one is confirmed stopped. If one can't be, everything starts again as it was.
@@ -192,6 +196,56 @@ def check_plan(plan):
     return why
 
 
+def _image_digest(image):
+    return str(image or "").rpartition("@")[2]
+
+
+def match_state(side, states):
+    """The first complete allowed state of the sealed stack record that this side of a plan is (6.2 review P62-01; #111
+    R67 (1) (d)), or None. It is that state when the state names this side's version of LabLynx OAP, and every image the
+    side names is that state's: a service the state names as a part runs exactly that part's digest, and any other
+    service (an application's runner) runs a digest the state lists."""
+    for s in states or []:
+        if not isinstance(s, dict) or s.get("state") != "complete":
+            continue
+        if (s.get("versions") or {}).get("oap") != side.get("version"):
+            continue
+        parts = {p: e.get("digest") for p, e in (s.get("images") or {}).items() if isinstance(e, dict)}
+        if not parts.get("api"):
+            continue
+        listed = set(parts.values())
+        if all((_image_digest(img) == parts[svc]) if svc in parts else (_image_digest(img) in listed)
+               for svc, img in side["images"].items()):
+            return s
+    return None
+
+
+def sealed_check(plan, folder, publishers):
+    """(every reason the plan is refused, the states it matched). The installation's two sealed records are checked
+    first, as the Host checks them at install (sealed_list); then the plan's starting state and its next state must each
+    be one complete state the stack record allows. A plan that names an image no sealed record lists is refused before
+    anything changes, whoever approved it (P62-01)."""
+    from . import sealed_list as SL
+    from .package import Refused as RecordsRefused
+    try:
+        report, stack = SL._checked(folder, publishers)
+    except RecordsRefused as e:
+        return ["the installation's sealed records can't be checked, so nothing is updated: %s" % e.reason], None
+    except OSError as e:
+        return ["the installation's sealed records can't be read, so nothing is updated: %s" % e], None
+    why, matched = [], {"records": report["records"]}
+    for side in ("from", "to"):
+        s = match_state(plan[side], stack.get("allowed_states"))
+        if s is None:
+            why.append("the plan's %s state (LabLynx OAP %s, %s) is not a complete state the sealed records allow "
+                       "(#111 R67 (1) (d))" % (side, plan[side].get("version"),
+                                               ", ".join("%s %s" % (k, _image_digest(v)[:19]) for k, v in
+                                                         sorted(plan[side]["images"].items()))))
+        else:
+            matched[side] = {"order": s.get("order"), "versions": s.get("versions"), "state_sha256": SL.body_fingerprint(s)}
+    return why, matched
+
+
 class Update:
     """The procedure. The driver does each act on the server; this class decides the order, records every step and
     makes sure a failure leaves either the new state checked or the earlier state restored, never a mix."""
@@ -306,8 +360,18 @@ class Update:
             why.append("update %s is not finished; resume it first (only one update runs at a time)" % busy)
         if not why and os.path.exists(self.folder(uid)):
             why.append("update %s has already run; an update ID is used once (R68 (1))" % uid)
+        sealed = None
         if not why:
             why += self.preflight(plan)
+            # 6.2 review P62-01 (#111 R67 (1) (d)): both states are ones the installation's sealed records allow
+            try:
+                folder, publishers = self.d.sealed_records()
+            except Exception as e:  # noqa: BLE001 - no records to check against: refused, never assumed
+                why.append("the installation's sealed records can't be found, so the plan can't be checked against "
+                           "them and nothing is updated: %s" % e)
+            else:
+                found, sealed = sealed_check(plan, folder, publishers)
+                why += found
         if why:
             plan.pop("_postgres_major", None)
             self.refusal(plan, why)
@@ -319,7 +383,7 @@ class Update:
         self.save(st)
         with open(os.path.join(self.root, "open"), "w") as fh:
             fh.write(uid)
-        self.note(st, "check", "passed", plan_sha256=st["fingerprint"])
+        self.note(st, "check", "passed", plan_sha256=st["fingerprint"], sealed=sealed)
         return self.carry_on(st)
 
     def refusal(self, plan, why):
@@ -1019,8 +1083,10 @@ class SwarmDriver:
                "sets": "{stack}_update-sets", "shared": "{stack}_update-shared",
                "write_lock_record": "{stack}_write-lock-record"}
 
-    def __init__(self, stack, volumes=None, run=None, docker="docker", timeout=900, sleep=time.sleep, apps=None):
+    def __init__(self, stack, volumes=None, run=None, docker="docker", timeout=900, sleep=time.sleep, apps=None,
+                 records=None, publishers=None):
         import subprocess
+        self.records_dir, self.publishers_file = records, publishers
         if not re.match(r"^[a-z0-9][a-z0-9_-]{0,40}$", stack):
             raise Refused("%r is not a stack name" % stack)
         self.stack, self.docker, self.timeout, self.sleep = stack, docker, timeout, sleep
@@ -1053,6 +1119,14 @@ class SwarmDriver:
 
     def inspect(self, name):
         return json.loads(self.sh("service", "inspect", self.svc(name)).stdout)[0]
+
+    def sealed_records(self):
+        """(the records folder, the publishers allowed to seal them): the Host's own, named with --records and
+        --publishers (6.2 review P62-01). Refused when either is not named."""
+        if not self.records_dir or not self.publishers_file:
+            raise Refused("the update names no sealed records folder and publishers file (--records, --publishers)")
+        with open(self.publishers_file, encoding="utf-8") as fh:
+            return self.records_dir, {p["key_id"]: p for p in json.load(fh)["publishers"]}
 
     def running(self):
         out = {}
@@ -1223,6 +1297,8 @@ def main(argv=None):
     ap.add_argument("--state", required=True)
     ap.add_argument("--driver", choices=("swarm",), default="swarm")
     ap.add_argument("--stack", default="lablynxone")
+    ap.add_argument("--records", help="the Host's sealed records folder (6.2 review P62-01; the Host's records_dir)")
+    ap.add_argument("--publishers", help="the Host's publishers file, which names who may seal records")
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run")
     r.add_argument("plan")
@@ -1259,7 +1335,8 @@ def main(argv=None):
         elif a.cmd in ("goback-preview", "goback"):
             plan = bare.old_set(a.set)["plan"]
         p = plan if isinstance(plan, dict) else {}
-        driver = SwarmDriver(a.stack, volumes=p.get("volumes"), apps=p.get("app_services"))
+        driver = SwarmDriver(a.stack, volumes=p.get("volumes"), apps=p.get("app_services"), records=a.records,
+                             publishers=a.publishers)
     except Refused as e:
         print("refused: %s" % e)
         return 2

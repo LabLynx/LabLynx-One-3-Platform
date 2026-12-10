@@ -72,6 +72,18 @@ def resolve(tx, cookie_value):
     return p
 
 
+# 6.2 review P62-07: a session is live only as resolve() decides it: not revoked, before expires_at, and within the
+# CURRENT idle and total limits. A stored expires_at from before a limit was shortened never keeps it open. LIVE is that
+# test for a row aliased s, with live_params(tx) as its values; acting for a person and an application session use it.
+LIVE = ("s.revoked_at IS NULL AND s.expires_at > now() AND s.last_seen_at > now() - make_interval(mins => :live_idle) "
+        "AND s.created_at > now() - make_interval(mins => :live_total)")
+
+
+def live_params(tx):
+    idle, life = limits(tx)
+    return {"live_idle": idle, "live_total": life}
+
+
 def activity(tx, cookie_value):
     """The activity signal (#103 R42): moves this session's idle expiry on, never past its total limit, at most once a
     minute. Returns (accepted, expires_at)."""

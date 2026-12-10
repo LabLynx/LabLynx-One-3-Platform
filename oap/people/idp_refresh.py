@@ -173,6 +173,41 @@ def fingerprint(cert):
     return hashlib.sha256(der).hexdigest() if der else None
 
 
+def _cert_fp(x509):
+    """The SHA-256 of a stored certificate (PEM or base64 DER) over its DER bytes, as a person compares it."""
+    text = "".join(line for line in str(x509 or "").splitlines() if "-----" not in line)
+    try:
+        return hashlib.sha256(base64.b64decode("".join(text.split()), validate=True)).hexdigest()
+    except ValueError:
+        return hashlib.sha256("".join(text.split()).encode()).hexdigest()
+
+
+def trust_values(tx, idp_id):
+    """3.0.1 F-019: what a provider is trusted with, as the audit log records it: its entityid, its certificates'
+    fingerprints and its sign-in and sign-out addresses (never a certificate itself). None when it does not exist."""
+    entityid = tx.val("SELECT entityid FROM oap.idps WHERE id = :i", i=idp_id)
+    if entityid is None:
+        return None
+    certs = sorted(({"purpose": "encryption" if r["purpose"] == 1 else "signing", "sha256": _cert_fp(r["x509"])}
+                    for r in tx.all("SELECT purpose, x509 FROM oap.idp_certs WHERE idp_id = :i", i=idp_id)),
+                   key=lambda c: (c["purpose"], c["sha256"]))
+    ends = sorted(({"slo": bool(r["is_slo"]), "binding": "HTTP-Redirect" if r["binding"] == 1 else "HTTP-POST",
+                    "location": r["location"]}
+                   for r in tx.all("SELECT is_slo, binding, location FROM oap.idp_endpoints WHERE idp_id = :i", i=idp_id)),
+                  key=lambda e: (e["slo"], e["binding"], e["location"]))
+    return {"entityid": entityid, "certs": certs, "endpoints": ends}
+
+
+def audit_trust(tx, actor, idp_id, before, op, **detail):
+    """One audit row (target idp.trust) with the old and new values when what the provider is trusted with changed:
+    created, changed by hand, refreshed from metadata or deleted (3.0.1 F-019). Nothing when nothing changed."""
+    after = trust_values(tx, idp_id)
+    if after == before:
+        return
+    audit.write(tx, actor, "config.update", target="idp.trust",
+                detail=dict(detail, idp_id=idp_id, op=op, old=before, new=after))
+
+
 def verify(data, cert_body):
     """Verify the metadata document's own enveloped signature with the source's certificate (F-001). Raises
     RefreshError when it is unsigned or does not verify."""
@@ -212,6 +247,7 @@ def apply(tx, actor, source_id, providers, verified=False, checked_only=False):
             if cur["enabled"] and (certs_now != sorted(pv["certs"] or []) or ends_now != sorted(pv["endpoints"] or [])):
                 raise errors.forbidden("The metadata names values for %s that haven't been checked; the refresh is "
                                        "refused and the current values stay in use (#103 R93 (3))." % pv["entityid"])
+        before = None if row is None else trust_values(tx, row["id"])
         if row is None:
             idp_id = tx.val("INSERT INTO oap.idps (name, entityid, enabled, source_id) VALUES (:n, :e, false, :s) "
                             "RETURNING id", n=pv["name"], e=pv["entityid"], s=source_id)
@@ -251,6 +287,7 @@ def apply(tx, actor, source_id, providers, verified=False, checked_only=False):
         for is_slo, binding, loc in pv["endpoints"] or ():
             tx.run("INSERT INTO oap.idp_endpoints (idp_id, is_slo, binding, location) VALUES (:i, :s, :b, :l)",
                    i=idp_id, s=is_slo, b=binding, l=loc)
+        audit_trust(tx, actor, idp_id, before, "refresh", source_id=source_id)      # 3.0.1 F-019
     tx.run("UPDATE oap.idp_sources SET last_fetched_at = now() WHERE id = :i", i=source_id)
     counts = {"providers": len(providers), "added_disabled": added, "updated": updated, "kept_not_this_source": kept,
               "verified": 1 if verified else 0, "certificates_kept_unverified": certs_kept,

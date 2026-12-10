@@ -431,6 +431,8 @@ def session_end(request: Request, c: Ctx = Depends(ctx)):
         handoff.revoke_both(tx, c.settings, cookie)      # at either address, both sessions one sign-in opened
         audit.write(tx, c.actor, "auth.signout", team_id=p.team_id, target="session")
     resp = JSONResponse({"logout_url": url})
+    if url:
+        sso.remember_logout(request, resp)      # the provider's answer counts only here, and once (3.0.1 F-015)
     resp.delete_cookie(sessions.cookie_name(c.settings), path=sessions.cookie_path(request.app.state.settings), secure=True, httponly=True, samesite="lax")
     return resp
 
