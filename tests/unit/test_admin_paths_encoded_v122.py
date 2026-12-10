@@ -56,6 +56,13 @@ def test_no_screen_puts_a_value_in_a_path_outside_at():
     assert sum(len(CALL.findall(src)) for _, src in _screens()) > 20      # the scan really reads the calls
 
 
+def test_no_value_is_encoded_twice():
+    # at`` encodes each value itself; encodeURIComponent inside it would send %25-escaped text (a session handle's
+    # address once did exactly that when at`` was first applied)
+    twice = {n: re.findall(r"at`[^`]*encodeURIComponent[^`]*`", src) for n, src in _screens()}
+    assert not any(twice.values()), twice
+
+
 def test_the_scan_catches_a_planted_untagged_path():
     for n, src in _screens():
         if "at`" in src:

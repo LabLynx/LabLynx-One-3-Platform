@@ -115,7 +115,7 @@ export async function people(el, ctx = {}) {
       const yes = await confirm({ title: 'End this session?', text: `The session ends at its next request.`, action: 'End session', reason: 'Reason' });
       if (!yes) return;
       await attempt(async () => {
-        await call('DELETE', at`/oap/users/${u.userid}/sessions/${encodeURIComponent(s.handle)}`, yes.reason ? { reason: yes.reason } : undefined);
+        await call('DELETE', at`/oap/users/${u.userid}/sessions/${s.handle}`, yes.reason ? { reason: yes.reason } : undefined);
         say('The session is ended.');
         await openSessions(u);
       });
