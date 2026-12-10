@@ -552,6 +552,7 @@
     "admin/js/providers.js",
     "admin/js/settings.js",
     "admin/js/teampick.js",
+    "admin/js/firstsignin.js",
     "admin/js/teams.js",
     "admin/js/ui.js",
     "admin/vendor/icons.svg",

@@ -4,6 +4,7 @@ import { at, call } from './api.js';
 import { attempt, button, confirm, dateText, rowButton, field, formArea, h, save, say, table } from './ui.js';
 import { configForm } from './settings.js';
 import { shown } from './teampick.js';
+import { firstAction } from './firstsignin.js';
 
 const ATTRIBUTES = [['email_attr', 'Email attribute'], ['fname_attr', 'First name attribute'], ['lname_attr', 'Last name attribute'], ['team_attr', 'Team attribute']];
 
@@ -127,7 +128,7 @@ export async function providers(el) {
         'No provider is named for first sign-ins. Two or more providers are enabled, so an account that has not signed in yet is refused. Choose one with "Use for first sign-ins".');
     }
     return h('p', { class: 'lead', id: 'first-sign-in' }, named.enabled
-      ? `First sign-ins: ${named.name}. An account that has not signed in yet signs in first only through it.`
+      ? `First sign-ins: ${named.name}. An account that has not signed in yet signs in first only through it. To change it, choose "Use for first sign-ins" on another enabled provider.`
       : `First sign-ins: ${named.name}, which is disabled, so an account that has not signed in yet is refused. Choose an enabled provider.`);
   }
 
@@ -151,9 +152,9 @@ export async function providers(el) {
       { title: 'Status', cell: (p) => h('span', { class: 'pill' }, p.enabled ? 'Enabled' : 'Disabled') },
       { title: 'First sign-ins', cell: (p) => (p.first_sign_in ? h('span', { class: 'pill' }, 'First sign-ins') : '') },
       { title: '', cell: (p) => h('div', { class: 'actions' },
-        p.first_sign_in
+        firstAction(p, rows) === 'stop'
           ? rowButton('Stop using for first sign-ins', p.name, () => setFirst(p, false), { write: true })
-          : (p.enabled ? rowButton('Use for first sign-ins', p.name, () => setFirst(p, true), { write: true }) : null),
+          : (firstAction(p, rows) === 'use' ? rowButton('Use for first sign-ins', p.name, () => setFirst(p, true), { write: true }) : null),
         rowButton('Edit', p.name, () => open(p), { write: true }),
         rowButton('Remove', p.name, () => remove(p), { class: 'danger', write: true })) },
     ];
