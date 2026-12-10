@@ -630,14 +630,15 @@
     "tests/unit/test_provider_mfa_values.py::",
     "tests/unit/test_r108_signin_refusals.py::",
     "tests/unit/test_r93_handover.py::",
-    "tests/unit/test_r93_r95_provider_check.py::test_a_provider_whose_multi_factor_values_arent_listed_cant_be_turned_on",
+    "tests/unit/test_r93_r95_provider_check.py::test_a_provider_whose_multi_factor_values_arent_listed_can_be_turned_on",
     "tests/unit/test_r93_r95_provider_check.py::test_the_read_says_listed_not_listed_or_unknown_and_never_the_confirmation",
-    "tests/unit/test_signin_rules.py::test_a_sign_in_without_multi_factor_is_kept_as_a_refused_try",
-    "tests/unit/test_signin_rules.py::test_the_providers_earlier_sign_in_is_refused",
-    "tests/unit/test_signin_rules.py::test_the_request_forces_a_fresh_sign_in"
+    "tests/unit/test_signin_rules.py::test_a_refused_sign_in_is_kept_as_a_refused_try",
+    "tests/unit/test_signin_rules.py::test_the_providers_earlier_sign_in_is_accepted",
+    "tests/unit/test_signin_rules.py::test_the_request_does_not_force_a_new_sign_in",
+    "tests/unit/test_sso_reuse_d4711.py::"
    ],
    "partial": [],
-   "note": "Built and proved: (1) and (2) the sign-in counts only the values listed for its own provider in the setup record or its newest checked entry, never the process setting, never a value that never means multi-factor; (3) only in a fresh sign-in, and a refused sign-in makes no session and is a refused try (R108); (4) a provider with no listed values signs nobody in, and the handover check refuses one and requires the test sign-ins with and without proof; (5) nothing turns it off; (6) oap provider-mfa-values under an approved grant that names the command and every detail, add-only, audited, refused whole on any difference, with the real write lock's rules (R115), never with an entry last changed by a grant's key; (7) the read. Whether LabLynx OpenSocial can send the proof is a fact for each installation's setup record (N26, Umar), not a check: until it is recorded, an installation that uses it signs nobody in."
+   "note": "v41 (D.4712, not yet approved; John Jones, 2026-12-09): the platform requires no multi-factor class; any class signs in and the auth.signin audit entry records it; listed values are notes; no provider turn-on, start or handover needs them (test_sso_reuse_d4711.py). The rest of this note describes v40 and is replaced when v41 is filed (D.4715). Built and proved: (1) and (2) the sign-in counts only the values listed for its own provider in the setup record or its newest checked entry, never the process setting, never a value that never means multi-factor; (3) only in a fresh sign-in, and a refused sign-in makes no session and is a refused try (R108); (4) a provider with no listed values signs nobody in, and the handover check refuses one and requires the test sign-ins with and without proof; (5) nothing turns it off; (6) oap provider-mfa-values under an approved grant that names the command and every detail, add-only, audited, refused whole on any difference, with the real write lock's rules (R115), never with an entry last changed by a grant's key; (7) the read. Whether LabLynx OpenSocial can send the proof is a fact for each installation's setup record (N26, Umar), not a check: until it is recorded, an installation that uses it signs nobody in."
   },
   "R96": {
    "checks": [

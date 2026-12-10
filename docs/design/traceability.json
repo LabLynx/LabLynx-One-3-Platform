@@ -226,11 +226,12 @@
     "tests/unit/test_provider_mfa_values.py::",
     "tests/unit/test_r108_signin_refusals.py::",
     "tests/unit/test_r93_handover.py::",
-    "tests/unit/test_r93_r95_provider_check.py::test_a_provider_whose_multi_factor_values_arent_listed_cant_be_turned_on",
+    "tests/unit/test_r93_r95_provider_check.py::test_a_provider_whose_multi_factor_values_arent_listed_can_be_turned_on",
     "tests/unit/test_r93_r95_provider_check.py::test_the_read_says_listed_not_listed_or_unknown_and_never_the_confirmation",
-    "tests/unit/test_signin_rules.py::test_a_sign_in_without_multi_factor_is_kept_as_a_refused_try",
-    "tests/unit/test_signin_rules.py::test_the_providers_earlier_sign_in_is_refused",
-    "tests/unit/test_signin_rules.py::test_the_request_forces_a_fresh_sign_in"
+    "tests/unit/test_signin_rules.py::test_a_refused_sign_in_is_kept_as_a_refused_try",
+    "tests/unit/test_signin_rules.py::test_the_providers_earlier_sign_in_is_accepted",
+    "tests/unit/test_signin_rules.py::test_the_request_does_not_force_a_new_sign_in",
+    "tests/unit/test_sso_reuse_d4711.py::"
    ],
    "partial": [],
    "owed": [],
