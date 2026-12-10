@@ -286,5 +286,5 @@ def test_an_applications_provisioned_volume_is_taken_only_for_that_application()
     with pytest.raises(SU.Refused):
         SU.SwarmDriver(STACK, volumes={"files": "oap-app-files-data"}, apps={"lablynx-one": "oap-app-lablynx-one"})
     with pytest.raises(SU.Refused):
-        SU.SwarmDriver(STACK, volumes={"lablynx-one": "oap-app-notebook-data"},
-                       apps={"lablynx-one": "oap-app-lablynx-one", "notebook": "oap-app-notebook"})
+        SU.SwarmDriver(STACK, volumes={"lablynx-one": "oap-app-other-app-data"},
+                       apps={"lablynx-one": "oap-app-lablynx-one", "other-app": "oap-app-other-app"})
