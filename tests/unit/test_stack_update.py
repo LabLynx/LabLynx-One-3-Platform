@@ -44,10 +44,10 @@ def world(base_params, tmp_path_factory):
         w = W.World(str(tmp_path_factory.mktemp("stackupd")), params, url)
         w.settings()
         w.v100 = w.make_version("1.0.0")
-        w.v101 = w.make_version("1.0.1-test", [("0044_update_test.sql", W.MIGRATION_0044)])
-        w.v101_bad = w.make_version("1.0.1-test", [("0044_update_test.sql", W.MIGRATION_0044)], planted_start=True, readyz_fails=True)
-        w.v101_badmig = w.make_version("1.0.1-badmig", [("0044_update_test.sql", W.MIGRATION_0044),
-                                                         ("0045_planted_failure.sql", W.MIGRATION_0045_FAILS)])
+        w.v101 = w.make_version("1.0.1-test", [(W.UPDATE_TEST, W.MIGRATION_0044)])
+        w.v101_bad = w.make_version("1.0.1-test", [(W.UPDATE_TEST, W.MIGRATION_0044)], planted_start=True, readyz_fails=True)
+        w.v101_badmig = w.make_version("1.0.1-badmig", [(W.UPDATE_TEST, W.MIGRATION_0044),
+                                                         (W.PLANTED_FAILURE, W.MIGRATION_0045_FAILS)])
         w.notes1, w.notes2, w.notes2_bad = w.make_app("1.0.0"), w.make_app("2.0.0"), w.make_app("2.0.0", fail=True)
         assert w.cli(w.v100, "init-pepper").returncode == 0
         r = w.cli(w.v100, "migrate")
@@ -309,7 +309,7 @@ def test_the_update_goes_forward_and_read_only_is_as_it_was(world, read_only_bef
     con = db.connect(world.params)
     try:
         assert con.run("SELECT note FROM oap.update_test_marker")[0][0] == "added by 1.0.1-test"
-        assert con.run("SELECT max(version) FROM oap.schema_migrations")[0][0] == 44
+        assert con.run("SELECT max(version) FROM oap.schema_migrations")[0][0] == W.HEAD_MIGRATION + 1
         assert con.run("SELECT count(*) FROM oap.jobs WHERE dedupe_key = 'update:audit-verify'")[0][0] >= 1
     finally:
         con.close()
