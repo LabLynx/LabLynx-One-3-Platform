@@ -61,10 +61,10 @@ def test_a_complete_record_has_no_problems():
     (("setup_by",), "setup_by"), (("asked_by",), "asked_by"), (("approved_by",), "approved_by"),
     (("checked_by",), "checked_by"), (("checked_at",), "checked_at"), (("customer_contact",), "customer_contact"),
     (("contact_told",), "contact_told"), (("told_email_rules",), "told_email_rules"), (("provider",), "provider"),
-    (("provider", "check"), "provider_check"), (("providers",), "mfa_values"), (("first_admin",), "first_admin"),
+    (("provider", "check"), "provider_check"), (("first_admin",), "first_admin"),
     (("approval_default",), "approval_default"), (("access",), "access"), (("emergency_process",), "emergency_process"),
 ])
-def test_a_record_missing_a_part_names_that_check(path, check):
+def test_a_record_missing_a_part_names_that_check(path, check):  # ("providers",) left this list in v41 (D.4712)
     rec = complete()
     cur = rec
     for p in path[:-1]:
@@ -245,15 +245,24 @@ def test_a_provider_other_than_the_records_or_a_builtin_admin_fails(pool, instal
     assert db_checks(pool, rec) == set()
 
 
-def test_the_test_sign_ins_with_and_without_proof_are_required(pool, installed):
-    rec = copy.deepcopy(installed[0])
-    rec["test_sign_ins"][0]["without_proof"]["result"] = "signed_in"
-    assert "test_sign_ins" in db_checks(pool, rec)
+# D.4712 (#103 R95 v41; John Jones, 2026-12-09 9:47 PM CST: "MFA is controlled in OpenSocial and the customer can and
+# should determine if they want MFA or not. That is not an enforcement you can dictate."): the handover check no longer
+# requires multi-factor values, their confirmation or a refused sign-in without them.
+def test_a_test_sign_in_is_required_and_its_class_is_a_note(pool, installed):
     rec = copy.deepcopy(installed[0])
     rec["test_sign_ins"][0]["with_proof"]["value"] = "urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport"
+    del rec["test_sign_ins"][0]["without_proof"]
+    assert "test_sign_ins" not in db_checks(pool, rec)
+    rec["test_sign_ins"][0]["with_proof"]["result"] = "refused"
     assert "test_sign_ins" in db_checks(pool, rec)
     del rec["test_sign_ins"]
     assert "test_sign_ins" in db_checks(pool, rec)
+
+
+def test_a_record_without_multi_factor_values_has_no_problems():
+    rec = complete()
+    del rec["providers"]
+    assert H.record_problems(rec) == []
 
 
 def test_the_handover_command_reads_only_and_says_ready_only_when_nothing_failed(cfg, pool, installed, tmp_path, capsys):

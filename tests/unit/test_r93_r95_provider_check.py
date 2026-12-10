@@ -79,9 +79,14 @@ def test_turning_on_a_provider_without_a_good_check_is_refused_and_changes_nothi
         assert tx.val("SELECT count(*) FROM oap.idps WHERE entityid = :e", e=LISTED) == 0
 
 
-def test_a_provider_whose_multi_factor_values_arent_listed_cant_be_turned_on(release, world):
+# D.4712 (#103 R95 v41; John Jones, 2026-12-09 9:47 PM CST: "MFA is controlled in OpenSocial and the customer can and
+# should determine if they want MFA or not. That is not an enforcement you can dictate."): this test asserted a refusal
+# the platform no longer makes, and now asserts the provider is turned on.
+def test_a_provider_whose_multi_factor_values_arent_listed_can_be_turned_on(release, world, pool):
     r = release.post("/api/v2/idps", json=_provider(UNLISTED, _check()), headers=world.h("sys"))
-    assert r.status_code == 403 and "multi-factor" in r.text
+    assert r.status_code == 201, r.text
+    with pool.tx() as tx:                                    # leave the module's later tests the state they expect
+        tx.run("DELETE FROM oap.idps WHERE entityid = :e", e=UNLISTED)
 
 
 def test_a_good_check_turns_it_on_is_audited_names_it_for_first_sign_ins_and_a_new_cert_needs_a_new_check(

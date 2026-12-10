@@ -128,7 +128,7 @@ def test_f009_a_required_authentication_context_is_asked_for_and_checked(cfg, id
     r = finish(b, idp, req.get("ID"), authn_class=PASSWORD_CLASS)     # the provider says it used a password only
     assert r.status_code == 403, r.text
     assert b.get("/api/v2/oap/session").status_code == 401
-    ok = _app_requiring(cfg, MFA + " " + saml.MFA_DEFAULT[0])
+    ok = _app_requiring(cfg, MFA + " urn:oasis:names:tc:SAML:2.0:post:ac:classes:nist-800-63:3")
     b = browser(ok)
     req = start(b, idp=idp.id)
     assert finish(b, idp, req.get("ID")).status_code == 302
