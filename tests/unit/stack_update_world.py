@@ -121,6 +121,7 @@ class World:
             os.makedirs(os.path.join(base, d), exist_ok=True)
         os.chmod(os.path.join(base, "keep"), 0o700)
         self.images = {}          # image name -> folder
+        self.oap_versions = {}    # an API image's name -> the LabLynx OAP version it is
         self.procs = {}           # service -> Popen
         self.spec = {}            # service -> image it is set to run (Swarm's service spec)
         self.ports = {}
@@ -151,6 +152,7 @@ class World:
                 open(main, "w").write(s)
         name = "local/oap-api@sha256:" + _digest_folder(folder)
         self.images[name] = folder
+        self.oap_versions[name] = version
         return name
 
     def make_app(self, version, fail=False):
@@ -305,6 +307,13 @@ class LocalDriver:
     def platform_step(self, step, image):
         return self._step(step, image)
 
+    def sealed_records(self):
+        """6.2 review P62-01: the installation's two sealed records, sealed here with a test publisher's key made for
+        the world (never a real seal). Each version of the Platform the world made is one complete allowed state: its
+        API and worker at that image's digest, and every application image the world made listed beside them. The
+        first is the active state."""
+        return sealed_records_for(self.w)
+
     def folder_step(self, step, part, image):
         src = os.path.join(self.w.base, "files") if part == "files" else os.path.join(self.w.base, "apps-data", part)
         return self._step(step, image, src)
@@ -348,3 +357,68 @@ class LocalDriver:
 
     def alert(self, text):
         self.alerts.append(text)
+
+
+# ------------------------------------------------------------------------------- the sealed records (P62-01)
+_SEALER = {}
+
+
+def sealed_records_for(world):
+    """(folder, publishers): two sealed records whose allowed states are the world's versions of the Platform."""
+    apis = list(world.oap_versions.items())
+    apps = sorted(n for n in world.images if n not in world.oap_versions)
+    states = []
+    for name, version in apis:
+        parts = {"api": name.rpartition("@")[2], "worker": name.rpartition("@")[2]}
+        for j, app in enumerate(apps):
+            parts["app-%d" % j] = app.rpartition("@")[2]
+        states.append((version, parts))
+    return seal_states(os.path.join(world.base, "records"), states)
+
+
+def seal_states(folder, states):
+    """(folder, publishers): an OAP record and a stack record in FOLDER, sealed with a test key, whose allowed states are
+    STATES [(LabLynx OAP version, {part: "sha256:..."})], all complete, the first with a plain X.Y.Z version active."""
+    import base64
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+    from oap_host import package as pkg
+    from oap_host import sealed_list as SL
+    if "sk" not in _SEALER:
+        sk = Ed25519PrivateKey.generate()
+        raw = sk.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+        _SEALER.update(sk=sk, entry={"name": "Test records publisher", "key_id": hashlib.sha256(raw).hexdigest()[:16],
+                                     "public_key": base64.b64encode(raw).decode(), "records": True})
+    sk, entry = _SEALER["sk"], _SEALER["entry"]
+
+    def canon(obj):
+        return json.dumps(obj, indent=1, sort_keys=True).encode() + b"\n"
+    # the active state is the first whose version a sealed record can carry (a pre-release such as 1.0.0-rc.1 cannot)
+    act = next((i for i, (v, _p) in enumerate(states) if re.fullmatch(r"\d+\.\d+\.\d+", v)), 0)
+    first = states[act][0]
+    oap = {"format": 1, "kind": SL.RECORD_KINDS["oap"], "name": "lablynx-oap", "version": first, "images": {}}
+    oap_raw = canon(oap)
+    oap_fp = pkg.fingerprint(oap_raw)
+    allowed = []
+    for i, (version, parts) in enumerate(states):
+        allowed.append({"order": i + 1, "state": "complete",
+                        "versions": {"core": "3.0.3", "entries": "3.0.3", "oap": version},
+                        "packages": {"core": "c" * 64, "entries": "d" * 64},
+                        "images": {p: {"digest": d} for p, d in parts.items()},
+                        "active_records": {"oap": oap_fp, "stack": SL.THIS_RECORD} if i == act else
+                        {"oap": "%064x" % (i + 1), "stack": "%064x" % (i + 100)}})
+    stack = {"format": 1, "kind": SL.RECORD_KINDS["stack"], "name": "lablynx-one-stack", "version": "3.0.3",
+             "packages": {"core": {"name": "lablynx-core", "version": "3.0.3", "manifest_fingerprint": "c" * 64,
+                                   "permissions": ["api:entries.read"]},
+                          "entries": {"name": "lablynx-entries", "version": "3.0.3", "manifest_fingerprint": "d" * 64,
+                                      "permissions": ["api:entries.read"]}},
+             "oap": [{"version": first, "release_record_fingerprint": oap_fp}], "allowed_states": allowed}
+    os.makedirs(folder, exist_ok=True)
+    for kind, raw in (("oap", oap_raw), ("stack", canon(stack))):
+        rec = json.loads(raw)
+        sig = sk.sign(pkg.statement(rec["name"], rec["version"], pkg.fingerprint(raw)))
+        with open(os.path.join(folder, kind + ".json"), "wb") as fh:
+            fh.write(raw)
+        with open(os.path.join(folder, kind + ".seal.json"), "wb") as fh:
+            fh.write(json.dumps(pkg.seal_body(entry["name"], entry["key_id"], base64.b64encode(sig).decode())).encode())
+    return folder, {entry["key_id"]: entry}

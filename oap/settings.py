@@ -381,6 +381,9 @@ def _release_rules(s):
     by db_params, R99.)"""
     if not is_release(s):
         return
+    if not s.session_cookie_host_prefix:
+        raise ReleaseRefused("OAP_SESSION_COOKIE_HOST_PREFIX cannot be off on a release installation: its session and "
+                             "sign-in cookies carry the __Host- names, so no other host can set them (3.0.2 F-019)")
     if s.act_writes_on_live_session:
         raise ReleaseRefused("OAP_ACT_WRITES_ON_LIVE_SESSION is not available on a release installation (R98)")
     if s.rate_burst <= 0 or s.rate_sustained <= 0:
@@ -403,6 +406,11 @@ def load(env_file=None, overrides=None):
         if attr in _OPT_IN:
             v = str(v).strip().lower() not in _OFF + ("",)
         setattr(s, attr, int(v) if attr in _INTS else v)
+    if is_release(s) and "OAP_SESSION_COOKIE_HOST_PREFIX" not in values:
+        # 3.0.2 review F-019 (ASVS V3.3.1, V3.3.3): a release installation uses the __Host- names without asking, and
+        # _release_rules refuses one that turns them off. Without a setup record (a scratch, development or test
+        # installation) they stay opt-in.
+        s.session_cookie_host_prefix = True
     for k, v in (overrides or {}).items():
         setattr(s, k, v)
     s.root_path = (s.root_path or "").rstrip("/")

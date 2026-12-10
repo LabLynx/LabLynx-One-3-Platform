@@ -44,7 +44,7 @@ def _env(tmp_path, text):
 # ------------------------------------------------------------------ the process settings
 def test_the_act_for_setting_refuses_a_release_installation_to_start(tmp_path):
     env = _env(tmp_path, "OAP_ACT_WRITES_ON_LIVE_SESSION=1\nOAP_SETUP_RECORD_FILE=/x/setup.json\n"
-                         "OAP_DATABASE_URL=postgresql:///lablynx_one\n")
+                         "OAP_DATABASE_URL=postgresql:///lablynx_one\nOAP_BASE_URL=https://lab.example.org\n")
     with pytest.raises(ValueError, match="OAP_ACT_WRITES_ON_LIVE_SESSION is not available"):
         S.load(env_file=env, overrides={"database_url": "postgresql://oap@db:5432/lablynx_one?sslmode=verify-full",
                                         "database_password_file": _pw(tmp_path)})
@@ -64,11 +64,46 @@ def test_the_act_for_setting_still_loads_without_a_setup_record(tmp_path):
 def test_the_request_limits_cannot_be_turned_off_on_a_release_installation(tmp_path):
     over = {"database_url": "postgresql://oap@db:5432/lablynx_one?sslmode=verify-full",
             "database_password_file": _pw(tmp_path)}
-    env = _env(tmp_path, "OAP_SETUP_RECORD_FILE=/x/setup.json\nOAP_RATE_SUSTAINED=0\n")
+    env = _env(tmp_path, "OAP_SETUP_RECORD_FILE=/x/setup.json\nOAP_RATE_SUSTAINED=0\nOAP_BASE_URL=https://lab.example.org\n")
     with pytest.raises(ValueError, match="request limits off"):
         S.load(env_file=env, overrides=over)
-    ok = S.load(env_file=_env(tmp_path, "OAP_SETUP_RECORD_FILE=/x/setup.json\n"), overrides=over)
+    ok = S.load(env_file=_env(tmp_path, "OAP_SETUP_RECORD_FILE=/x/setup.json\nOAP_BASE_URL=https://lab.example.org\n"),
+                overrides=over)
     assert S.is_release(ok)
+
+
+def _release_over(tmp_path):
+    return {"database_url": "postgresql://oap@db:5432/lablynx_one?sslmode=verify-full",
+            "database_password_file": _pw(tmp_path)}
+
+
+def test_f019_302_a_release_installation_uses_the_host_cookie_names_by_default(tmp_path):
+    """3.0.2 review F-019 (ASVS V3.3.1, V3.3.3): the __Host- session and sign-in cookie names are on by default on a
+    release installation, with nothing in its settings file asking for them."""
+    s = S.load(env_file=_env(tmp_path, "OAP_SETUP_RECORD_FILE=/x/setup.json\nOAP_BASE_URL=https://lab.example.org\n"),
+               overrides=_release_over(tmp_path))
+    assert s.session_cookie_host_prefix is True
+
+
+def test_f019_302_a_release_installation_cannot_turn_the_host_cookie_names_off(tmp_path):
+    for off in ("0", "false", "off", ""):
+        env = _env(tmp_path, "OAP_SETUP_RECORD_FILE=/x/setup.json\nOAP_BASE_URL=https://lab.example.org\n"
+                             "OAP_SESSION_COOKIE_HOST_PREFIX=%s\n" % off)
+        with pytest.raises(ValueError, match="OAP_SESSION_COOKIE_HOST_PREFIX cannot be off on a release installation"):
+            S.load(env_file=env, overrides=_release_over(tmp_path))
+
+
+def test_f019_302_a_release_installation_whose_cookie_needs_a_path_does_not_start(tmp_path):
+    env = _env(tmp_path, "OAP_SETUP_RECORD_FILE=/x/setup.json\nOAP_BASE_URL=https://lab.example.org\n"
+                         "OAP_ROOT_PATH=/oap\n")
+    with pytest.raises(ValueError, match="path to be /"):
+        S.load(env_file=env, overrides=_release_over(tmp_path))
+
+
+def test_f019_302_without_a_setup_record_the_plain_names_stay_the_default_and_may_be_chosen(tmp_path):
+    """A scratch, development or test installation (no setup record) keeps the plain names unless it asks."""
+    assert S.load(env_file=_env(tmp_path, "")).session_cookie_host_prefix is False
+    assert S.load(env_file=_env(tmp_path, "OAP_SESSION_COOKIE_HOST_PREFIX=0\n")).session_cookie_host_prefix is False
 
 
 def test_the_limits_may_be_off_without_a_setup_record(tmp_path):
@@ -124,6 +159,9 @@ def _install(tmp_path, name, url, root):
     s.database_password_file = str(d / "pw")
     s.extra["OAP_SETUP_RECORD_FILE"] = str(d / "setup.json")
     s.root_path = root
+    s.base_url = "https://lab.example.org"
+    s.session_cookie_path = "/"               # a release's cookie path is / under any root path (3.0.2 F-019)
+    s.session_cookie_host_prefix = True       # as load() makes it on a release installation
     return s
 
 
@@ -163,6 +201,14 @@ def test_the_release_check_refuses_the_act_for_setting_and_limits_off_in_any_shi
 def pathlib_name(p):
     import os
     return os.path.basename(p)
+
+
+def test_f019_302_the_release_check_refuses_the_plain_cookie_names_in_any_shipped_file(tmp_path):
+    tool = _check_tool()
+    (tmp_path / "oap.env").write_text("OAP_SESSION_COOKIE_HOST_PREFIX=0\nOAP_SESSION_COOKIE_HOST_PREFIX=1\n")
+    (tmp_path / "stack.yml").write_text("environment:\n  OAP_SESSION_COOKIE_HOST_PREFIX: \"\"\n")
+    got = {(pathlib_name(p), i) for p, i, _ in tool.scan([str(tmp_path)])}
+    assert got == {("oap.env", 1), ("stack.yml", 2)}
 
 
 def test_the_release_check_passes_clean_files(tmp_path):

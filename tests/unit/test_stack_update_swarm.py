@@ -140,10 +140,27 @@ def plan(**extra):
     return p
 
 
+def records(tmp_path):
+    """6.2 review P62-01: the installation's sealed records, made with a test key, allowing OLD and then NEW."""
+    import stack_update_world as W
+
+    def parts(images):
+        out = {s: images[s].rpartition("@")[2] for s in ("api", "worker", "admin", "host", "front", "db")}
+        out["runner-python"] = "sha256:" + "c" * 64
+        return out
+    folder, pubs = W.seal_states(str(tmp_path / "records"), [("1.0.0", parts(OLD)), ("1.0.1", parts(NEW))])
+    pub_file = str(tmp_path / "publishers.json")
+    with open(pub_file, "w") as fh:
+        json.dump({"publishers": list(pubs.values())}, fh)
+    return folder, pub_file
+
+
 def run(tmp_path, fail_health=False):
     fake = FakeSwarm(str(tmp_path / "vols"), fail_health=fail_health)
     p = plan()
-    d = SU.SwarmDriver(STACK, volumes=p["volumes"], apps=p["app_services"], run=fake, sleep=lambda s: None)
+    folder, pub_file = records(tmp_path)
+    d = SU.SwarmDriver(STACK, volumes=p["volumes"], apps=p["app_services"], run=fake, sleep=lambda s: None,
+                       records=folder, publishers=pub_file)
     d.maintenance_seen = []
     real = d.maintenance
 

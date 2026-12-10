@@ -844,8 +844,10 @@ class Host:
         if self.swarm is not None:
             self.swarm.choose(app, version, m)      # the data folder is the application's own volume, which the provisioning service makes
         elif not os.path.isdir(data):
-            os.makedirs(data)
-            os.chmod(data, 0o777)   # until the account step gives it to the application's one account; the folder above is closed
+            # 6.2 review P62-08: the Host's own, 0700, never world-writable; the root account step gives it to the application's
+            # one account (deploy/oap-app-step.py own_all, which sets 0700 again for that account)
+            os.makedirs(data, mode=0o700)
+            os.chmod(data, 0o700)
         key = self.key_text(entry)
         self.write_secret(self.path("etc/oap-apps/%s/app.env" % app), key)
         name = self.instance(app, version)

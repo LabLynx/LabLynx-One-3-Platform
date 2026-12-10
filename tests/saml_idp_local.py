@@ -162,9 +162,9 @@ class LocalIdP:
                                             _t(dt.datetime.now(dt.timezone.utc)), sls_url, self.entityid,
                                             sp_entity, name_id, si))
 
-    def logout_response(self, sls_url, in_response_to):
+    def logout_response(self, sls_url, in_response_to, issue_instant=None):
         return ('<samlp:LogoutResponse xmlns:samlp="%s" xmlns:saml="%s" ID="_lr%s" Version="2.0" IssueInstant="%s" '
                 'Destination="%s" InResponseTo="%s"><saml:Issuer>%s</saml:Issuer><samlp:Status>'
                 '<samlp:StatusCode Value="%s"/></samlp:Status></samlp:LogoutResponse>'
-                % (saml.SAMLP, saml.SAML, secrets.token_hex(8), _t(dt.datetime.now(dt.timezone.utc)), sls_url,
-                   in_response_to, self.entityid, saml.SUCCESS))
+                % (saml.SAMLP, saml.SAML, secrets.token_hex(8), _t(issue_instant or dt.datetime.now(dt.timezone.utc)),
+                   sls_url, in_response_to, self.entityid, saml.SUCCESS))

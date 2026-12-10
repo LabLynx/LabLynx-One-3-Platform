@@ -46,7 +46,9 @@ SESSION_IDLE_MINUTES = 30
 SESSION_MOST_HOURS = 12
 SESSION_TOKEN_BYTES = 32
 _STILL_OPEN = ("a.last_used_at > now() - make_interval(mins => :idle) AND a.opened_at > now() - make_interval(hours => :most) "
-               "AND EXISTS (SELECT 1 FROM oap.sessions s WHERE s.id_hash = a.session_hash AND s.revoked_at IS NULL AND s.expires_at > now())")
+               "AND EXISTS (SELECT 1 FROM oap.sessions s WHERE s.id_hash = a.session_hash AND " + sessions_mod.LIVE + ")")
+# The platform session counts only while sessions.resolve would accept it (6.2 review P62-07): every query using
+# _STILL_OPEN also passes sessions_mod.live_params(tx).
 
 
 def web_settings(cfg):
@@ -177,7 +179,8 @@ def open_session(tx, key, claims):
     if not limits.may_name_someone(key.limit) or not named:
         return None
     platform_session = bytes.fromhex(named)
-    if tx.val("SELECT 1 FROM oap.sessions WHERE id_hash = :h AND revoked_at IS NULL AND expires_at > now()", h=platform_session) is None:
+    if tx.val("SELECT 1 FROM oap.sessions s WHERE s.id_hash = :h AND " + sessions_mod.LIVE, h=platform_session,
+              **sessions_mod.live_params(tx)) is None:
         return None
     teams = [r["team_id"] for r in tx.all("SELECT team_id FROM oap.memberships WHERE user_id = :u AND NOT is_archived ORDER BY team_id", u=claims["user"])]
     if key.limit["act_for_scope"] == "team":
@@ -193,7 +196,7 @@ def open_session_id(tx, token, key, person_id, team):
     with it, the answer is the same, so a caller cannot tell one reason from another."""
     return tx.val("SELECT a.id FROM oap.application_sessions a WHERE a.token_hash = :t AND a.api_key_id = :k AND a.app = :app "
                   "AND a.user_id = :u AND :team = ANY(a.teams) AND " + _STILL_OPEN, t=_token_hash(token), k=key.api_key_id, app=key.limit["app"],
-                  u=person_id, team=team, idle=SESSION_IDLE_MINUTES, most=SESSION_MOST_HOURS)
+                  u=person_id, team=team, idle=SESSION_IDLE_MINUTES, most=SESSION_MOST_HOURS, **sessions_mod.live_params(tx))
 
 
 def session_used(tx, session_id):
@@ -204,7 +207,8 @@ def session_used(tx, session_id):
 def remove_ended_sessions(tx):
     """Ended ones, however they ended. This only tidies: a request never relies on it."""
     return tx.run("DELETE FROM oap.application_sessions a WHERE NOT (" + _STILL_OPEN + ") OR EXISTS (SELECT 1 FROM oap.api_keys k "
-                  "WHERE k.id = a.api_key_id AND k.revoked_at IS NOT NULL)", idle=SESSION_IDLE_MINUTES, most=SESSION_MOST_HOURS)
+                  "WHERE k.id = a.api_key_id AND k.revoked_at IS NOT NULL)", idle=SESSION_IDLE_MINUTES, most=SESSION_MOST_HOURS,
+                  **sessions_mod.live_params(tx))
 
 
 def person(tx, claims):
