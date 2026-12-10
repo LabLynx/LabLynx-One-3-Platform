@@ -150,6 +150,18 @@ NO_ADMIN_WORDS = ("This installation is in use and has no active site administra
                   "(#103 R92 (2)).")
 
 
+def first_admin_will_be_made(con, email):
+    """#103 R93 / #137 R71 (4): True when the start's first-admin step will make a site administrator: the address is
+    valid and the flag in site_config says none was ever made here. Read-only."""
+    email = (email or "").strip().lower()
+    if "@" not in email:
+        return False
+    try:
+        return not con.run("SELECT 1 FROM oap.site_config WHERE name = 'oap_first_admin_made'")
+    except Exception:       # noqa: BLE001
+        return False
+
+
 def no_active_administrator(con):
     """#103 R92 (2): True when this database is in use (it has a person besides the Host's own account) and has no active
     site administrator: approved, not archived or deleted, not past an end date, with a membership that isn't archived.
@@ -184,7 +196,7 @@ def _mark_new(con):
             % ident(schema, LEDGER_SCHEMAS), v=__version__)
 
 
-def migrate(params, directory=MIGRATIONS_DIR, log=print):
+def migrate(params, directory=MIGRATIONS_DIR, log=print, first_admin_email=""):
     """Apply every pending migration. Returns the list of versions applied."""
     con = connect(params)
     try:
@@ -193,7 +205,7 @@ def migrate(params, directory=MIGRATIONS_DIR, log=print):
             raise MigrationError("Two or more identity providers are enabled and none is named for first sign-ins, so "
                                  "nothing was changed. A site administrator names one first: `oap sign-in-binding "
                                  "first-provider --idp N` (#103 R94).")
-        if pending and no_active_administrator(con):
+        if pending and no_active_administrator(con) and not first_admin_will_be_made(con, first_admin_email):
             raise MigrationError(NO_ADMIN_WORDS)
         out = []
         for f in pending:

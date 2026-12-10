@@ -44,7 +44,7 @@ def world(base_params, tmp_path_factory):
         w.settings()
         w.rc = w.make_version(RC)
         w.final = w.make_version(FINAL)
-        w.bad = w.make_version(FINAL, [("0044_update_test.sql", W.MIGRATION_0044)], planted_start=True, readyz_fails=True)
+        w.bad = w.make_version(FINAL, [(W.UPDATE_TEST, W.MIGRATION_0044)], planted_start=True, readyz_fails=True)
         w.notes = w.make_app("1.0.0")
         assert len({w.rc, w.final, w.bad}) == 3
         assert w.cli(w.rc, "init-pepper").returncode == 0

@@ -3225,7 +3225,7 @@
   "probes": [
    "oap.host-report"
   ],
-  "notes": "The sealed key clears only on a report of success that names the sealing in app_key_ref. A report naming an older sealing or none, or a failed one, leaves it sealed (R71).",
+  "notes": "The sealed key clears only on a report of success that names the sealing in app_key_ref. A report naming an older sealing or none, or a failed one, leaves it sealed (R71). read_only (R44): taken only for a report about a sealed Core, Entries or OAP package at a version the two sealed records list; every other report answers read_only's 403 and the Host keeps it (D.4178).",
   "caps": [],
   "family": "PKG",
   "lock": "open"
@@ -3641,7 +3641,7 @@
   "path": "/api/v2/oap/sealed-records",
   "summary": "Hand in a later sealed record",
   "params": "",
-  "body": "kind (oap|stack), record (the record's exact bytes in base64); nothing else",
+  "body": "kind (oap|stack), record (the record's exact bytes in base64), seal (its seal file's exact bytes in base64, one JSON object, at most 64 KiB); nothing else",
   "response": "{id, kind, fingerprint, state, handed_in_by, handed_in_at, approved_by, approved_at, host_result, host_reason, host_checked_at}",
   "codes": "201,400,401,403,409",
   "perm": "a site administrator in their own signed-in session",
@@ -3658,11 +3658,11 @@
   "summary": "Every sealed record handed in, with its bytes and state",
   "params": "",
   "body": "",
-  "response": "[{id, kind, fingerprint, state (handed_in|approved|accepted|refused), record (base64), handed_in_by, handed_in_at, approved_by, approved_at, host_result, host_reason, host_checked_at}]",
+  "response": "[{id, kind, fingerprint, state (handed_in|approved|accepted|refused), record (base64), seal (base64, or null for a record handed in before 0046), handed_in_by, handed_in_at, approved_by, approved_at, host_result, host_reason, host_checked_at}]",
   "codes": "200,401,403",
   "perm": "sysadmin or the Host's key",
   "probes": [],
-  "notes": "The one approved route for a later 3 stack record or LabLynx OAP release record (#103 R115 (3), #111 R67 (1) (c)); PKG-33 to PKG-36 are its parts. The Host reads each approved record here, checks its seal, its approval and its matching fingerprint, and reports with PKG-36. Read-only.",
+  "notes": "The one approved route for a later 3 stack record or LabLynx OAP release record (#103 R115 (3), #111 R67 (1) (c)); PKG-33 to PKG-36 are its parts. The Host reads each approved record here with its seal, checks its seal, its approval and its matching fingerprint, keeps a checked one in its records folder's later folder, and reports with PKG-36 (D.4151). Read-only.",
   "caps": [],
   "family": "PKG",
   "lock": "open",

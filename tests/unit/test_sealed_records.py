@@ -38,7 +38,9 @@ def _record(n, kind="stack"):
     body = {"kind": "lablynx-one-3-stack-record" if kind == "stack" else "lablynx-oap-release-record",
             "version": "1.0.%d" % n, "note": "a test's made-up record, not sealed"}
     data = json.dumps(body, indent=1, sort_keys=True).encode("utf-8") + b"\n"
-    return {"kind": kind, "record": base64.b64encode(data).decode("ascii")}, hashlib.sha256(data).hexdigest()
+    seal = json.dumps({"format": 2, "note": "a made-up seal; LabLynx OAP keeps it, the Host checks it (D.4151)"}).encode()
+    return ({"kind": kind, "record": base64.b64encode(data).decode("ascii"), "seal": base64.b64encode(seal).decode("ascii")},
+            hashlib.sha256(data).hexdigest())
 
 
 @pytest.fixture(scope="module")
@@ -259,13 +261,16 @@ def test_the_route_takes_only_these_two_records_and_nothing_else(client, pool, c
     a = _session(client, pool, cfg, world, "sys", "C")
     body, _fp = _record(30)
     before = _rows(pool)
-    for bad in ({"kind": "package", "record": body["record"]},                       # not one of the two records
-                {"kind": "core", "record": body["record"]},
-                {"kind": "stack", "record": body["record"], "permissions": ["api:users.write"]},   # anything else: whole refused
+    seal = body["seal"]
+    for bad in ({"kind": "package", "record": body["record"], "seal": seal},       # not one of the two records
+                {"kind": "core", "record": body["record"], "seal": seal},
+                {"kind": "stack", "record": body["record"], "seal": seal, "permissions": ["api:users.write"]},   # anything else: whole refused
                 {"kind": "stack"},
-                {"kind": "stack", "record": "not base64!"},
-                {"kind": "stack", "record": base64.b64encode(b"PK\x03\x04 a package").decode()},
-                {"kind": "stack", "record": base64.b64encode(b"[1, 2]").decode()},
+                {"kind": "stack", "record": body["record"]},                       # no seal (D.4151)
+                {"kind": "stack", "record": "not base64!", "seal": seal},
+                {"kind": "stack", "record": base64.b64encode(b"PK\x03\x04 a package").decode(), "seal": seal},
+                {"kind": "stack", "record": base64.b64encode(b"[1, 2]").decode(), "seal": seal},
+                {"kind": "stack", "record": body["record"], "seal": base64.b64encode(b"[1, 2]").decode()},
                 "stack"):
         r = _as(client, a, "POST", BASE, bad)
         assert r.status_code == 400, (bad, r.text)
@@ -299,13 +304,15 @@ def test_the_routes_catalog_entries_are_there_marked_open_and_the_code_agrees(cl
     marked = sorted(k for k, ep in served.items() if getattr(ep, "oap_read_only_open", False))
     assert marked == sorted((m, grants._shape(p)) for m, p in want.values() if m != "GET")
     # R44 also allows X-28, only to replace Core's or Entries' own key as R115 (3) says (D.4119), and the package routes
-    # R115 (3) marks 'open', only for the listed sealed packages (D.4150): each carries the mark for one use, never the plain
+    # R115 (3) marks 'open', only for the listed sealed packages (D.4150), and the Host-report route for reports about them (D.4178): each carries the mark for one use, never the plain
     # one, and no other route does
     only = sorted(k for k, ep in served.items() if getattr(ep, "oap_read_only_only", None) is not None)
     x28 = ("POST", grants._shape("/api/v2/oap/application-keys"))
     pkgs = sorted(("POST", grants._shape(p)) for p in ("/api/v2/oap/packages", "/api/v2/oap/packages/{package_id}/approve"))
     pkgs += sorted(("PUT", grants._shape(p)) for p in ("/api/v2/oap/wanted/{app}", "/api/v2/oap/outside-addresses/{app}"))
-    assert only == sorted([x28] + pkgs)
+    reports = ("POST", grants._shape("/api/v2/oap/reports"))     # the Host-report route, for listed packages only (D.4178)
+    assert only == sorted([x28, reports] + pkgs)
     assert served[x28].oap_read_only_only == deps.KEY_REPLACEMENT_UNDER_READ_ONLY
+    assert served[reports].oap_read_only_only == deps.REPORTS_UNDER_READ_ONLY
     for k in pkgs:
         assert served[k].oap_read_only_only == deps.PACKAGES_UNDER_READ_ONLY

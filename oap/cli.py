@@ -832,7 +832,7 @@ def main(argv=None):
             if _old:
                 print(_old[0][1])
                 return 1
-        done = migrate.migrate(params)
+        done = migrate.migrate(params, first_admin_email=cfg.first_admin_email)
         print("nothing to apply" if not done else "applied %d migration(s)" % len(done))
     elif args.cmd == "status":
         print(json.dumps(migrate.status(params), indent=1))

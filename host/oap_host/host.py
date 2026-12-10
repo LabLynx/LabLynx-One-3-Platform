@@ -1873,6 +1873,10 @@ class Host:
             self.sealed.report()                    # #111 R4, R67 (1) (c), R73 (4): the checked list, when it changes
         except (Away, KeyError, TypeError, AttributeError, ValueError, OSError) as e:
             print("the checked list of the sealed records could not be reported: %s" % e, file=sys.stderr)
+        try:
+            self.sealed.check_later()               # a later record handed in and approved: check, keep, report (D.4151)
+        except (Away, KeyError, TypeError, AttributeError, ValueError, OSError) as e:
+            print("the later sealed records could not be checked: %s" % e, file=sys.stderr)
         self.flush()
         if not (self.state["job"] and self.state["job"].get("stuck")):
             try:

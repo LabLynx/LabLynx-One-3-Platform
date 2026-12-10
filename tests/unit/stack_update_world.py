@@ -32,6 +32,11 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(ROOT, "host"))
 sys.path.insert(0, HERE)
 
+# A later version's data change is numbered after this tree's last migration, whatever that is, so a migration added to
+# the release (0046, D.4151) never leaves the test's change "below one already applied" (oap/db/migrate.py).
+HEAD_MIGRATION = max(int(n[:4]) for n in os.listdir(os.path.join(ROOT, "oap", "migrations")) if re.match(r"^\d{4}_.*\.sql$", n))
+UPDATE_TEST = "%04d_update_test.sql" % (HEAD_MIGRATION + 1)
+PLANTED_FAILURE = "%04d_planted_failure.sql" % (HEAD_MIGRATION + 2)
 MIGRATION_0044 = """-- 1.0.1-test only: what a later version's data change looks like (never shipped)
 CREATE TABLE oap.update_test_marker (id serial PRIMARY KEY, note text NOT NULL);
 INSERT INTO oap.update_test_marker (note) VALUES ('added by 1.0.1-test');

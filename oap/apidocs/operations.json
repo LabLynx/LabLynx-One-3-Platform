@@ -2884,7 +2884,7 @@
    "Audited as sealed_record.handed_in."
   ],
   "params": "",
-  "body": "kind (oap|stack), record (the record's exact bytes in base64); nothing else",
+  "body": "kind (oap|stack), record (the record's exact bytes in base64), seal (its seal file's exact bytes in base64, one JSON object, at most 64 KiB); nothing else",
   "response": "{id, kind, fingerprint, state, handed_in_by, handed_in_at, approved_by, approved_at, host_result, host_reason, host_checked_at}",
   "codes": "201,400,401,403,409"
  },
@@ -2900,7 +2900,7 @@
   "audited": [],
   "params": "",
   "body": "",
-  "response": "[{id, kind, fingerprint, state (handed_in|approved|accepted|refused), record (base64), handed_in_by, handed_in_at, approved_by, approved_at, host_result, host_reason, host_checked_at}]",
+  "response": "[{id, kind, fingerprint, state (handed_in|approved|accepted|refused), record (base64), seal (base64, or null for a record handed in before 0046), handed_in_by, handed_in_at, approved_by, approved_at, host_result, host_reason, host_checked_at}]",
   "codes": "200,401,403"
  },
  {

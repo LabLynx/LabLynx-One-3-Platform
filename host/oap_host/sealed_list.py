@@ -147,6 +147,49 @@ def _checked(folder, publishers):
     return checked_list(raws["oap"], records["oap"], raws["stack"], records["stack"]), records["stack"]
 
 
+LATER = "later"                       # records_dir/later/<fingerprint>/: later records the Host checked, not active yet
+LATER_ROUTE = "/oap/sealed-records"
+
+
+def check_handed_in(row, publishers):
+    """A later record handed in through the route (#103 R115 (3); #111 R67 (1) (c)), as GET /api/v2/oap/sealed-records
+    answers it: (its exact bytes, its seal's exact bytes) once its approval, its matching fingerprint and its seal hold;
+    or Refused. The bytes must be exactly the fingerprint a different site administrator approved (the route's own rule),
+    and the seal is checked as the first pair's is (check_record): format 2, by a publisher that may seal records."""
+    kind = row.get("kind")
+    if kind not in KINDS:
+        raise Refused("records", "a record handed in is neither an OAP release record nor a stack record")
+    if row.get("approved_by") is None:
+        raise Refused("records", "the record isn't approved")
+    try:
+        raw = base64.b64decode(row.get("record") or "", validate=True)
+    except (ValueError, TypeError):
+        raise Refused("records", "the record's bytes can't be read")
+    if not raw or len(raw) > MAX_RECORD:
+        raise Refused("records", "the record is empty or larger than a sealed record may be")
+    if pkg.fingerprint(raw) != row.get("fingerprint"):
+        raise Refused("records", "the record's bytes aren't the fingerprint that was approved")
+    if not row.get("seal"):
+        raise Refused("records", "the record was handed in without its seal; hand it in again with its seal")
+    try:
+        seal_raw = base64.b64decode(row["seal"], validate=True)
+    except (ValueError, TypeError):
+        raise Refused("records", "the record's seal can't be read")
+    if len(seal_raw) > 64 * 1024:
+        raise Refused("records", "the record's seal is larger than a seal may be")
+    check_record(kind, raw, seal_raw, publishers)
+    return raw, seal_raw
+
+
+def _write_exact(path, raw):
+    tmp = path + ".part"
+    with open(tmp, "wb") as fh:
+        fh.write(raw)
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(tmp, path)
+
+
 def listed_digests(stack):
     """Every image digest 3's stack record lists: its own images and those of each allowed state (#111 R67 (1) (d))."""
     out = set()
@@ -200,6 +243,45 @@ class SealedList:
         st.update(result="reported", reason="", reported=fp, records=body["records"])
         return body
 
+    # ------------------------------------------------------- later records handed in (#103 R115 (3); work list D.4151)
+    def later_folder(self, fingerprint):
+        return os.path.join(self.folder(), LATER, fingerprint)
+
+    def check_later(self):
+        """Each later record a site administrator handed in and a different one approved, and that the Host has not
+        reported on: check its approval, its matching fingerprint and its seal (check_handed_in); keep a checked one's
+        two files in records_dir/later/<fingerprint>/ (<kind>.json and <kind>.seal.json, its exact bytes), where it waits,
+        not active, until an update makes it the active one (#111 R73 (3), (4)); then report 'checked', or 'refused'
+        with the reason (PKG-36). Returns what was reported. A record is kept before it is reported, so a report that
+        doesn't arrive is made again on the next pass and finds the same files."""
+        import urllib.error
+        with self.host.call("GET", LATER_ROUTE) as answer:
+            rows = json.loads(answer.read() or b"[]")
+        done, st = [], self.state()
+        for row in sorted((r for r in rows if isinstance(r, dict) and r.get("state") == "approved"),
+                          key=lambda r: r.get("id") or 0):
+            try:
+                raw, seal_raw = check_handed_in(row, self.host.publishers())
+            except Refused as e:
+                body = {"fingerprint": row.get("fingerprint"), "result": "refused", "reason": e.reason[:500]}
+            else:
+                where = self.later_folder(row["fingerprint"])
+                os.makedirs(where, mode=0o750, exist_ok=True)
+                _write_exact(os.path.join(where, row["kind"] + ".json"), raw)
+                _write_exact(os.path.join(where, row["kind"] + ".seal.json"), seal_raw)
+                body = {"fingerprint": row["fingerprint"], "result": "checked"}
+            try:
+                with self.host.call("POST", "%s/%d/check" % (LATER_ROUTE, row["id"]), body) as answer:
+                    answer.read()
+            except urllib.error.HTTPError as e:
+                st["later"] = {"result": "refused", "reason": "LabLynx OAP answered %d to the check of record %s"
+                                                              % (e.code, row.get("id"))}
+                continue
+            done.append({"id": row["id"], "fingerprint": row.get("fingerprint"), "result": body["result"]})
+        if done:
+            st["later"] = {"result": "reported", "reason": "", "records": done}
+        return done
+
     # ------------------------------------------------------------------ at install (#111 R67 (1) (d); work list D.4152)
     def _active(self):
         """(the checked list, the stack record), or None on a server with no records folder (no installation of 3);
@@ -241,4 +323,4 @@ class SealedList:
 
     def status(self):
         st = self.state()
-        return {k: st.get(k) for k in ("result", "reason", "records")}
+        return {k: st.get(k) for k in ("result", "reason", "records", "later")}

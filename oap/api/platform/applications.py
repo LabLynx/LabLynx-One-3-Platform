@@ -30,7 +30,7 @@ from ...packages import record as R
 from ...packages import tickets as T
 from ...packages import units as U
 from ...packages import sealed_records as SRec
-from ..deps import (PACKAGES_UNDER_LOCK, PACKAGES_UNDER_READ_ONLY, KEY_REPLACEMENT_UNDER_LOCK,
+from ..deps import (PACKAGES_UNDER_LOCK, PACKAGES_UNDER_READ_ONLY, REPORTS_UNDER_READ_ONLY, KEY_REPLACEMENT_UNDER_LOCK,
                     KEY_REPLACEMENT_UNDER_READ_ONLY, Ctx, ctx, lock_open,
                     lock_open_when, read_only_open, read_only_open_when, top_level)
 
@@ -337,12 +337,31 @@ def _replace_application_key(request, c, body):
 
 @router.post("/reports", status_code=201, summary="Report what happened (the Host's key only)")
 @lock_open
-def report(c: Ctx = Depends(ctx), body: Any = Body(None)):
+@read_only_open_when(*REPORTS_UNDER_READ_ONLY)
+def report(request: Request, c: Ctx = Depends(ctx), body: Any = Body(None)):
     if not _is_host(c.principal):
         raise errors.forbidden("Only LabLynx OAP Host reports.")
     own = T.own_host_app(T.web_settings(c.settings))
     with c.pool.tx() as tx:
+        if getattr(request.state, "reports_under_read_only", False):
+            _report_listed_under_read_only(tx, body)
         return JSONResponse(R.report(tx, c.actor, body, own), status_code=201)
+
+
+def _report_listed_under_read_only(tx, body):
+    """#103 R44 (D.4178): while read_only is on, a Host report goes on only when it is about a sealed Core, Entries or
+    LabLynx OAP package at a version the Host's checked list of the two sealed records names. Every other report gets
+    read_only's own answer, and the Host keeps it until writes reopen (403 is one of its held answers)."""
+    app = body.get("app") if isinstance(body, dict) else None
+    version = body.get("version") if isinstance(body, dict) else None
+    if not isinstance(app, str) or not isinstance(version, str):
+        why = "a report names the application and the version it is about"
+    elif SRec.listed(tx, app, version) is None:
+        why = "%s %s isn't a version the two sealed records list" % (app, version)
+    else:
+        return
+    raise errors.forbidden(errors.READ_ONLY_MESSAGE, "While read_only is on, this route takes only reports about the "
+                                                     "sealed packages the two sealed records list: %s." % why)
 
 
 @router.get("/reported", summary="The last report for each application (site administrator or the Host's key)")
