@@ -14,7 +14,8 @@ Proved end to end through HTTP against the local test identity provider (tests/s
     not the latest sign-in's;
   * a session with no sign-in entry on record (made without a provider): the proof says the class is not on record,
     and claims none;
-  * the API catalog's approval row (docs/design/endpoints.json, docs/api-contract.json, operations.json) says the same.
+  * the API catalog's approval row (docs/design/endpoints.json, docs/api-contract.json, operations.json) and the
+    Administrator Guide (docs/admin-guide.md, "Approve") say the same.
 Runs against this file's own scratch database; touches no live system."""
 import datetime as dt
 import json
@@ -188,3 +189,12 @@ def test_the_catalogs_approval_row_says_the_class_is_recorded_not_multi_factor(p
     text = _x48(entries)[field]
     assert "multi-factor" not in text.lower(), text
     assert "sign-in class the provider reported" in text, text
+
+
+def test_the_administrator_guide_says_the_proof_records_the_providers_class():
+    with open(os.path.join(ROOT, "docs", "admin-guide.md"), encoding="utf-8") as fh:
+        text = " ".join(fh.read().split())
+    i = text.index("**Approve.**")
+    approve = text[i:text.index("**End.**", i)]
+    assert "the sign-in class the provider reported for the approver's sign-in (`approval.authn_class`)" in approve
+    assert "or that none is on record for that session" in approve and "multi-factor" not in approve.lower()

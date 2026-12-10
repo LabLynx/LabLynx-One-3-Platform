@@ -489,7 +489,9 @@ screen for grants; they are read through the API.
 - **Ask.** A requester named in the setup record, signed in, sends `POST /api/v2/oap/access-grants` with the reason,
   the access and `ends_at`.
 - **Approve.** A named approver who isn't the requester, signed in, sends `POST /api/v2/oap/access-grants/{id}/approval`.
-  The platform writes the proof of approval itself.
+  The platform writes the proof of approval itself, with the sign-in class the provider reported for the approver's
+  sign-in (`approval.authn_class`), or that none is on record for that session. It never records a class the provider
+  didn't report.
 - **End.** A grant ends by itself at its end time: every request made with its key is decided from the stored grant,
   so nothing has to run for that. A site administrator can end it sooner with `POST
   /api/v2/oap/access-grants/{id}/end`. Ending needs no approval and also ends the key.
