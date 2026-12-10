@@ -88,6 +88,11 @@ WRITE_LOCK_TABLES = ("write_lock", "write_lock_credentials")
 PREVIEW_MAX_AGE = 1800      # seconds a go-back's preview stays good for its confirmation
 
 
+
+def _redact(text):
+    """D.4776: a task's log lines as kept in the journal: anything that looks like a password, key or token is taken out."""
+    return re.sub(r"(?i)(password|passwd|secret|token|key)(\s*[=:]\s*)\S+", r"\1\2[hidden]", text or "")
+
 class Refused(Exception):
     pass
 
@@ -1234,6 +1239,13 @@ class SwarmDriver:
                 self.sh("service", "rm", name, check=False)
                 return 0
             if st.startswith(("Failed", "Rejected", "Shutdown")):
+                # D.4776 (2026-12-10): keep the failed task's own last lines before it is removed, so the journal says
+                # why (a 5.7 backup on lablynxone-test failed with only "read-only-state ended with exit 1").
+                try:
+                    logs = self.sh("service", "logs", "--no-trunc", "--tail", "40", name, check=False)
+                    self.last_task_log = _redact((logs.stdout or "") + (logs.stderr or ""))[-3000:]
+                except Exception:  # reading the log must never change how a failed step is handled
+                    self.last_task_log = ""
                 self.sh("service", "rm", name, check=False)
                 m = re.search(r"non-zero exit \((\d+)\)", st)
                 return int(m.group(1)) if m else 1
@@ -1249,7 +1261,8 @@ class SwarmDriver:
                 "--keep", "/var/lib/oap-backups"] + (["--source", source] if source else [])
         code = self.task(image, argv, mounts, owner=True)
         if code != 0:
-            raise StepFailed("platform-step", "%s ended with exit %d" % (step, code))
+            tail = getattr(self, "last_task_log", "") or ""
+            raise StepFailed("platform-step", "%s ended with exit %d%s" % (step, code, (": " + tail.strip().splitlines()[-1][:400]) if tail.strip() else ""))
         found = sorted(os.listdir(shared))
         if not found:
             return {}
