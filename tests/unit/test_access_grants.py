@@ -123,7 +123,10 @@ def test_a_named_requester_asks_and_a_different_named_approver_approves(client, 
     assert a.status_code == 200, a.text
     a = a.json()
     assert a["state"] == "in force" and a["approved_by"] == "bob@example.com"
-    assert a["approval"]["approver"] == "Bob Test" and "multi-factor" in a["approval"]["how"]
+    # the proof says only what is on record about the sign-in, never "multi-factor" (D.4714): this session was made
+    # without a provider, so no class is on record
+    assert a["approval"]["approver"] == "Bob Test" and a["approval"]["authn_class"] is None
+    assert "not on record" in a["approval"]["how"] and "multi-factor" not in a["approval"]["how"]
     # once approved, it is not approved again
     assert _post(client, bob, "/api/v2/oap/access-grants/%d/approval" % g["id"]).status_code == 409
 

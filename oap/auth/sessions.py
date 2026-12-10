@@ -42,6 +42,13 @@ def hash_cookie(value):
     return hashlib.sha256(value.encode("utf-8")).digest()
 
 
+def signin_reference(id_hash):
+    """How a sign-in's audit entry names the session it opened (work list D.4714): a hash of the stored id_hash, so the
+    audit log holds neither the cookie nor the value the sessions table finds it by. An access grant's approval reads
+    the sign-in class the provider reported from the entry with its session's reference (auth/grants.py)."""
+    return hashlib.sha256(bytes(id_hash)).hexdigest()[:32]
+
+
 def resolve(tx, cookie_value):
     """A Principal for a presented session cookie, or None."""
     if not cookie_value or len(cookie_value) > 200:

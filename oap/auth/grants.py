@@ -21,8 +21,8 @@ THE STEPS (R114 (8)), each with one named route or command:
                requester's identity through a contact on file. The command's request sends a one-time code to each
                named approver's contact on file (never to one the operator chooses), and shows the operator only whether
                each was delivered.
-  (b) APPROVE  POST /api/v2/oap/access-grants/{id}/approval by a signed-in named approver who isn't the requester (a
-               sign-in counts only with multi-factor proof, R95); in a lockout `oap grant-approve`, with the code the
+  (b) APPROVE  POST /api/v2/oap/access-grants/{id}/approval by a signed-in named approver who isn't the requester (the
+               proof records the sign-in class the provider reported, D.4714); in a lockout `oap grant-approve`, with the code the
                platform sent. The code works once, for that grant only, and expires 24 hours after it is sent.
   (c) CREATE   a grant is in force only once approved, from its start to its end time; its one key is made only by
                `oap mint-key --grant N`.
@@ -392,9 +392,46 @@ def _pending(tx, grant_id, now):
     return g
 
 
-def approve_signed_in(tx, record, grant_id, principal, email, actor):
-    """R114 (8) (b) by the route: a signed-in named approver who isn't the requester. A sign-in counts only with the
-    multi-factor proof R95 requires, so the session is that proof."""
+def signin_class(tx, cookie_value):
+    """The sign-in classes the provider reported for the sign-in that opened this session, sorted, or None when no sign-in
+    entry is on record for it (a session made before D.4714, or one no provider opened). Read from that sign-in's
+    auth.signin audit entry by its session's reference (sessions.signin_reference). A session the hand-over opened at a
+    second address (auth/handoff.py) is the same sign-in: same person, provider, name, provider session and sign-in time,
+    as sessions.activity() treats it."""
+    from . import sessions
+    if not cookie_value:
+        return None
+    me = tx.one("SELECT id_hash, user_id, idp_id, saml_name_id, saml_session_index, created_at FROM oap.sessions "
+                "WHERE id_hash = :h", h=sessions.hash_cookie(cookie_value))
+    if me is None:
+        return None
+    hashes = [bytes(me["id_hash"])]
+    if me["idp_id"] is not None and me["saml_name_id"] is not None:
+        hashes += [bytes(r["id_hash"]) for r in tx.all(
+            "SELECT id_hash FROM oap.sessions WHERE id_hash <> :h AND user_id = :u AND idp_id = :i AND saml_name_id = :n "
+            "AND saml_session_index IS NOT DISTINCT FROM :s AND created_at = :c", h=me["id_hash"], u=me["user_id"],
+            i=me["idp_id"], n=me["saml_name_id"], s=me["saml_session_index"], c=me["created_at"])]
+    refs = [sessions.signin_reference(h) for h in hashes]
+    row = tx.one("SELECT detail FROM oap.audit_events WHERE category = 'auth.signin' AND actor_user_id = :u "
+                 "AND detail->>'session' = ANY(:r) ORDER BY id DESC LIMIT 1", u=me["user_id"], r=refs)
+    if row is None:
+        return None
+    return sorted(str(c) for c in (row["detail"] or {}).get("authn_class") or [])
+
+
+def _how_signed_in(classes):
+    """The proof's words for the session an approval was made in: only what the provider reported (D.4714)."""
+    if classes is None:
+        return "signed-in session; the sign-in class is not on record for this session (#103 R95)"
+    if not classes:
+        return "signed-in session; the provider reported no sign-in class (#103 R95)"
+    return "signed-in session; the provider reported the sign-in class %s (#103 R95)" % ", ".join(classes)
+
+
+def approve_signed_in(tx, record, grant_id, principal, email, actor, cookie_value=None):
+    """R114 (8) (b) by the route: a signed-in named approver who isn't the requester. The platform enforces no sign-in
+    class (#103 R95, v41), so the proof records the class the provider reported for the approver's sign-in, or that none
+    is on record, and never claims one (John Jones, Home task 1353 question 705, 2026-12-10; D.4714)."""
     if principal.via != "session" or principal.limit or principal.acting:
         raise errors.forbidden("An access grant is approved by a named approver in their own signed-in session.")
     _req, app = people(record)
@@ -405,8 +442,9 @@ def approve_signed_in(tx, record, grant_id, principal, email, actor):
     g = _pending(tx, grant_id, now)
     if _norm(email) == g["requested_by"]:
         raise errors.forbidden("The person who asked for access can't approve it.")
+    classes = signin_class(tx, cookie_value)
     proof = {"approver": who.get("name") or who["email"], "approver_email": _norm(who["email"]),
-             "how": "signed-in session (multi-factor sign-in, #103 R95)", "user": principal.user_id,
+             "how": _how_signed_in(classes), "authn_class": classes, "user": principal.user_id,
              "approved_at": now.isoformat()}
     return _approve(tx, g, who, proof, now, actor)
 

@@ -4019,7 +4019,7 @@
   "body": "",
   "response": "200 {id, state (requested | approved | in force | ended), requested_by, requested_name, requested_via (api | command), request_operator, identity_check, reason, access {routes [{method, path}], scope {site: true} | {team}, account?, details?}, starts_at, ends_at, created_at, approved_by, approval (the proof of R114 (9)), approved_at, api_key_id, ended_at, ended_by}",
   "codes": "200,401,403,404,409,503",
-  "perm": "a signed-in person the setup record names as an approver, who isn't the requester (a sign-in counts only with multi-factor proof, R95)",
+  "perm": "a signed-in person the setup record names as an approver, who isn't the requester (the approval's proof records the sign-in class the provider reported for that session, or that none is on record, R95)",
   "probes": [],
   "notes": "#103 R114 (8). Listed as an addition in the 1.x promise (R91 (3)). Write lock (R115 (3)): open, as the access-grant routes are. The lockout steps are the server commands oap grant-request, grant-approve, grant-end, grant-list and mint-key --grant. The platform writes the proof of approval in the same transaction; nothing in the request sets it. 409 when the grant is already approved or has ended.",
   "caps": [],

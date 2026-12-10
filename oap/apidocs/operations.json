@@ -3208,7 +3208,7 @@
   "method": "POST",
   "path": "/api/v2/oap/access-grants/{id}/approval",
   "summary": "Approve an access grant",
-  "who": "a signed-in person the setup record names as an approver, who isn't the requester (a sign-in counts only with multi-factor proof",
+  "who": "a signed-in person the setup record names as an approver, who isn't the requester (the approval's proof records the sign-in class the provider reported for that session, or that none is on record",
   "lock": "open",
   "access": null,
   "audited": [],

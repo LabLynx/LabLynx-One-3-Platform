@@ -8,6 +8,7 @@ from fastapi import APIRouter, Body, Depends, Request
 
 from ... import errors
 from ...auth import grants as G
+from ...auth import sessions
 from ...people import setup_record as SR
 from ..deps import Ctx, ctx, lock_open
 
@@ -51,7 +52,8 @@ def approve_grant(grant_id: int, c: Ctx = Depends(ctx)):
     _signed_in(c)
     record = SR.load(c.settings)
     with c.pool.tx() as tx:
-        G.approve_signed_in(tx, record, grant_id, c.principal, _email(tx, c.principal), c.actor)
+        G.approve_signed_in(tx, record, grant_id, c.principal, _email(tx, c.principal), c.actor,
+                            cookie_value=c.request.cookies.get(sessions.cookie_name(c.settings)))
         return G.read_one(tx, grant_id)
 
 
