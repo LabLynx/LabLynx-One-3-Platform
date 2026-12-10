@@ -639,7 +639,7 @@ clock is right again or Core sets the time again.
 **A later sealed record.** A later 3 stack record or LabLynx OAP release record arrives only one way (#103 R115 (3),
 #111 R67 (1) (c)), with the lock on or off and with read-only on or off. A site administrator, in their own signed-in
 session, hands it in with `POST /api/v2/oap/sealed-records` (`kind` is `stack` or `oap`, `record` is its exact bytes in
-base64). A different site administrator, in their own signed-in session, compares its fingerprint (the SHA-256 of those
+base64, `seal` is its seal file's exact bytes in base64; a record without its seal is refused). A different site administrator, in their own signed-in session, compares its fingerprint (the SHA-256 of those
 bytes) and approves exactly that fingerprint with `POST /api/v2/oap/sealed-records/{id}/approval`. The Host then checks
 its seal, its approval and its fingerprint and reports what it found; only then is the record accepted. No API key of any
 kind, application or Host can hand a record in or approve one. Each step is in the audit log with the record's

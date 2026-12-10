@@ -229,6 +229,15 @@ version. It then reports the fingerprints of both records and the exact list of 
 there. Anything that fails is reported to no one: `status` shows the reason under `sealed_records`, and the list LabLynx
 OAP holds stays as it was.
 
+A later record arrives through LabLynx OAP's one route for these records (#103 R115 (3)): a site administrator hands in
+the record and its seal, and a different one approves its exact fingerprint. On every pass the Host reads each approved
+record it has not reported on (`GET /api/v2/oap/sealed-records`) and checks that its bytes are exactly the approved
+fingerprint and that its seal holds, as above. A checked record's two files are kept, exactly as they came, in
+`records_dir/later/<fingerprint>/` (`<kind>.json` and `<kind>.seal.json`), and the Host reports it checked; anything else
+is reported refused with the reason (`POST /api/v2/oap/sealed-records/{id}/check`). A kept record is not active: the pair
+above changes only when an update makes it the active one (#111 R73 (3), (4)). `status` shows the last of these reports
+under `sealed_records.later`.
+
 The same records decide what installs (#111 R67 (1) (d)). A package the checked list names installs only at the listed
 version, and only when the SHA-256 of its sealed manifest is the listed manifest fingerprint; anything else is refused in
 the seal step, before its permissions are read or a file is unpacked. Under the Swarm driver, a runner image runs only by

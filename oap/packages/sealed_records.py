@@ -30,6 +30,7 @@ from ..audit import writer as audit
 
 KINDS = ("oap", "stack")
 MAX_RECORD = 4 * 1024 * 1024
+MAX_SEAL = 64 * 1024                  # the Host reads at most this much of a seal (oap_host/sealed_list.py)
 _HEX64 = re.compile(r"^[0-9a-f]{64}\Z")
 OWN_SESSION = "A sealed record is handed in and approved only by a site administrator in their own signed-in session."
 STATES = ("handed_in", "approved", "accepted", "refused")
@@ -65,10 +66,11 @@ def _out(row, with_body=False):
            "host_checked_at": row["host_checked_at"].isoformat() if row["host_checked_at"] else None}
     if with_body:
         out["record"] = base64.b64encode(bytes(row["body"])).decode("ascii")
+        out["seal"] = base64.b64encode(bytes(row["seal"])).decode("ascii") if row["seal"] is not None else None
     return out
 
 
-_COLS = ("id, kind, fingerprint, body, handed_in_by, handed_in_at, approved_by, approved_at, host_result, host_reason, "
+_COLS = ("id, kind, fingerprint, body, seal, handed_in_by, handed_in_at, approved_by, approved_at, host_result, host_reason, "
          "host_checked_at")
 
 
@@ -80,12 +82,32 @@ def _row(tx, record_id, lock=False):
     return row
 
 
+def _seal_bytes(text):
+    """The seal's exact bytes from base64: one JSON object of at most MAX_SEAL bytes. The Host checks what it says."""
+    if not isinstance(text, str) or not text or len(text) > MAX_SEAL * 4 // 3 + 4:
+        raise errors.bad("seal is the seal's exact bytes in base64, at most %d bytes." % MAX_SEAL)
+    try:
+        data = base64.b64decode(text, validate=True)
+    except (binascii.Error, ValueError):
+        raise errors.bad("seal is not base64.")
+    if not data or len(data) > MAX_SEAL:
+        raise errors.bad("seal is empty or larger than %d bytes." % MAX_SEAL)
+    try:
+        parsed = json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        parsed = None
+    if not isinstance(parsed, dict):
+        raise errors.bad("A record's seal is one JSON object.")
+    return data
+
+
 def hand_in(tx, actor, principal, body):
-    """Step 1. body: {kind: 'oap' | 'stack', record: the record's exact bytes in base64}. Nothing else is taken."""
+    """Step 1. body: {kind: 'oap' | 'stack', record: the record's exact bytes in base64, seal: its seal's exact bytes in
+    base64}. Nothing else is taken. The Host checks the seal (work list D.4151); LabLynx OAP only keeps it."""
     signed_in_site_administrator(principal)
-    if not isinstance(body, dict) or set(body) != {"kind", "record"}:
-        raise errors.bad("The body is {kind, record}: kind is 'oap' or 'stack', record is the record's exact bytes in "
-                         "base64. Nothing else is taken.")
+    if not isinstance(body, dict) or set(body) != {"kind", "record", "seal"}:
+        raise errors.bad("The body is {kind, record, seal}: kind is 'oap' or 'stack', record is the record's exact bytes "
+                         "in base64 and seal is its seal's exact bytes in base64. Nothing else is taken.")
     kind, text = body["kind"], body["record"]
     if kind not in KINDS:
         raise errors.bad("This route takes only a LabLynx OAP release record ('oap') or a 3 stack record ('stack').")
@@ -103,13 +125,15 @@ def hand_in(tx, actor, principal, body):
         raise errors.bad("A sealed record is one JSON object.")
     if not isinstance(parsed, dict):
         raise errors.bad("A sealed record is one JSON object.")
+    seal = _seal_bytes(body["seal"])
     fp = fingerprint_of(data)
     if tx.val("SELECT 1 FROM oap.sealed_records WHERE fingerprint = :f", f=fp):
         raise errors.conflict("A record with this fingerprint was handed in before.")
-    rid = tx.val("INSERT INTO oap.sealed_records (kind, fingerprint, body, handed_in_by) VALUES (:k, :f, :b, :u) "
-                 "RETURNING id", k=kind, f=fp, b=data, u=principal.user_id)
+    rid = tx.val("INSERT INTO oap.sealed_records (kind, fingerprint, body, seal, handed_in_by) VALUES (:k, :f, :b, :s, :u) "
+                 "RETURNING id", k=kind, f=fp, b=data, s=seal, u=principal.user_id)
     audit.write(tx, actor, "sealed_record.handed_in", target="sealed_record", new=rid,
-                detail={"kind": kind, "fingerprint": fp, "handed_in_by": principal.user_id})
+                detail={"kind": kind, "fingerprint": fp, "seal_fingerprint": fingerprint_of(seal),
+                        "handed_in_by": principal.user_id})
     return _out(_row(tx, rid))
 
 

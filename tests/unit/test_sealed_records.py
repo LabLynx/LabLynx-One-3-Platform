@@ -38,7 +38,9 @@ def _record(n, kind="stack"):
     body = {"kind": "lablynx-one-3-stack-record" if kind == "stack" else "lablynx-oap-release-record",
             "version": "1.0.%d" % n, "note": "a test's made-up record, not sealed"}
     data = json.dumps(body, indent=1, sort_keys=True).encode("utf-8") + b"\n"
-    return {"kind": kind, "record": base64.b64encode(data).decode("ascii")}, hashlib.sha256(data).hexdigest()
+    seal = json.dumps({"format": 2, "note": "a made-up seal; LabLynx OAP keeps it, the Host checks it (D.4151)"}).encode()
+    return ({"kind": kind, "record": base64.b64encode(data).decode("ascii"), "seal": base64.b64encode(seal).decode("ascii")},
+            hashlib.sha256(data).hexdigest())
 
 
 @pytest.fixture(scope="module")
@@ -259,13 +261,16 @@ def test_the_route_takes_only_these_two_records_and_nothing_else(client, pool, c
     a = _session(client, pool, cfg, world, "sys", "C")
     body, _fp = _record(30)
     before = _rows(pool)
-    for bad in ({"kind": "package", "record": body["record"]},                       # not one of the two records
-                {"kind": "core", "record": body["record"]},
-                {"kind": "stack", "record": body["record"], "permissions": ["api:users.write"]},   # anything else: whole refused
+    seal = body["seal"]
+    for bad in ({"kind": "package", "record": body["record"], "seal": seal},       # not one of the two records
+                {"kind": "core", "record": body["record"], "seal": seal},
+                {"kind": "stack", "record": body["record"], "seal": seal, "permissions": ["api:users.write"]},   # anything else: whole refused
                 {"kind": "stack"},
-                {"kind": "stack", "record": "not base64!"},
-                {"kind": "stack", "record": base64.b64encode(b"PK\x03\x04 a package").decode()},
-                {"kind": "stack", "record": base64.b64encode(b"[1, 2]").decode()},
+                {"kind": "stack", "record": body["record"]},                       # no seal (D.4151)
+                {"kind": "stack", "record": "not base64!", "seal": seal},
+                {"kind": "stack", "record": base64.b64encode(b"PK\x03\x04 a package").decode(), "seal": seal},
+                {"kind": "stack", "record": base64.b64encode(b"[1, 2]").decode(), "seal": seal},
+                {"kind": "stack", "record": body["record"], "seal": base64.b64encode(b"[1, 2]").decode()},
                 "stack"):
         r = _as(client, a, "POST", BASE, bad)
         assert r.status_code == 400, (bad, r.text)

@@ -2218,7 +2218,7 @@
    "response": "{asked: the latest request's audit id, or 0}"
   },
   {
-   "body": "kind (oap|stack), record (the record's exact bytes in base64); nothing else",
+   "body": "kind (oap|stack), record (the record's exact bytes in base64), seal (its seal file's exact bytes in base64, one JSON object, at most 64 KiB); nothing else",
    "codes": "201,400,401,403,409",
    "covered": true,
    "id": "PKG-33",
@@ -2237,7 +2237,7 @@
    "params": "",
    "path": "/api/v2/oap/sealed-records",
    "reason": null,
-   "response": "[{id, kind, fingerprint, state (handed_in|approved|accepted|refused), record (base64), handed_in_by, handed_in_at, approved_by, approved_at, host_result, host_reason, host_checked_at}]"
+   "response": "[{id, kind, fingerprint, state (handed_in|approved|accepted|refused), record (base64), seal (base64, or null for a record handed in before 0046), handed_in_by, handed_in_at, approved_by, approved_at, host_result, host_reason, host_checked_at}]"
   },
   {
    "body": "fingerprint (the record's exact fingerprint); nothing else",

@@ -1,0 +1,11 @@
+-- SPDX-License-Identifier: AGPL-3.0-only
+-- Copyright (c) 2026 LabLynx, Inc.
+--
+-- 0046: a later sealed record is handed in with its seal (work list D.4151; #103 R115 (3), #111 R67 (1) (c)). The Host
+-- checks each record's seal, approval and matching fingerprint before using it; until now the route kept only the
+-- record's bytes, so no seal ever reached the Host and no later record could be checked. The seal's exact bytes are kept
+-- beside the record's, as they came. A row handed in before this has none, and the Host reports it refused for that.
+-- Numbered 0046: 0044 is the update rehearsals' test-only change and 0045 is 0045_store_sent (#140, not merged yet), which
+-- has to reach an installation before this one does. Adds one column that may be empty; nothing else changes.
+-- This is LabLynx OAP's own database; it is not the frozen 2.x schema.
+ALTER TABLE oap.sealed_records ADD COLUMN seal bytea;

@@ -137,7 +137,8 @@ def test_a_later_record_accepted_through_the_route_counts_as_approved(client, po
     data = json.dumps({"kind": "lablynx-one-3-stack-record", "version": "1.0.1", "note": "made up"}).encode()
     fp = hashlib.sha256(data).hexdigest()
     a, b = _session(client, pool, cfg, world, "sys", "C"), _session(client, pool, cfg, world, "d4118_sys2", "C")
-    r = _as(client, a, "POST", "/api/v2/oap/sealed-records", {"kind": "stack", "record": base64.b64encode(data).decode()})
+    r = _as(client, a, "POST", "/api/v2/oap/sealed-records", {"kind": "stack", "record": base64.b64encode(data).decode(),
+                                                            "seal": base64.b64encode(b'{"format": 2}').decode()})
     assert r.status_code == 201, r.text
     rid = r.json()["id"]
     assert _as(client, b, "POST", "/api/v2/oap/sealed-records/%d/approval" % rid, {"fingerprint": fp}).status_code == 200
