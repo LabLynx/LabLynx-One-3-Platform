@@ -99,6 +99,8 @@ def health(client, headers=None, cookies=None):
         assert isinstance(body.pop("accounts_ending"), list)      # #103 R113 (4): the warned accounts, never part of ok
         assert set(body.pop("write_lock")) == {"locked", "writes_until", "time"}     # #103 R115 (7), never part of ok
         assert set(body.pop("administrators")) == {"active", "without_end_date", "ok", "words"}   # #103 R92 (2), never part of ok
+        st = body.pop("setup")                                     # #110 R26 (D.4810): the setup state, never part of ok
+        assert {"state", "complete", "missing", "builtin"} <= set(st) and isinstance(st["missing"], list)
     return r.status_code, body
 
 
