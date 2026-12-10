@@ -26,7 +26,7 @@ IDP-02 and IDP-04 only to replace a failed provider, as the grant's lockout list
            "confirmation": {"by": "<the customer's named contact>", "at": "<time>"}}
 Each request may only add the new provider (its identifier, an address under the grant's address, its certificate with
 the grant's fingerprint), turn it on or name it for first sign-ins (R93 (3)'s check, made by someone other than the
-changer, and the multi-factor values already listed, still apply in the route), or turn the failed one off. Anything
+changer, still applies in the route; no multi-factor values are required, #103 R95 v41), or turn the failed one off. Anything
 else, removing a provider and the metadata-source routes included, is refused whole. `oap provider-mfa-values` is never
 part of it.
 """

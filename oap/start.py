@@ -212,7 +212,7 @@ def record_provider(pool, cfg, record, fetcher=None):
     """#103 R93 (2), (3) (work list D.4608): on an installation with a setup record, the ONE provider the record names is
     turned on at start, and only when every signing certificate its metadata (OAP_IDP_METADATA_URL) gives that provider
     is the certificate the record's check confirmed: provider.check.fingerprint, the SHA-256 of the certificate's DER
-    (idp_refresh.fingerprint, D.4601). Its multi-factor values must be listed (R95). It is named for first sign-ins
+    (idp_refresh.fingerprint, D.4601). No multi-factor values are required (#103 R95 v41, D.4712). It is named for first sign-ins
     (R94), so the first administrator R81 made (first_admin) can sign in; the check is audited.
 
     Nothing else is turned on: no other provider the metadata names, nothing when the certificate is not the confirmed
@@ -227,16 +227,11 @@ def record_provider(pool, cfg, record, fetcher=None):
     if why:
         log.error("no sign-in provider was turned on at start: %s", why)
         return None
-    from .people import setup_record as SR
     with pool.tx(readonly=True) as tx:
         if tx.val("SELECT 1 FROM oap.site_config WHERE name = :n", n=RECORD_PROVIDER_DONE):
             return None
         if tx.val("SELECT 1 FROM oap.idps WHERE enabled LIMIT 1"):
             return None                       # a provider is already on: later changes go by R93 (3)'s routes
-        if SR.mfa_state(SR.with_entries(tx, record), eid) != "listed":
-            log.error("no sign-in provider was turned on at start: the setup record doesn't list the multi-factor "
-                      "values of the provider it names (#103 R95)")
-            return None
     url = (getattr(cfg, "idp_metadata_url", "") or "").strip()
     if not url.startswith("https://"):
         log.error("no sign-in provider was turned on at start: OAP_IDP_METADATA_URL is %s, so the setup record's provider "
@@ -271,8 +266,6 @@ def record_provider(pool, cfg, record, fetcher=None):
             binding.lock(tx)
             if tx.val("SELECT 1 FROM oap.site_config WHERE name = :n", n=RECORD_PROVIDER_DONE) or \
                     tx.val("SELECT 1 FROM oap.idps WHERE enabled LIMIT 1"):
-                return None
-            if SR.mfa_state(SR.with_entries(tx, record), eid) != "listed":
                 return None
             sid = tx.val("SELECT id FROM oap.idp_sources WHERE url = :u", u=url)
             if sid is None:

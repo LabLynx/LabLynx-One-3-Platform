@@ -18,9 +18,10 @@ values and confirmation replace what the file lists, and a provider the file doe
 never changed. Every reader that decides on multi-factor values (the sign-in, the R93 (3) check, the R95 (7) read) reads
 the record through with_entries().
 
-R95 (1), (2): on an installation with a setup record, a sign-in counts only with one of the values listed for its own
-provider (listed_values). The process setting saml_mfa_classes never counts there, and a value that is known not to mean
-multi-factor (NOT_MFA) never counts, even if listed.
+R95 v41 (D.4712): whether a sign-in uses more than one factor is the customer's decision at its provider (John Jones,
+2026-12-09: "MFA is controlled in OpenSocial and the customer can and should determine if they want MFA or not"). The
+record MAY carry a provider's multi-factor values and confirmation, as notes; the R95 (7) read still says whether they
+are listed, but no sign-in, provider turn-on, start or handover requires them.
 
 R93 (3), AFTER SETUP: on an installation with a setup record, a provider is turned on, or a change to its certificate,
 address or identifier is used, only if the same request carries a check for those exact values:
@@ -30,7 +31,7 @@ address or identifier is used, only if the same request carries a check for thos
 
 (a) signed_metadata: a different person from the one making the change recorded the customer's certificate and the
 route it came by. (b) fingerprint: a different person from the one making the change confirmed the certificate's
-fingerprint. The provider's multi-factor values must already be listed. A check that is missing, wrong, older than
+fingerprint. Nothing about multi-factor values is required (#103 R95 v41, D.4712). A check that is missing, wrong, older than
 CHECK_MAX_AGE or for other values refuses the whole request, and the current values stay in use. The check is audited.
 """
 import datetime as dt
@@ -163,7 +164,4 @@ def require_check(record, p, body, entityid, certs_in_use, now=None, changer_ema
     if not certs_in_use or fp not in {_fp(x) for x in certs_in_use}:
         raise errors.forbidden("The provider check is for other values: its fingerprint is not the certificate that "
                                "would be used.")
-    if mfa_state(record, entityid) != "listed":
-        raise errors.forbidden("This provider's multi-factor values aren't listed in the setup record (#103 R95), so it "
-                               "can't be turned on or changed.")
     return {"way": way, "confirmed_by": by, "confirmed_at": at.isoformat(), "fingerprint": fp}

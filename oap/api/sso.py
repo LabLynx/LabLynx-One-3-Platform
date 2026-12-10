@@ -4,17 +4,17 @@
 service provider's metadata, and single logout. The SAML work is in auth/saml.py; this file is
 the HTTP side: cookies, redirects and the database rows a sign-in writes.
 
-Every sign-in is fresh and started by the person (#103 R42). Each request asks the provider for a
-fresh sign-in (ForceAuthn="true") and none is passive: /auth/saml/login?passive=1 is refused, and so
-is any answer to a request this browser did not start or that was passive. A response is accepted
-only when the provider's AuthnInstant is no earlier than the request (whole seconds) and no more than
-60 seconds ahead of this server's clock, and only when it carries a value that proves a multi-factor
-sign-in (#103 R95). On an installation with a setup record, the values that count are those listed for that provider
-in the record or its newest checked entry (people/setup_record.py); without one, auth/saml.MFA_DEFAULT or the setting
-saml_mfa_classes. A screen with no live session
-shows its notice with a Sign in button; nothing sends the browser to the provider by itself.
+Every sign-in is started by the person (#103 R42). None is passive: /auth/saml/login?passive=1 is refused, and so is
+any answer to a request this browser did not start or that was passive. No request carries ForceAuthn: a person already
+signed in at the provider is not asked again, which is the point of single sign-on (John Jones, 2026-12-09; #103 R42
+v41, D.4711). So an AuthnInstant before the request (the provider's own session) is accepted; a missing one, or one more
+than 60 seconds ahead of this server's clock, is refused, and so is a provider session that has ended.
+
+Whether a sign-in used more than one factor is decided at the provider by the customer, not here (John Jones,
+2026-12-09; #103 R95 v41, D.4712): any AuthnContextClassRef is accepted, and the values the provider reported are kept in
+the sign-in's audit entry (detail.authn_class) so the customer can see them. A screen with no live session shows its
+notice with a Sign in button; nothing sends the browser to the provider by itself.
 """
-import dataclasses
 import logging
 import secrets
 import time
@@ -225,14 +225,6 @@ def _acs(request, SAMLResponse, RelayState):
             except saml.SamlError:
                 raise saml.SamlError(403, "The assertion comes from an identity provider this site does not trust.")
 
-    # #103 R95 (1), (2), (6): on an installation with a setup record, a sign-in counts only with a value listed for its
-    # own provider in the record or its newest checked entry; the process setting never counts there.
-    from ..people import setup_record as SR
-    record = SR.load(request.app.state.settings)
-    if record is not None:
-        with pool.tx(readonly=True) as tx:
-            record = SR.with_entries(tx, record)
-        sp = dataclasses.replace(sp, mfa_for=lambda entityid: SR.listed_values(record, entityid))
     try:
         login_ = saml.read_response(sp, SAMLResponse, provider, ids)
     except saml.ProviderStatus as e:
@@ -245,17 +237,12 @@ def _acs(request, SAMLResponse, RelayState):
         logs.security_event(request, "auth.signin.refused", e)
         raise _err(e)
     p = by_rid[login_.in_response_to]
-    # FRESH SIGN-IN (#103 R42): never an answer to a passive request (one made before this rule, still in a cookie),
-    # and never the provider's earlier session: its sign-in time must not be before this request was sent
+    # #103 R42: never an answer to a passive request (one made before this rule, still in a cookie). The provider's
+    # earlier session is accepted (v41, D.4711): no sign-in time is compared with when the request was sent.
     if p.get("passive"):
         refused_tries.mark(request)      # #103 R95 (3), R108: a refused sign-in is a refused try
         logs.security_event(request, "auth.signin.refused", "answer to a passive request")
         raise errors.forbidden("A sign-in is never started without the person: sign in again.")
-    if not saml.fresh_enough(login_, p.get("at")):
-        refused_tries.mark(request)      # #103 R95 (3), R108: a refused sign-in is a refused try
-        logs.security_event(request, "auth.signin.refused", "not a fresh sign-in")
-        raise errors.forbidden("The identity provider used an earlier sign-in. This site needs a fresh one: sign in "
-                               "again.")
     if p.get("idp") is not None and str(p.get("idp")) != str(login_.idp_id):
         refused_tries.mark(request)      # #103 R95 (3), R108: a refused sign-in is a refused try
         logs.security_event(request, "auth.signin.refused", "answered by another identity provider")
@@ -293,7 +280,9 @@ def _acs(request, SAMLResponse, RelayState):
                                          user_agent=request.headers.get("user-agent"))
                 actor = audit.Actor(kind="user", user_id=user_id, team_id=team, request_id=rid_)
                 audit.write(tx, actor, "auth.signin", team_id=team, target="session",
-                            detail={"idp": login_.idp_id, "passive": False, "identifier": bool(ident)})
+                            detail={"idp": login_.idp_id, "passive": False, "identifier": bool(ident),
+                                    # what the provider reported, for the customer to see (#103 R95 v41, D.4712)
+                                    "authn_class": list(login_.authn_classes)})
     except signup.Refused as refusal:      # nothing was created: the transaction rolled back
         refused_tries.mark(request)
         logs.security_event(request, "auth.signin.refused", "no account made: %s%s"                # D.4161

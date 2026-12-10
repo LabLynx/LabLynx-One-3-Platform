@@ -58,10 +58,8 @@ class Settings:
     saml_sp_crt: str = "/etc/oap/saml/sp.crt"
     saml_sp_entity_id: str = ""     # empty: the metadata URL, <base_url><root_path>/auth/saml/metadata
     saml_authn_context: str = ""    # space-separated AuthnContextClassRef values the sign-in request names
-    # space-separated AuthnContextClassRef values that prove a multi-factor sign-in; every sign-in must carry one.
-    # Empty means the default (auth/saml.MFA_DEFAULT): the check itself cannot be turned off (#103 R95 (5)).
-    # Only on an installation WITHOUT a setup record: with one, the values listed for each provider in the record or its
-    # checked entries are the only ones that count, and this setting never does (#103 R95 (1), (2), (6)).
+    # NO EFFECT since #103 R95 v41 (D.4712): the platform no longer requires a multi-factor class at sign-in; the customer
+    # decides that at its provider. Kept so an environment that still sets OAP_SAML_MFA_CLASSES loads unchanged.
     saml_mfa_classes: str = ""
     pool_size: int = 10
     db_wait_seconds: int = 120      # how long a start waits for the database before it fails
