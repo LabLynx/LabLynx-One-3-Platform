@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 LabLynx, Inc.
-import { call } from './api.js';
+import { at, call } from './api.js';
 import { attempt, button, confirm, dateText, rowButton, field, formArea, h, save, say, table } from './ui.js';
 import { configForm } from './settings.js';
 import { shown } from './teampick.js';
@@ -57,7 +57,7 @@ async function sources() {
 
   async function refresh(s) {
     await attempt(async () => {
-      await call('PATCH', `/idps_sources/${s.id}`, { action: 'refresh' });
+      await call('PATCH', at`/idps_sources/${s.id}`, { action: 'refresh' });
       say(`${s.url} is read again.`);
       await load();
     });
@@ -67,7 +67,7 @@ async function sources() {
     const yes = await confirm({ title: 'Remove this source?', text: `Providers it added stay; ${s.url} is no longer read.`, action: 'Remove' });
     if (!yes) return;
     await attempt(async () => {
-      await call('DELETE', `/idps_sources/${s.id}`);
+      await call('DELETE', at`/idps_sources/${s.id}`);
       say(`${s.url} is removed.`);
       await load();
     });
@@ -86,7 +86,7 @@ async function sources() {
         if (cert.value.trim()) send.signing_cert = cert.value.trim();
         else if (s && clear.checked) send.signing_cert = '';
         if (s && !Object.keys(send).length) { area.close(); return; }
-        if (s) await call('PATCH', `/idps_sources/${s.id}`, send);
+        if (s) await call('PATCH', at`/idps_sources/${s.id}`, send);
         else await call('POST', '/idps_sources', { url: url.value.trim(), ...send });
         area.close();
         say(s ? 'Saved.' : `${url.value.trim()} is added.`);
@@ -137,7 +137,7 @@ export async function providers(el) {
       : { title: `Stop using ${p.name} for first sign-ins?`, text: 'With two or more providers enabled, an account that has not signed in yet is then refused until you choose one. This is recorded in the audit log.', action: 'Stop using for first sign-ins' });
     if (!yes) return;
     await attempt(async () => {
-      await call('PATCH', `/idps/${p.id}`, { first_sign_in: on ? 1 : 0 });
+      await call('PATCH', at`/idps/${p.id}`, { first_sign_in: on ? 1 : 0 });
       say(on ? `${p.name} takes first sign-ins.` : 'No provider is named for first sign-ins.');
       await load();
     });
@@ -165,7 +165,7 @@ export async function providers(el) {
     const yes = await confirm({ title: 'Remove this provider?', text: `Nobody can sign in through ${p.name} afterwards.`, action: 'Remove' });
     if (!yes) return;
     await attempt(async () => {
-      await call('DELETE', `/idps/${p.id}`);
+      await call('DELETE', at`/idps/${p.id}`);
       say(`${p.name} is removed.`);
       await load();
     });
@@ -191,7 +191,7 @@ export async function providers(el) {
         if (cert.value.trim()) send.certs = [{ x509: cert.value.trim(), purpose: 0 }];
         if (!p || enabled.checked !== Boolean(p.enabled)) send.enabled = enabled.checked ? 1 : 0;
         if (p && !Object.keys(send).length) { area.close(); return; }
-        if (p) await call('PATCH', `/idps/${p.id}`, send);
+        if (p) await call('PATCH', at`/idps/${p.id}`, send);
         else await call('POST', '/idps', send);
         area.close();
         say(p ? 'Saved.' : `${name.value.trim()} is added.`);

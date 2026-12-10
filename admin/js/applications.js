@@ -29,7 +29,7 @@
 // Installed files: the Host checks every installed version's files against its sealed package at its start,
 // every hour and when asked here. A version that fails is stopped, and its state and last report name each changed,
 // missing or added file. Check installed files asks the Host for the check now; the result arrives as its report.
-import { call } from './api.js';
+import { at, call } from './api.js';
 import { attempt, button, confirm, dateText, field, h, rowButton, say, table } from './ui.js';
 
 const WATCH_MS = 2000;
@@ -144,7 +144,7 @@ export async function applications(el) {
     const yes = await confirm({ title: `Approve ${p.name} ${p.version}?`, text: `${asks} Published by ${p.publisher}. Its key will be able to do this and nothing more.`, action: 'Approve', danger: false });
     if (!yes) return;
     await attempt(async () => {
-      const done = await call('POST', `/oap/packages/${p.id}/approve`, { permissions: p.permissions, asks: p.asks || [] });
+      const done = await call('POST', at`/oap/packages/${p.id}/approve`, { permissions: p.permissions, asks: p.asks || [] });
       // A named address that leads to this server itself is not opened: say which, and why.
       const left = (done && done.outside_left_out) || [];
       say(`${p.name} ${p.version} is approved.` + left.map((x) => ` ${x.address} was not opened: ${x.why}.`).join(''));
@@ -154,12 +154,12 @@ export async function applications(el) {
 
   async function updatePlatform(p) {
     const yes = await confirm({ title: `Update LabLynx OAP to ${p.version}?`, text: 'LabLynx OAP goes read-only, the database is backed up, and the new version starts. If it fails its health check the previous version and the backup come back by themselves. Once writes reopen, going back is a choice made on the server.', action: 'Update LabLynx OAP', danger: false });
-    if (yes) await act(() => call('PUT', `/oap/wanted/${PLATFORM}`, { package_id: p.id }), 'LabLynx OAP Host will start the update.');
+    if (yes) await act(() => call('PUT', at`/oap/wanted/${PLATFORM}`, { package_id: p.id }), 'LabLynx OAP Host will start the update.');
   }
 
   async function remove(p) {
     const yes = await confirm({ title: `Remove ${p.name}?`, text: 'LabLynx OAP Host closes its address and stops it. Its data folder on the server is left in place and named in the report.', action: 'Remove' });
-    if (yes) await act(() => call('DELETE', `/oap/wanted/${p.name}`, { approve: true }), `LabLynx OAP Host will remove ${p.name}.`);
+    if (yes) await act(() => call('DELETE', at`/oap/wanted/${p.name}`, { approve: true }), `LabLynx OAP Host will remove ${p.name}.`);
   }
 
   function addressOf(p, addressBy) {
@@ -184,7 +184,7 @@ export async function applications(el) {
     if (!p.approval) out.push(rowButton('Approve', label, () => approve(p), { class: covered ? '' : 'primary', write: true }));
     if (covered && p.kind === 'platform') out.push(rowButton('Update LabLynx OAP', label, () => updatePlatform(p), { class: 'primary', write: true }));
     if (covered && p.kind === 'application') {
-      const go = () => act(() => call('PUT', `/oap/wanted/${p.name}`, { package_id: p.id }), `LabLynx OAP Host will put ${label} in place.`);
+      const go = () => act(() => call('PUT', at`/oap/wanted/${p.name}`, { package_id: p.id }), `LabLynx OAP Host will put ${label} in place.`);
       out.push(rowButton(running ? 'Update' : 'Install', label, go, { class: 'primary', write: true }));
     }
     return h('div', { class: 'actions' }, out);
@@ -281,14 +281,14 @@ export async function applications(el) {
     if (purpose) body.purpose = purpose;
     if (unit) body.unit = unit;
     const who = unit ? `the unit ${unit} of ${app}` : app;
-    await act(() => call('PUT', `/oap/outside-addresses/${app}`, body), `${address} is approved for ${who}. LabLynx OAP Host opens it on the relay at its next pass.`);
+    await act(() => call('PUT', at`/oap/outside-addresses/${app}`, body), `${address} is approved for ${who}. LabLynx OAP Host opens it on the relay at its next pass.`);
   }
 
   async function withdrawAddress(app, row) {
     const who = row.unit ? `the unit ${row.unit} of ${app}` : app;
     const yes = await confirm({ title: `Withdraw ${row.address} from ${who}?`, text: 'The relay closes it at once: the next connection to it is refused. The change is recorded and is in the audit log.', action: 'Withdraw' });
     const body = row.unit ? { address: row.address, unit: row.unit } : { address: row.address };
-    if (yes) await act(() => call('DELETE', `/oap/outside-addresses/${app}`, body), `${row.address} is withdrawn from ${who}.`);
+    if (yes) await act(() => call('DELETE', at`/oap/outside-addresses/${app}`, body), `${row.address} is withdrawn from ${who}.`);
   }
 
   // A package entry's for: the unit kinds it may be approved for. An entry without one opens for the application's own
@@ -424,18 +424,18 @@ export async function applications(el) {
   }
 
   async function setCeiling(app, kind, ceiling, onRecord) {
-    await act(() => call('PUT', `/oap/unit-ceilings/${app}`, { kind, ceiling, approve: onRecord }),
+    await act(() => call('PUT', at`/oap/unit-ceilings/${app}`, { kind, ceiling, approve: onRecord }),
       `The ceiling of ${kind} units for ${app} is ${ceiling}${onRecord ? ', with your approval on record' : ', with no approval on record'}.`);
   }
 
   async function approveSharing(app, unit, teams) {
-    await act(() => call('PUT', `/oap/unit-sharing/${app}`, { unit, teams }),
+    await act(() => call('PUT', at`/oap/unit-sharing/${app}`, { unit, teams }),
       `${unit} of ${app} may serve teams ${teams.join(', ')}. The application asks for it with exactly those teams.`);
   }
 
   async function withdrawSharing(app, row, teamBy) {
     const yes = await confirm({ title: `Withdraw sharing of ${row.unit}?`, text: `${app} can then no longer ask for ${row.unit} to serve ${teamNames(row.teams, teamBy)} together. A unit already running keeps running until the application asks again. The change is in the audit log.`, action: 'Withdraw sharing' });
-    if (yes) await act(() => call('DELETE', `/oap/unit-sharing/${app}`, { unit: row.unit }), `Sharing of ${row.unit} is withdrawn from ${app}.`);
+    if (yes) await act(() => call('DELETE', at`/oap/unit-sharing/${app}`, { unit: row.unit }), `Sharing of ${row.unit} is withdrawn from ${app}.`);
   }
 
   function unitsFor(app, kinds, units, sharing, data) {
