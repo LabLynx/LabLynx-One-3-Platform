@@ -463,6 +463,46 @@ def test_going_back_is_refused_without_a_fresh_preview_and_two_people(world):
     assert [e for e in audit_entries(world, last["update_id"], "refused") if e["reasons"] == last["reasons"]]
 
 
+def test_going_back_to_a_state_no_sealed_record_allows_is_refused_and_nothing_changes(world):
+    """D.4332 (6.2 challenge on P62-01): going back puts a whole earlier state back, so it is checked against the
+    installation's sealed records as an update is. Sealed records that no longer list the kept set's earlier state
+    (1.0.0) refuse the go-back before anything changes; the same go-back with the world's own records gets past that
+    check (it is refused here only for the person rule)."""
+    state = os.path.join(world.base, "state")
+    earlier = kept_set(world, "u-1.0.1")["earlier"]["images"]["api"]
+
+    class Unlisted(W.LocalDriver):
+        def sealed_records(self):
+            states = []
+            apps = sorted(n for n in self.w.images if n not in self.w.oap_versions)
+            for name, version in self.w.oap_versions.items():
+                if name == earlier:
+                    continue
+                parts = {"api": name.rpartition("@")[2], "worker": name.rpartition("@")[2]}
+                for j, app in enumerate(apps):
+                    parts["app-%d" % j] = app.rpartition("@")[2]
+                states.append((version, parts))
+            # a sealed record carries a plain X.Y.Z active state; this one matches nothing the world runs
+            states.insert(0, ("9.9.9", {"api": "sha256:" + "e" * 64, "worker": "sha256:" + "e" * 64}))
+            return W.seal_states(os.path.join(self.w.base, "records-unlisted"), states)
+
+    before, now = snapshot(world), W.LocalDriver(world).running()
+    u = SU.Update(Unlisted(world), state, log=lambda *_: None)
+    prev = u.goback_preview("u-1.0.1")
+    assert u.goback("u-1.0.1", "John Jones (test)", "Claude (test operator)", prev["fingerprint"]) == 2
+    why = " ".join(records(world)[-1]["reasons"])
+    assert "is not a complete state the sealed records allow" in why and "to state" in why, why
+    after = snapshot(world)
+    assert set(table_diff(after["db"], before["db"])) <= {"audit_events"} | RUNNING and after["files"] == before["files"]
+    assert W.LocalDriver(world).running() == now
+    assert not os.path.exists(os.path.join(state, "open"))
+    # with the world's own sealed records the sealed check passes (only the two-person rule refuses here)
+    u2 = SU.Update(W.LocalDriver(world), state, log=lambda *_: None)
+    prev = u2.goback_preview("u-1.0.1")
+    assert u2.goback("u-1.0.1", "Claude (test operator)", "claude (test operator)", prev["fingerprint"]) == 2
+    assert "sealed records allow" not in " ".join(records(world)[-1]["reasons"])
+
+
 def test_going_back_stops_when_more_would_be_lost_than_the_preview_showed(world):
     state = os.path.join(world.base, "state")
     u = SU.Update(W.LocalDriver(world), state, log=lambda *_: None)

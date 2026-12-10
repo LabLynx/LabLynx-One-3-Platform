@@ -916,6 +916,19 @@ class Update:
                     "preview": prev["comparison"], "confirm": confirm}
             if os.path.exists(self.folder(plan["update_id"])):
                 why.append("another go-back started this second; try again")
+        sealed = None
+        if not why:
+            # D.4332 (6.2 challenge on P62-01): going back puts a whole earlier state back, so the state it leaves and
+            # the state it returns to must each be one the installation's sealed records allow, as for an update
+            # (#111 R67 (1) (d)); a kept set whose state no sealed record lists is refused before anything changes.
+            try:
+                folder, publishers = self.d.sealed_records()
+            except Exception as e:  # noqa: BLE001 - no records to check against: refused, never assumed
+                why.append("the installation's sealed records can't be found, so going back can't be checked against "
+                           "them and nothing is changed: %s" % e)
+            else:
+                found, sealed = sealed_check(plan, folder, publishers)
+                why += found
         if not why:
             try:
                 now = self.d.running()
@@ -950,7 +963,7 @@ class Update:
         with open(os.path.join(self.root, "open"), "w") as fh:
             fh.write(uid)
         self.note(st, "check", "passed", plan_sha256=st["fingerprint"], went_back_to=set_uid,
-                  approved_by=approved_by, done_by=done_by)
+                  approved_by=approved_by, done_by=done_by, sealed=sealed)
         code = self.carry_on(st)
         self.send_records()
         return code
