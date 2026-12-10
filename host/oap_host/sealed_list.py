@@ -30,6 +30,7 @@ import base64
 import hashlib
 import json
 import os
+import sys
 
 from . import package as pkg
 from .package import Refused
@@ -239,6 +240,7 @@ class SealedList:
                 answer.read()
         except urllib.error.HTTPError as e:
             st.update(result="refused", reason="LabLynx OAP answered %d to the checked list" % e.code)
+            print("the checked list of the sealed records was refused: %s" % st["reason"], file=sys.stderr)
             return None
         st.update(result="reported", reason="", reported=fp, records=body["records"])
         return body
@@ -276,6 +278,7 @@ class SealedList:
             except urllib.error.HTTPError as e:
                 st["later"] = {"result": "refused", "reason": "LabLynx OAP answered %d to the check of record %s"
                                                               % (e.code, row.get("id"))}
+                print("a later sealed record's check was refused: %s" % st["later"]["reason"], file=sys.stderr)
                 continue
             done.append({"id": row["id"], "fingerprint": row.get("fingerprint"), "result": body["result"]})
         if done:

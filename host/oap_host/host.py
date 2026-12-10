@@ -1877,6 +1877,8 @@ class Host:
             self.sealed.check_later()               # a later record handed in and approved: check, keep, report (D.4151)
         except (Away, KeyError, TypeError, AttributeError, ValueError, OSError) as e:
             print("the later sealed records could not be checked: %s" % e, file=sys.stderr)
+        self.save()     # D.4889: the record's stamp and the sealed records' results are kept for the next pass, which
+        #                 serve() builds from state.json; flush() saves only when a report is queued
         self.flush()
         if not (self.state["job"] and self.state["job"].get("stuck")):
             try:
