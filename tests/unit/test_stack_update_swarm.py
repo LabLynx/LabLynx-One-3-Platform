@@ -288,3 +288,36 @@ def test_an_applications_provisioned_volume_is_taken_only_for_that_application()
     with pytest.raises(SU.Refused):
         SU.SwarmDriver(STACK, volumes={"lablynx-one": "oap-app-notebook-data"},
                        apps={"lablynx-one": "oap-app-lablynx-one", "notebook": "oap-app-notebook"})
+
+
+def test_the_update_tools_own_volumes_are_made_on_first_use_by_a_backup(tmp_path):
+    """D.4775: a backup (no room() call) mounts the shared volume for its first platform step. On a server where the
+    update tool has never run, that volume doesn't exist yet; the driver makes it, under the stack's label, and makes
+    no other volume (a missing data volume is still an error)."""
+    fake = FakeSwarm(str(tmp_path / "vols"))
+    made = []
+
+    def create_volume(a):
+        name = a[-1]
+        made.append(a)
+        path = str(tmp_path / "vols" / ("made-" + name))
+        os.makedirs(path, exist_ok=True)
+        fake.vols[name] = path
+        return R()
+    orig = fake.__call__
+
+    class F:
+        calls = fake.calls
+
+        def __call__(self, argv, **kw):
+            if argv[1:3] == ["volume", "create"]:
+                return create_volume(argv[3:])
+            return orig(argv, **kw)
+    del fake.vols[STACK + "_update-shared"]
+    d = SU.SwarmDriver(STACK, run=F(), sleep=lambda s: None)
+    assert d.mountpoint("shared").endswith("made-" + STACK + "_update-shared")
+    assert made == [["--label", "com.docker.stack.namespace=" + STACK, STACK + "_update-shared"]]
+    del fake.vols[STACK + "_db-data-1-0-0"]
+    with pytest.raises(RuntimeError):
+        d.mountpoint("db")
+    assert len(made) == 1

@@ -1166,6 +1166,12 @@ class SwarmDriver:
         return total
 
     def mountpoint(self, role):
+        # D.4775 (2026-12-10, 5.7 backup on lablynxone-test): the update tool's own volumes (sets, shared) were made only
+        # by room(), which an update calls and a backup or restore does not, so restore_rehearsal.py backup stopped at
+        # its first platform step ("volume lablynxone_update-shared not found"). They are made here on first use, as
+        # room() makes them, under the stack's label; no other volume is ever made by this driver.
+        if role in ("sets", "shared") and self.sh("volume", "inspect", self.volumes[role], check=False).returncode != 0:
+            self.sh("volume", "create", "--label", "com.docker.stack.namespace=" + self.stack, self.volumes[role])
         return self.sh("volume", "inspect", "-f", "{{.Mountpoint}}", self.volumes[role]).stdout.strip()
 
     def stop(self, name):
