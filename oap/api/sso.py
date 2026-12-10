@@ -286,7 +286,10 @@ def _acs(request, SAMLResponse, RelayState):
                 audit.write(tx, actor, "auth.signin", team_id=team, target="session",
                             detail={"idp": login_.idp_id, "passive": False, "identifier": bool(ident),
                                     # what the provider reported, for the customer to see (#103 R95 v41, D.4712)
-                                    "authn_class": list(login_.authn_classes)})
+                                    "authn_class": list(login_.authn_classes),
+                                    # the session it opened, by a hash only: an access grant's approval reads this
+                                    # sign-in's class from here (D.4714)
+                                    "session": sessions.signin_reference(sessions.hash_cookie(cookie))})
     except signup.Refused as refusal:      # nothing was created: the transaction rolled back
         refused_tries.mark(request)
         logs.security_event(request, "auth.signin.refused", "no account made: %s%s"                # D.4161
