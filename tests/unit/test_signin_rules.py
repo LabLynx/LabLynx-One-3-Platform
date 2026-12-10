@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-"""Sign-in rules (#103 R42, R76, R95): every sign-in proves multi-factor, every sign-in is fresh, and an account is
+"""Sign-in rules (#103 R42, R76, R95 as revised in v41): the platform requires no multi-factor class and reuses the
+provider's session (both proved in test_sso_reuse_d4711.py), every sign-in is started by the person, and an account is
 matched by the identity provider's stable identifier once binding is on. End to end through HTTP against the local
 test identity provider (tests/saml_idp_local.py); nothing is sent to a real provider."""
 import dataclasses
@@ -73,11 +74,13 @@ def signed_in(b):
     return b.get("/api/v2/oap/session").status_code == 200
 
 
-# ------------------------------------------------------------------------------------- multi-factor (R95)
-def test_the_default_accepted_class_is_the_nist_multi_factor_value():
-    assert saml.MFA_DEFAULT == (NIST_MFA,)
+# ------------------------------------------------------------------------------------- multi-factor (R95 v41)
+# D.4712 (John Jones, 2026-12-09 9:47 PM CST): "MFA is controlled in OpenSocial and the customer can and should determine
+# if they want MFA or not. That is not an enforcement you can dictate." These tests asserted the platform's own refusal
+# of a sign-in without a multi-factor class; they now assert it accepts one and records the class.
+def test_the_platform_names_no_multi_factor_default():
+    assert not hasattr(saml, "MFA_DEFAULT") and not hasattr(saml, "mfa_classes")
     assert settings_mod.Settings().saml_mfa_classes == ""
-    assert saml.mfa_classes(settings_mod.Settings()) == (NIST_MFA,)
 
 
 def test_a_sign_in_with_the_multi_factor_class_is_accepted(app, idp):
@@ -88,72 +91,57 @@ def test_a_sign_in_with_the_multi_factor_class_is_accepted(app, idp):
 
 
 @pytest.mark.parametrize("cls", [PASSWORD_TRANSPORT, "urn:oasis:names:tc:SAML:2.0:ac:classes:Password", ""])
-def test_a_sign_in_without_the_multi_factor_class_is_refused_and_makes_no_session(app, idp, pool, cls):
-    with pool.tx(readonly=True) as tx:
-        before = tx.val("SELECT count(*) FROM oap.sessions")
+def test_a_sign_in_without_the_multi_factor_class_is_accepted(app, idp, pool, cls):
     b = browser(app)
     req = start(b)
     r = finish(b, idp, req.get("ID"), authn_class=cls)
-    assert r.status_code == 403 and "multi-factor" in r.json()["message"], r.text
-    assert not [h for h in r.headers.get_list("set-cookie") if "oap_session=" in h]
-    assert not signed_in(b)
-    with pool.tx(readonly=True) as tx:
-        assert tx.val("SELECT count(*) FROM oap.sessions") == before
+    assert r.status_code == 302, r.text
+    assert signed_in(b)
 
 
-def test_a_sign_in_without_multi_factor_is_kept_as_a_refused_try(app, idp, pool):
-    """#103 R95 (3): the refused sign-in is recorded as a refused try (R108), by source address, never by who it named."""
+def test_a_refused_sign_in_is_kept_as_a_refused_try(app, idp, pool):
+    """#103 R108: a refused sign-in (here, an answer for another audience) is recorded as a refused try, by source
+    address, never by who it named."""
     from oap.audit import refused
     with pool.tx(readonly=True) as tx:
         top = tx.val("SELECT coalesce(max(id), 0) FROM oap.refused_tries")
     b = browser(app)
     req = start(b)
-    r = finish(b, idp, req.get("ID"), authn_class=PASSWORD_TRANSPORT)
-    assert r.status_code == 403 and "multi-factor" in r.json()["message"], r.text
+    r = finish(b, idp, req.get("ID"), audience="https://other.invalid/metadata")
+    assert r.status_code == 403, r.text
     with pool.tx(readonly=True) as tx:
         rows = [dict(x) for x in tx.all("SELECT * FROM oap.refused_tries WHERE id > :t ORDER BY id", t=top)]
     assert [x["kind"] for x in rows] == [refused.KIND_SIGNIN]
     assert rows[0]["who_kind"] == "source" and rows[0]["route"].startswith("POST /auth/saml/")
 
 
-def test_an_empty_setting_never_turns_the_check_off(cfg, idp):
-    from oap.main import create_app
-    a = create_app(dataclasses.replace(cfg, saml_mfa_classes="   "))
-    b = browser(a)
-    req = start(b)
-    assert finish(b, idp, req.get("ID"), authn_class=PASSWORD_TRANSPORT).status_code == 403
-
-
-def test_a_customer_list_replaces_the_default(cfg, idp):
-    """Each installation lists the values its own provider sends for multi-factor; only those then count."""
-    from oap.main import create_app
-    a = create_app(dataclasses.replace(cfg, saml_mfa_classes="https://refeds.org/profile/mfa  urn:example:mfa"))
-    b = browser(a)
-    req = start(b)
-    assert finish(b, idp, req.get("ID"), authn_class="urn:example:mfa").status_code == 302
-    b = browser(a)
-    req = start(b)
-    assert finish(b, idp, req.get("ID"), authn_class=NIST_MFA).status_code == 403
-
-
-def test_the_setting_is_read_from_the_environment(monkeypatch):
+def test_the_old_multi_factor_setting_still_loads_and_refuses_nothing(cfg, idp, monkeypatch):
+    """OAP_SAML_MFA_CLASSES has no effect since v41, but an environment that still sets it loads unchanged."""
     monkeypatch.setenv("OAP_SAML_MFA_CLASSES", "urn:a urn:b")
-    assert saml.mfa_classes(settings_mod.load(env_file="/nonexistent")) == ("urn:a", "urn:b")
+    assert settings_mod.load(env_file="/nonexistent").saml_mfa_classes == "urn:a urn:b"
+    from oap.main import create_app
+    a = create_app(dataclasses.replace(cfg, saml_mfa_classes="urn:example:mfa"))
+    b = browser(a)
+    req = start(b)
+    assert finish(b, idp, req.get("ID"), authn_class=NIST_MFA).status_code == 302
 
 
-# ------------------------------------------------------------------------------------- fresh sign-in (R42)
-def test_the_request_forces_a_fresh_sign_in(app):
+# ------------------------------------------------------------------------------------- sign-in time (R42 v41)
+# D.4711 (John Jones, 2026-12-09 9:45 PM CST): "the whole point of SSO is that you sign in one time and you can go from
+# site to site without the need to login again." The two tests that asserted ForceAuthn and the refusal of the
+# provider's earlier session now assert the opposite.
+def test_the_request_does_not_force_a_new_sign_in(app):
     req = start(browser(app))
-    assert req.get("ForceAuthn") == "true" and req.get("IsPassive") is None
+    assert req.get("ForceAuthn") is None and req.get("IsPassive") is None
 
 
-def test_the_providers_earlier_sign_in_is_refused(app, idp):
+def test_the_providers_earlier_sign_in_is_accepted(app, idp):
     b = browser(app)
     req = start(b)
     earlier = dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=5)
     r = finish(b, idp, req.get("ID"), authn_instant=earlier)
-    assert r.status_code == 403 and "fresh" in r.json()["message"], r.text
-    assert not signed_in(b)
+    assert r.status_code == 302, r.text
+    assert signed_in(b)
 
 
 def test_a_missing_sign_in_time_is_refused(app, idp):
@@ -188,14 +176,24 @@ def test_an_answer_to_a_passive_request_left_in_a_cookie_is_refused(app, idp):
     assert not signed_in(b)
 
 
-def test_a_pending_request_without_its_sent_time_is_refused(app, idp):
+def test_a_pending_request_without_its_sent_time_is_still_bounded_by_its_own_expiry(app, idp):
+    """The sent time was read only to compare with the provider's sign-in time (v40's fresh sign-in). Without that
+    comparison, an answer to a pending request missing it is accepted while the request is live, and refused once the
+    request's own ten-minute expiry has passed."""
     req_id = saml.new_id()
     state = saml.pack_pending(app.state.pepper(), [
         {"rid": req_id, "next": "/", "passive": 0, "idp": idp.id, "exp": int(time.time()) + 600}])
     r = browser(app).post(ACS, data={"SAMLResponse": idp.response(sp_entity=SP_ENTITY, acs_url=ACS,
                                                                   in_response_to=req_id), "RelayState": req_id},
                           headers={"Cookie": "%s=%s" % (saml.REQ_COOKIE, state)})
-    assert r.status_code == 403, r.text
+    assert r.status_code == 302, r.text
+    req_id = saml.new_id()
+    state = saml.pack_pending(app.state.pepper(), [
+        {"rid": req_id, "next": "/", "passive": 0, "idp": idp.id, "exp": int(time.time()) - 1}])
+    r = browser(app).post(ACS, data={"SAMLResponse": idp.response(sp_entity=SP_ENTITY, acs_url=ACS,
+                                                                  in_response_to=req_id), "RelayState": req_id},
+                          headers={"Cookie": "%s=%s" % (saml.REQ_COOKIE, state)})
+    assert r.status_code in (400, 403), r.text
 
 
 # The provider's stable uid (R76): matching by the 'uid' attribute once binding is on is proved in

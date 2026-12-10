@@ -331,10 +331,12 @@ def test_a_passive_sign_in_is_refused_and_nothing_is_sent_to_the_provider(app, i
     assert b.get("/api/v2/oap/session").status_code == 401
 
 
-def test_every_sign_in_request_forces_a_fresh_sign_in_and_is_never_passive(app, idp):
+def test_no_sign_in_request_forces_a_new_sign_in_and_none_is_passive(app, idp):
+    """D.4711 (#103 R42 v41; John Jones, 2026-12-09 9:45 PM CST: sign in once and go from site to site): this asserted
+    ForceAuthn="true" until then, and now asserts no request carries it."""
     b = browser(app)
     _r, _l, _q, req = start(b, next="/new-ui/?tab=2")
-    assert req.get("ForceAuthn") == "true" and req.get("IsPassive") is None
+    assert req.get("ForceAuthn") is None and req.get("IsPassive") is None
     with pytest.raises(saml.SamlError):
         saml.authn_request(saml.sp_from_settings(app.state.settings),
                            types.SimpleNamespace(sso=(saml.BINDING_REDIRECT, "https://x.invalid/")), "_r", passive=True)

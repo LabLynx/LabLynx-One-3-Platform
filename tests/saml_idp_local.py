@@ -51,6 +51,10 @@ def _t(t):
     return t.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+# What LabLynx OpenSocial reports for a sign-in in a session where the one-time code was entered (task 1177 #651).
+NIST_MFA = "urn:oasis:names:tc:SAML:2.0:post:ac:classes:nist-800-63:3"
+
+
 class LocalIdP:
     def __init__(self, entityid="https://idp.test.invalid/saml2/idp/metadata.php"):
         self.entityid = entityid
@@ -79,9 +83,11 @@ class LocalIdP:
     # -- the response a provider posts back to the ACS ---------------------------------------
     def assertion_xml(self, *, sp_entity, acs_url, in_response_to, email, name_id=None, assertion_id=None,
                       now=None, lifetime=300, audience=None, recipient=None, issuer=None, session_index=None,
-                      not_before=None, attributes=None, authn_class=saml.MFA_DEFAULT[0], authn_instant=None):
-        # authn_class: the AuthnContextClassRef sent, by default the multi-factor one (#103 R95); authn_instant: the
-        # sign-in time sent, by default the assertion's own time, or False for none
+                      not_before=None, attributes=None, authn_class=NIST_MFA, authn_instant=None,
+                      session_not_on_or_after=None):
+        # authn_class: the AuthnContextClassRef sent (by default OpenSocial's multi-factor value; the platform accepts any,
+        # D.4711); authn_instant: the sign-in time sent, by default the assertion's own time, or False for none;
+        # session_not_on_or_after: the provider's session end, sent only when given
         now = now or dt.datetime.now(dt.timezone.utc)
         extra = "".join('<saml:Attribute Name="%s"><saml:AttributeValue xsi:type="xs:string">%s</saml:AttributeValue>'
                         '</saml:Attribute>' % (k, v) for k, v in (attributes or {}).items())
@@ -100,7 +106,7 @@ class LocalIdP:
             '</saml:SubjectConfirmation></saml:Subject>'
             '<saml:Conditions NotBefore="%(nb)s" NotOnOrAfter="%(until)s"><saml:AudienceRestriction>'
             '<saml:Audience>%(aud)s</saml:Audience></saml:AudienceRestriction></saml:Conditions>'
-            '<saml:AuthnStatement%(ai)s%(si)s>'
+            '<saml:AuthnStatement%(ai)s%(si)s%(sno)s>'
             '<saml:AuthnContext><saml:AuthnContextClassRef>%(ac)s'
             '</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement>'
             '<saml:AttributeStatement>'
@@ -112,7 +118,8 @@ class LocalIdP:
              "ai": "" if authn_instant is False else ' AuthnInstant="%s"' % _t(authn_instant or now), "extra": extra, "aid": aid, "now": _t(now), "iss": issuer or self.entityid, "sp": sp_entity,
              "nid": name_id or ("_n" + secrets.token_hex(8)), "until": _t(until), "rcpt": recipient or acs_url,
              "irt": irt, "nb": _t(nb), "aud": audience or sp_entity, "si": "" if session_index is False else ' SessionIndex="%s"' % (session_index or ("_s" + secrets.token_hex(8))),
-             "email": email}
+             "email": email,
+             "sno": ' SessionNotOnOrAfter="%s"' % _t(session_not_on_or_after) if session_not_on_or_after else ""}
 
     def response(self, *, sp_entity, acs_url, in_response_to, email="alice@example.com", sign="assertion", key=None,
                  status=saml.SUCCESS, sub_status=None, destination=None, extra_assertion=None, raw=False, **kw):

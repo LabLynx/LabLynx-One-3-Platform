@@ -19,19 +19,22 @@ on that screen after you sign in.
 
 ## Sign-in rules and session limits
 
-Every sign-in is fresh. The platform asks the identity provider to sign the person in again (`ForceAuthn`),
-never silently, and refuses an answer whose sign-in time is before the request or more than 60 seconds ahead
-of the server's clock.
+Sign in once, and move from site to site. The platform does not ask the identity provider to sign the person in
+again: a person already signed in at the provider (at another LabLynx site, say) is let in without entering anything.
+A sign-in is still always started by the person, never silently. The platform refuses an answer that has no sign-in
+time, one whose sign-in time is more than 60 seconds ahead of the server's clock, and one from a provider session that
+has ended.
 
-Every sign-in must prove multi-factor. The identity provider's assertion must carry an `AuthnContextClassRef` value
-that means a multi-factor sign-in. On a release installation, the values that count are the ones the setup record
-lists for that provider, or the newest checked entry added with `oap provider-mfa-values` (see the install guide), and
-nothing else: no setting counts. A provider with no listed values signs nobody in. A value that never means more than
-one factor, such as `urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport` (what LabLynx OpenSocial sends
-for a sign-in without multi-factor), never counts, even if it is listed. An installation with no setup record (a
-demonstration or a test) uses the server setting `OAP_SAML_MFA_CLASSES` (space-separated); left empty, the value is
-`urn:oasis:names:tc:SAML:2.0:post:ac:classes:nist-800-63:3`. No setting turns the check off. A sign-in without one of
-the values is refused and opens no session.
+Multi-factor is the customer's decision, made at its identity provider. The platform does not require it: it accepts
+an answer whatever `AuthnContextClassRef` it carries, and records the value the provider reported in the sign-in's audit
+entry (`detail.authn_class`), so you can see how each person signed in. To require multi-factor, turn it on at the
+provider. A setup record may still list a provider's multi-factor values as notes, and the Sign-in providers read still
+shows whether they are listed, but nothing requires them. `OAP_SAML_MFA_CLASSES` no longer has any effect. Only if you set
+`OAP_SAML_AUTHN_CONTEXT` yourself does the request name a class and the answer have to carry it.
+
+Acts that ask a person to prove themselves again are unchanged: signing a record with the signature key's passphrase,
+approving an access grant (a named approver's sign-in, or the one-time code in a lockout), and making an API key or
+changing an email address, which need a sign-in in the last 15 minutes.
 
 A session ends after the idle limit (`autologout_time`) or the total limit (`cookie_validity_time`),
 whichever comes first. Both are whole minutes, set through `PATCH /api/v2/config` (no screen offers them yet).
@@ -567,11 +570,9 @@ the audit events.
 **The cases.**
 
 - **The identity provider is down or its settings are wrong.** Fix it at the provider if the fault is there. Otherwise
-  fix the settings with a key under a grant. To replace a provider, set up the new one, have its multi-factor values added
-  and checked if they aren't already listed (`oap provider-mfa-values`), and test it. While the write lock is on, a grant's
-  key can change a provider only to replace a failed one: no site administrator can sign in, the customer confirms the new
-  provider, someone other than the person making the change does the provider check, and the new provider's
-  multi-factor values are already listed. Then turn it on with the provider check in the same request, name it for first
+  fix the settings with a key under a grant. To replace a provider, set up the new one and test it. While the write lock
+  is on, a grant's key can change a provider only to replace a failed one: no site administrator can sign in, the customer
+  confirms the new provider, and someone other than the person making the change does the provider check. Then turn it on with the provider check in the same request, name it for first
   sign-ins, and turn the old one off.
 - **The provider's identifier for an active administrator changed.** Confirm the person at the provider, then clear only
   that account's binding with `oap sign-in-binding clear --user <address>`. Don't turn binding off for everyone.

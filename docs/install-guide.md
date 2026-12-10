@@ -140,8 +140,8 @@ update finishes or is undone, no checkpoint is saved or copied; verification run
 
 A release installation has its own setup record, a JSON file on the server named by `OAP_SETUP_RECORD_FILE` (#103
 R93). No application, Host key or API route can change it; the platform only reads it. For each sign-in provider it
-lists the values the provider sends that really mean multi-factor, and where the provider's written confirmation is
-kept:
+may list, as notes, the values the provider sends for a multi-factor sign-in and where the provider's written
+confirmation is kept. Nothing requires them: multi-factor is the customer's decision at its provider (#103 R95):
 
 ```
 {"installation": "...", "providers": [{"entityid": "https://idp.example/...",
@@ -150,7 +150,7 @@ kept:
 
 With a setup record in place, no provider is turned on at start, and turning one on, or changing its certificate,
 address or identifier, needs a `check` of those exact values in the same request (the API catalog's IDP-02 and IDP-04),
-made by someone other than the person making the change, and the provider's multi-factor values must be listed. A
+made by someone other than the person making the change. A
 metadata refresh that would bring an enabled provider values nobody checked is refused, and the current values stay in
 use. The Sign-in providers read shows each provider's `mfa_values` as listed, not listed or unknown. An installation
 with no setup record (a demonstration or a test) answers unknown and keeps its present rules.
@@ -206,7 +206,7 @@ protected record is missing or unreadable, or names another credential, the inst
 
 ### Adding a provider's multi-factor values after setup
 
-To add a sign-in provider's multi-factor values after setup, or change them, use one server command under an approved
+These values are notes only; no sign-in needs them. To add a sign-in provider's multi-factor values after setup, or change them, use one server command under an approved
 access grant (#103 R95 (6), R114). It adds a checked entry beside the setup record; it never changes the file. Ask for
 the grant as for any other, with no routes and these details, which the approver compares with the customer's own
 confirmation from its named contact before approving:
@@ -248,11 +248,11 @@ the installation is handed over only when it prints `"ready": true`. The record 
 LabLynx.One address and its separate LabLynx OAP address, the client name, the application's own address and that LimStudio
 makes its DNS record; who did the setup, who asked for and approved the choice, and who checked the record and when (never
 only the person who did the setup); the customer's named contact confirming the provider and the first administrator, and
-what they were told; the provider and how it was checked, with the multi-factor values it sends; the first administrator
+what they were told; the provider and how it was checked; the first administrator
 and the customer's confirmation of that person; whether new accounts start waiting for approval; the requesters and
-approvers; the customer's emergency process (name, owner, date, and that it uses access grants); and the test sign-ins made
-with and without multi-factor proof. The record holds no password and no private key. The database must show the first
-administrator signed in through the record's provider, only that provider turned on, its values listed, each approver's
+approvers; the customer's emergency process (name, owner, date, and that it uses access grants); and the test sign-in made
+through the provider. The record holds no password and no private key. The database must show the first
+administrator signed in through the record's provider, only that provider turned on, each approver's
 test code received (`oap grant-test-code`), and no built-in provider or administrator. A release image doesn't start at all
 without a record that passes the checks it can make before starting, and without the safer session cookie form.
 

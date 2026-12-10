@@ -8,8 +8,9 @@ Two kinds of check, so a failure always names WHICH check failed and never shows
                                       people distinct. start_check() runs it before anything starts (R93 (5)) and refuses
                                       the start (HandoverRefused) when the installation is a release one.
   database_problems(tx, record)       the same installation's database against the record: the first administrator, the
-                                      one provider, the multi-factor values listed, each approver's test code received,
-                                      the test sign-ins made with and without proof, no built-in value.
+                                      one provider, each approver's test code received, a test sign-in made through
+                                      each enabled provider, no built-in value. Multi-factor values are never required
+                                      (#103 R95 v41, D.4712).
   handover_check(pool, cfg)           both, for `oap handover-check`: a release installation is handed over only when
                                       the list of problems is empty. The check changes nothing.
 
@@ -30,7 +31,7 @@ THE RECORD (a JSON file, OAP_SETUP_RECORD_FILE; it holds no password and no priv
                                 person's address for someone else; turn off the account when the person leaves; #103 C37)
   provider {entityid, check {way, confirmed_by, confirmed_at, fingerprint[, certificate_route]}}
                                 the one provider turned on and how it was checked (R93 (3))
-  providers [{entityid, mfa_values, mfa_confirmation}]              (R95 (2))
+  providers [{entityid, mfa_values, mfa_confirmation}]              optional notes; nothing requires them (R95 v41)
   first_admin {email, identity_confirmed_by, identity_confirmed_at}  (R93 (4))
   approval_default {admin_validate: true|false}                     (R93 (4a))
   access {requesters, approvers}                                    (R114 (8), people() in auth/grants.py)
@@ -39,8 +40,9 @@ THE RECORD (a JSON file, OAP_SETUP_RECORD_FILE; it holds no password and no priv
                                 the exact manifest fingerprints of LabLynx OAP's release record and 3's stack record, approved
                                 by the person who checks the record, never the operator (R93 (12)); kept here until the start
                                 adds them to the audit log once (first_records_audit)
-  test_sign_ins [{entityid, with_proof {account, at, result: "signed_in", value}, without_proof {at, result: "refused"}}]
-                                the sign-ins made at handover with and without multi-factor proof (R95 (4))
+  test_sign_ins [{entityid, with_proof {account, at, result: "signed_in", value}}]
+                                the test sign-in made at handover through each enabled provider; value is the class the
+                                provider reported, as a note (R95 (4) v41). A without_proof entry may stay; it is not read.
 """
 import datetime as dt
 import os
@@ -166,11 +168,6 @@ def record_problems(record, now=None):
                 out.append(("provider_check", "The person who confirmed the provider can't be the person who did the setup."))
             if ck["way"] == "signed_metadata" and not _s(ck.get("certificate_route")):
                 out.append(("provider_check", "The record doesn't say by what route the customer's certificate came."))
-        provs = [p for p in record.get("providers") or [] if isinstance(p, dict) and p.get("entityid") == pr["entityid"]]
-        if not provs or not SR.listed_values(record, pr["entityid"]):
-            out.append(("mfa_values", "The record lists no value that proves multi-factor sign-in for its provider (R95 (2))."))
-        elif not _s(provs[0].get("mfa_confirmation")):
-            out.append(("mfa_values", "The record lacks the provider's own written confirmation of its multi-factor values."))
     fa = record.get("first_admin")
     if not isinstance(fa, dict) or not _EMAIL.match(_s(fa.get("email"))):
         out.append(("first_admin", "The record doesn't name the first administrator."))
@@ -356,11 +353,6 @@ def database_problems(tx, record):
             break
     if any(any(r["entityid"].startswith(b) for b in BUILTIN_PROVIDER_IDS) for r in enabled):
         out.append(("builtin", "A built-in provider is set up."))
-    rec = SR.with_entries(tx, record)
-    for r in enabled:
-        if SR.mfa_state(rec, r["entityid"]) != "listed":
-            out.append(("mfa_values", "An enabled provider has no listed multi-factor values."))
-            break
     u = tx.one("SELECT id, is_sysadmin, validated, archived_at, deleted_at FROM oap.users WHERE lower(email) = :e", e=fa) if fa else None
     if u is None or not u["is_sysadmin"] or u["archived_at"] or u["deleted_at"]:
         out.append(("first_admin", "The first administrator named in the record isn't an active site administrator."))
@@ -413,11 +405,8 @@ def database_problems(tx, record):
     for r in enabled:
         s = ts.get(r["entityid"])
         wp = (s or {}).get("with_proof") or {}
-        wo = (s or {}).get("without_proof") or {}
-        if (not s or wp.get("result") != "signed_in" or not _time(wp.get("at")) or wp.get("value") not in SR.listed_values(rec, r["entityid"])
-                or wo.get("result") != "refused" or not _time(wo.get("at"))):
-            out.append(("test_sign_ins", "The record lacks the test sign-ins made with and without multi-factor proof for "
-                                         "an enabled provider (R95 (4))."))
+        if not s or wp.get("result") != "signed_in" or not _time(wp.get("at")):
+            out.append(("test_sign_ins", "The record lacks the test sign-in made through an enabled provider (R95 (4))."))
             break
     return out
 

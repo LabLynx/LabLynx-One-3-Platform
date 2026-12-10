@@ -200,29 +200,40 @@ def test_with_a_setup_record_the_provider_s_listed_multi_factor_value_signs_in(a
     assert r.status_code == 302, r.text
 
 
-def test_opensocial_s_value_without_multi_factor_is_refused_and_makes_no_session(app, listed, pool):
-    with pool.tx(readonly=True) as tx:
-        before = tx.val("SELECT count(*) FROM oap.sessions")
+# D.4712 (#103 R95 v41; John Jones, 2026-12-09 9:47 PM CST: "MFA is controlled in OpenSocial and the customer can and
+# should determine if they want MFA or not. That is not an enforcement you can dictate."): this test asserted a refusal
+# the platform no longer makes, and now asserts the sign-in is accepted.
+def test_opensocial_s_value_without_multi_factor_is_accepted(app, listed, pool):
     r = sign_in(app, listed, PASSWORD_TRANSPORT)
-    assert r.status_code == 403 and "multi-factor" in r.json()["message"], r.text
-    with pool.tx(readonly=True) as tx:
-        assert tx.val("SELECT count(*) FROM oap.sessions") == before
+    assert r.status_code == 302, r.text
 
 
-def test_with_a_setup_record_the_process_setting_never_counts(cfg, world, record, listed):
-    """R95 (1): a setting never counts as the proof. On an installation with a setup record, only the values listed
-    for that provider count, whatever saml_mfa_classes says."""
+# D.4712 (#103 R95 v41; John Jones, 2026-12-09 9:47 PM CST: "MFA is controlled in OpenSocial and the customer can and
+# should determine if they want MFA or not. That is not an enforcement you can dictate."): this test asserted a refusal
+# the platform no longer makes, and now asserts the sign-in is accepted.
+def test_with_a_setup_record_neither_the_setting_nor_the_list_refuses_a_class(cfg, world, record, listed):
     from oap.main import create_app
     a = create_app(dataclasses.replace(cfg, saml_mfa_classes="urn:example:mfa " + PASSWORD_TRANSPORT))
-    assert sign_in(a, listed, "urn:example:mfa").status_code == 403
-    assert sign_in(a, listed, PASSWORD_TRANSPORT).status_code == 403
+    assert sign_in(a, listed, "urn:example:mfa").status_code == 302
+    assert sign_in(a, listed, PASSWORD_TRANSPORT).status_code == 302
     assert sign_in(a, listed, NIST_MFA).status_code == 302
 
 
-def test_a_provider_with_no_listed_values_signs_nobody_in(app, later):
-    """R95 (4): a provider whose values aren't listed can't be used: none of its people can sign in."""
-    r = sign_in(app, later, NIST_MFA)
-    assert r.status_code == 403 and "aren't listed" in r.json()["message"], r.text
+# D.4712 (#103 R95 v41; John Jones, 2026-12-09 9:47 PM CST: "MFA is controlled in OpenSocial and the customer can and
+# should determine if they want MFA or not. That is not an enforcement you can dictate."): this test asserted a refusal
+# the platform no longer makes, and now asserts the sign-in is accepted.
+def test_a_provider_with_no_listed_values_signs_people_in(app, later, listed, pool, world):
+    # a person never seen before signs in first through the provider named for first sign-ins (R94), so name this one
+    # for the test and put the module's choice back after
+    from oap.auth import binding
+    with pool.tx() as tx:
+        binding.set_first_provider(tx, later.id, world.users["sys"])
+    try:
+        r = sign_in(app, later, PASSWORD_TRANSPORT, email="bea@example.com")
+        assert r.status_code == 302, r.text
+    finally:
+        with pool.tx() as tx:
+            binding.set_first_provider(tx, listed.id, world.users["sys"])
 
 
 def test_a_value_that_never_means_multi_factor_never_counts_even_if_listed():
@@ -272,14 +283,15 @@ def test_under_an_approved_grant_the_command_adds_the_entry_and_the_provider_sig
     # R95 (7): the read says listed, and never shows the confirmation
     got = idp_read(app, world, later)
     assert got["mfa_values"] == "listed" and OS_CONFIRMATION not in json.dumps(got)
-    # the sign-in now counts the listed value, and still refuses the one without multi-factor
+    # the sign-in works with any class: the listed values are notes, never required (D.4712, #103 R95 v41; this line
+    # asserted a refusal of PASSWORD_TRANSPORT until then)
     # (a person never seen before signs in first through the provider named for first sign-ins, R94)
     from oap.auth import binding
     with pool.tx() as tx:
         binding.set_first_provider(tx, later.id, world.users["sys"])
     r = sign_in(app, later, NIST_MFA, email="bea@example.com")
     assert r.status_code == 302, r.text
-    assert sign_in(app, later, PASSWORD_TRANSPORT, email="bea@example.com").status_code == 403
+    assert sign_in(app, later, PASSWORD_TRANSPORT, email="bea@example.com").status_code == 302
     # each use is audited under the grant, and the grant's read lists it
     with pool.tx(readonly=True) as tx:
         cats = [r["category"] for r in tx.all("SELECT category FROM oap.audit_events WHERE category IN "

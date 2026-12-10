@@ -197,8 +197,7 @@ def test_a_second_start_changes_nothing_and_a_provider_turned_off_stays_off(setu
 
 
 @pytest.mark.parametrize("case", ["other certificate", "text-form fingerprint", "provider not in the metadata",
-                                  "unreadable metadata", "no address", "multi-factor values not listed",
-                                  "record names no provider"])
+                                  "unreadable metadata", "no address", "record names no provider"])
 def test_nothing_is_turned_on_or_kept_when_anything_is_wrong(setup, pool, logs, case):
     import hashlib
     body = _cert_body()
@@ -211,8 +210,6 @@ def test_nothing_is_turned_on_or_kept_when_anything_is_wrong(setup, pool, logs, 
         meta = _metadata((OTHER_EID, body))
     elif case == "no address":
         url = ""
-    elif case == "multi-factor values not listed":
-        rec = _record(mfa=False)
     elif case == "record names no provider":
         rec = dict(rec, provider={})
     fetcher = _broken if case == "unreadable metadata" else _fetcher(meta)
@@ -223,6 +220,14 @@ def test_nothing_is_turned_on_or_kept_when_anything_is_wrong(setup, pool, logs, 
         assert not tx.val("SELECT 1 FROM oap.site_config WHERE name = :n", n=DONE)
     assert "no sign-in provider was turned on at start" in logs.text
     assert FP_7_1 not in logs.text and body[:40] not in logs.text           # the reason shows no value
+
+
+# D.4712 (#103 R95 v41; John Jones, 2026-12-09 9:47 PM CST: "MFA is controlled in OpenSocial and the customer can and
+# should determine if they want MFA or not. That is not an enforcement you can dictate."): this test case was a refusal case
+# above ("multi-factor values not listed"); it is now this test.
+def test_a_provider_with_no_multi_factor_values_listed_is_turned_on(setup, pool):
+    done = _run(setup(_record(mfa=False)), pool, _fetcher(_metadata((EID_7_1, _cert_body()))))
+    assert done.get("record_provider") and [(r["entityid"], r["enabled"]) for r in _providers(pool)] == [(EID_7_1, True)]
 
 
 def test_a_failed_start_is_tried_again_and_a_later_good_one_turns_it_on(setup, pool):
