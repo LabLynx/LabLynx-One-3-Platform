@@ -161,7 +161,7 @@ class Rehearsal(SU.Update):
     def reopen_as_was(self, st):
         plan = st["plan"]
         self.step(st, "update_end", lambda: self.ps(st, "update-end:%s" % ("on" if st["read_only_was"] else "off"), "from"))
-        for svc in reversed(self.stop_list(plan)):
+        for svc in self.start_list(plan):     # D.4861: the API first
             def start(svc=svc):
                 if not self.d.start(svc, plan["from"]["images"].get(svc) or self.d.image_of(svc)):
                     raise SU.Stuck("%s did not start again after the backup" % svc)
@@ -327,6 +327,13 @@ class SwarmKeysDriver(SU.SwarmDriver):
         if fresh:
             shutil.rmtree(d, ignore_errors=True)
         os.makedirs(d, mode=0o700, exist_ok=True)
+        if os.geteuid() == 0:
+            # D.4860 (2026-12-10, 5.7 backup rb4wipe-4, readout seq 3917: drwx------ 0 0 on the volume's top folder):
+            # the keys task runs as the platform's account and must pass through both folders to reach its secrets
+            # folder; root's alone, it failed at once. Both belong to that account, readable by it alone, as D.4777
+            # made the update tool's sets and shared volumes.
+            self.own(root)
+            self.own(d)
         return d
 
     def _present(self, kind, name):
@@ -337,7 +344,7 @@ class SwarmKeysDriver(SU.SwarmDriver):
         for sub in ("secrets", "configs", "write-lock-record"):
             os.makedirs(os.path.join(d, sub), mode=0o700)
         if os.geteuid() == 0:
-            os.chown(os.path.join(d, "secrets"), 10001, 10001)      # the task writes the values as the platform account
+            self.own(os.path.join(d, "secrets"))                    # the task writes the values as the platform account
         name = self.svc("keys-task")
         self.sh("service", "rm", name, check=False)
         flags = ["--name", name, "--restart-condition", "none", "--detach=true", "--user", "10001:10001",

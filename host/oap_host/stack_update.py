@@ -554,6 +554,14 @@ class Update:
         services = set(plan["from"]["images"]) | set(self.d.writers())
         return [s for s in STOP_ORDER if s in services] + sorted(s for s in services if s not in STOP_ORDER and s not in KEPT_UP)
 
+    def start_list(self, plan):
+        """D.4861 (2026-12-10, 5.7 backup rb4wipe-4 on lablynxone-test): the order things start again in. The API
+        first (the database it needs stays up throughout), then the rest in the reverse of the stop order. The plain
+        reverse put the applications (oap-app-lablynx-one) before the API, and an application that waits on the API
+        never settled, so the restart waited on it. Starting the API waits until the swarm has it running."""
+        rest = [s for s in reversed(self.stop_list(plan)) if s != "api"]
+        return (["api"] if "api" in self.stop_list(plan) else []) + rest
+
     def close(self, st):
         plan = st["plan"]
 
@@ -592,7 +600,7 @@ class Update:
         try:
             if "read_only_was" in st:
                 self.ps(st, "update-end:%s" % ("on" if st["read_only_was"] else "off"), "from")
-            for svc in reversed(self.stop_list(plan)):
+            for svc in self.start_list(plan):
                 img = plan["from"]["images"].get(svc) or self.d.image_of(svc)
                 self.d.start(svc, img)
             self.d.maintenance(False, "")
@@ -730,7 +738,7 @@ class Update:
             _write_json(os.path.join(self.root, "active.json"), rec)
         self.step(st, "accept", accept)
         self.step(st, "update_end", lambda: self.ps(st, "update-end:%s" % ("on" if st["read_only_was"] else "off"), "to"))
-        for svc in reversed(self.stop_list(plan)):
+        for svc in self.start_list(plan):
             if svc in self.check_services(plan):
                 continue
             def start(svc=svc):
