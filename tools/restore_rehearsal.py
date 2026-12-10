@@ -349,13 +349,18 @@ class SwarmKeysDriver(SU.SwarmDriver):
                   "for n in sys.argv[2:]:\n    shutil.copyfile('/run/secrets/'+n,os.path.join(d,n))\n"
                   "    os.chmod(os.path.join(d,n),0o400)\n")
         self.sh("service", "create", *flags, self.image_of("api"), "python", "-I", "-c", script, run, *present)
+        end = SU.time.monotonic() + self.timeout
         try:
             while True:
-                st = self.sh("service", "ps", name, "--format", "{{.CurrentState}}", "--no-trunc").stdout.strip()
+                st = self.sh("service", "ps", name, "--format", "{{.CurrentState}}|{{.Error}}", "--no-trunc").stdout.strip()
                 if st.startswith("Complete"):
                     break
                 if st.startswith(("Failed", "Rejected", "Shutdown")):
                     raise SU.StepFailed("keys", "the keys task ended: %s" % st[:200])
+                if SU.time.monotonic() > end:
+                    # D.4859: never wait for ever on a task the swarm does not start (it stays Pending)
+                    raise SU.TimedOut("keys", "the keys task did not finish within %d s (last state: %s)"
+                                      % (self.timeout, (st or "none")[:200]))
                 self.sleep(2)
         finally:
             self.sh("service", "rm", name, check=False)
@@ -430,6 +435,9 @@ def main(argv=None):
     sub.add_parser("resume")
     sub.add_parser("status")
     a = ap.parse_args(argv)
+    # D.4859: the first line, before anything can wait (stderr: status prints JSON on stdout)
+    print("%s tool start restore_rehearsal %s %s" % (SU._now(), a.cmd, getattr(a, "run", "") or ""), file=sys.stderr,
+          flush=True)
     if a.cmd == "status":
         print(json.dumps(Rehearsal(None, a.state).status(), indent=1, sort_keys=True))
         return 0

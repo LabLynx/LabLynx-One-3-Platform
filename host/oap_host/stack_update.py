@@ -74,6 +74,7 @@ import json
 import os
 import re
 import sys
+import subprocess
 import time
 
 DIGEST = re.compile(r"^[a-z0-9][a-z0-9._/:-]*@sha256:[0-9a-f]{64}$")
@@ -104,8 +105,20 @@ class StepFailed(Exception):
         self.step, self.why = step, why
 
 
+class TimedOut(StepFailed):
+    """D.4859 (2026-12-10, 5.7 backup rb4wipe-4 on lablynxone-test): an act on the server that did not answer in time.
+    It is a failed step, so it is written to the journal and the log and handled like any other (start as was before
+    the set is complete, roll back after it), never a run that waits for ever with nothing written."""
+
+
 class Stuck(Exception):
     """A restore could not finish: everything stays closed until a person at the server acts (R68 (9))."""
+
+
+def say(text):
+    """One log line, written at once. The tool's output goes to a file (systemd-run StandardOutput=append:), where print
+    is block-buffered: a running backup showed an empty log for two hours (D.4859)."""
+    print(text, flush=True)
 
 
 def _now():
@@ -256,7 +269,7 @@ class Update:
     """The procedure. The driver does each act on the server; this class decides the order, records every step and
     makes sure a failure leaves either the new state checked or the earlier state restored, never a mix."""
 
-    def __init__(self, driver, state_dir, log=print):
+    def __init__(self, driver, state_dir, log=say):
         self.d, self.root, self.log = driver, state_dir, log
         os.makedirs(os.path.join(state_dir, "updates"), mode=0o700, exist_ok=True)
 
@@ -1113,7 +1126,12 @@ class SwarmDriver:
         self._run = run or (lambda argv, **kw: subprocess.run(argv, capture_output=True, text=True, **kw))
 
     def sh(self, *argv, check=True):
-        r = self._run([self.docker] + list(argv))
+        # D.4859: every engine command has a time limit (`service scale/update --detach=false` waits for the swarm to
+        # converge and has none of its own); a command that does not answer is a failed step, said in words.
+        try:
+            r = self._run([self.docker] + list(argv), timeout=self.timeout)
+        except subprocess.TimeoutExpired:
+            raise TimedOut("engine", "%s %s did not answer within %d s" % (self.docker, " ".join(argv[:3]), self.timeout))
         if check and r.returncode != 0:
             raise RuntimeError("%s: %s" % (" ".join(argv[:3]), (r.stderr or r.stdout or "").strip()[-300:]))
         return r
@@ -1260,8 +1278,10 @@ class SwarmDriver:
                 m = re.search(r"non-zero exit \((\d+)\)", st)
                 return int(m.group(1)) if m else 1
             self.sleep(2)
+        last = self.sh("service", "ps", name, "--format", "{{.CurrentState}}|{{.Error}}", "--no-trunc", check=False)
         self.sh("service", "rm", name, check=False)
-        raise RuntimeError("the one-off task did not finish within %d s" % self.timeout)
+        raise TimedOut("platform-step", "the one-off task did not finish within %d s (last state: %s)"
+                       % (self.timeout, ((last.stdout or "").strip() or "none")[:300]))
 
     def _step(self, step, image, source=None, mounts=()):
         shared = self.mountpoint("shared")
@@ -1322,6 +1342,9 @@ class SwarmDriver:
 
 
 def main(argv=None):
+    # D.4859: the first line, before anything can wait, on stderr so a command that prints JSON keeps its stdout clean
+    print("%s tool start stack_update %s" % (_now(), " ".join((argv if argv is not None else sys.argv[1:])[-3:])),
+          file=sys.stderr, flush=True)
     ap = argparse.ArgumentParser(prog="oap_host.stack_update", description=__doc__.split("\n\n")[0])
     ap.add_argument("--state", required=True)
     ap.add_argument("--driver", choices=("swarm",), default="swarm")
