@@ -3225,7 +3225,7 @@
   "probes": [
    "oap.host-report"
   ],
-  "notes": "The sealed key clears only on a report of success that names the sealing in app_key_ref. A report naming an older sealing or none, or a failed one, leaves it sealed (R71).",
+  "notes": "The sealed key clears only on a report of success that names the sealing in app_key_ref. A report naming an older sealing or none, or a failed one, leaves it sealed (R71). read_only (R44): taken only for a report about a sealed Core, Entries or OAP package at a version the two sealed records list; every other report answers read_only's 403 and the Host keeps it (D.4178).",
   "caps": [],
   "family": "PKG",
   "lock": "open"

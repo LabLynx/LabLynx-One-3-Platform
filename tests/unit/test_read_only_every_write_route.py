@@ -36,7 +36,10 @@ NOT_DATA_WRITES = NOT_DATA_WRITES | {"/api/v2/oap/access-grants", "/api/v2/oap/a
 # they allow. The plain request this file sends from a person who is no site administrator is still refused (403, by the
 # route's own permission) and writes nothing.
 OWN_CHECK_UNDER_READ_ONLY = {("POST", "/api/v2/oap/packages"), ("POST", "/api/v2/oap/packages/{package_id}/approve"),
-                             ("PUT", "/api/v2/oap/wanted/{app}"), ("PUT", "/api/v2/oap/outside-addresses/{app}")}
+                             ("PUT", "/api/v2/oap/wanted/{app}"), ("PUT", "/api/v2/oap/outside-addresses/{app}"),
+                             # and the Host-report route, only for reports about those packages (D.4178);
+                             # tests/unit/test_d4178_reports_read_only.py proves it, and only the Host's key reports
+                             ("POST", "/api/v2/oap/reports")}
 SAMPLE = {"kind": "experiments", "lookup": "experiments_status", "links": "experiments_links",
           "ownkind": "entries", "ownlookup": "entries_status"}     # by convertor, else by name
 

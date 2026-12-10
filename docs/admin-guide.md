@@ -663,6 +663,9 @@ checked the setup record (#103 R93 (12)), a later record through the route above
   list allows it. While the lock is on, every other use answers the lock's message and is a refused try; with read-only
   on and the lock off, every other use answers the read-only message (#103 R44). So Core can be installed on a new
   installation that is locked and read-only.
+* **The Host's reports while read-only.** With read-only on, a Host report is taken only when it is about a package and
+  version the list names, so Core's install report reaches a new installation that is locked and read-only. Every other
+  report answers the read-only message, and the Host keeps it and sends it again once writes reopen (#103 R44).
 * **No sealed package gets a permission its record doesn't list, lock or no lock.** Approving a package the list names
   is refused when it asks for a permission 3's stack record doesn't allow it, and nothing is approved (#103 R115 (3)).
 

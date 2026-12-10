@@ -155,6 +155,20 @@ PACKAGES_UNDER_READ_ONLY = (_packages_under_read_only, "#103 R44: only the seale
                                                        "read_only's answer")
 
 
+def _reports_under_read_only(request):
+    """#103 R44: while read_only is on, the Host-report route R115 (3) marks 'open' works only for reports about a sealed
+    Core, Entries or OAP package at a version the Host's checked list of the two sealed records names, so Core's install
+    report reaches a new locked, read-only LabLynx OAP (work list D.4178). Which package a report is about is in its
+    body, so the route decides (applications.py report) and answers every other report with read_only's own refusal."""
+    request.state.reports_under_read_only = True
+    return True
+
+
+REPORTS_UNDER_READ_ONLY = (_reports_under_read_only, "#103 R44: only reports about the sealed Core, Entries and OAP "
+                                                     "packages the two sealed records list; the route refuses every "
+                                                     "other report with read_only's answer")
+
+
 def _key_replacement(request):
     """R115 (3): while the lock is on, X-28 goes on only as the key replacement of Core's or Entries' application
     key. Whether this request is one needs its body and the record, so the route decides (packages/record.py
