@@ -3,7 +3,7 @@
 # oap-vocabulary: compatibility-api - drives the platform through the Compatibility API (Charter Article 8), whose paths, bodies and fields keep the earlier product's names
 """Work list D.3204, #103 R122 (John Jones, Home 1380 q732, 2026-12-10): the right to manage team memberships
 (can_manage_users2teams) is enforced, as 2.x enforces it ("a Sysadmin or an Admin with 'Can manage users/teams
-association' permissions" adds a person to a team; the eLabFTW 5.6 guide).
+association' permissions" adds a person to a team; 2.x's 5.6 Sysadmin guide).
 
 Adding a person to a team or removing them from one (PATCH /users/{id} action add, unreference) is a site
 administrator's act, or the act of an administrator of THAT team who holds the right. A team administrator without
