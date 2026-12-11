@@ -227,10 +227,15 @@ def outbox(ctx, job):
 
 
 # ----------------------------------------------------------------------------- notify-email
-def _notif_text(n):
+def _notif_text(n, zone=None):
+    """One notification as the email's text. zone: the recipient's (timefmt.person_zone, #103 R126, D.5232): the
+    notification's time and every time in it (a deadline, a booking's start) are shown in it, with the zone named.
+    The notification itself is stored as it was."""
+    zone = zone or timefmt.zone()
     body = n["body"] or {}
-    lines = ["%s: %s" % (k, body[k]) for k in sorted(body) if not isinstance(body[k], (dict, list))]
-    return "Notification (category %s) of %s\n%s" % (n["category"], n["created_at"].strftime("%Y-%m-%d %H:%M UTC"),
+    lines = ["%s: %s" % (k, timefmt.shown(body[k], zone) if isinstance(body[k], str) else body[k])
+             for k in sorted(body) if not isinstance(body[k], (dict, list))]
+    return "Notification (category %s) of %s\n%s" % (n["category"], timefmt.shown(n["created_at"], zone),
                                                      "\n".join(lines))
 
 
@@ -243,7 +248,7 @@ def notify_email(ctx, job):
     the mail for its own notifications, whether or not it sent it, and a copy kept in step with it
     must not mail people a second time, or at all. The carried row stays exactly as 2.x holds it."""
     with ctx.pool.tx() as tx:
-        rows = tx.all("SELECT n.id, n.user_id, n.category, n.body, n.created_at, u.email, "
+        rows = tx.all("SELECT n.id, n.user_id, n.category, n.body, n.created_at, u.email, u.prefs, "
                       "(u.archived_at IS NULL AND u.deleted_at IS NULL) AS active FROM oap.notifications n "
                       "JOIN oap.users u ON u.id = n.user_id WHERE n.send_email AND n.email_sent_at IS NULL "
                       "AND NOT EXISTS (SELECT 1 FROM oap.id_map m WHERE m.system = '2x' "
@@ -263,7 +268,8 @@ def notify_email(ctx, job):
                 continue
             batches = [ns] if grouped else [[n] for n in ns]
             for b in batches:
-                text = "\n\n".join(_notif_text(n) for n in b)
+                zone = timefmt.person_zone(ns[0]["prefs"])          # D.5232: the recipient's own zone, named
+                text = "\n\n".join(_notif_text(n, zone) for n in b)
                 subject = subj + ("%d new notifications" % len(b) if len(b) > 1 else "New notification")
                 mail.queue(tx, str(b[0]["email"]), subject, text, notification_id=b[0]["id"])
                 queued += 1
