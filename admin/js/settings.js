@@ -45,7 +45,7 @@ const BASE_HINT = 'Off, no entry or item can be given this access. One that alre
 // the setting keeps the setup record's value. An account that waits (refused on People, or made while the setup record
 // turned approval on) is still shown and can be approved on People.
 const SECURITY_GROUPS = [
-  ['Compatibility API', [
+  ['LabLynx OAP API', [
     { name: 'inventory_require_edit_rights', label: 'Location records', kind: 'check', hint: 'On, only people with the right to change location records can change them. The right is given on People.' },
     // oap-vocabulary: begin compatibility-api - the setting's Compatibility API name, sent as it is and never shown
     { name: 'compounds_require_edit_rights', label: 'Catalog records', kind: 'check', hint: 'On, only people with the right to change catalog records can change them. The right is given on People.' },

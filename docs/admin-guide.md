@@ -300,7 +300,7 @@ The Signature column says which applies, and names the certificate by the start 
 **Security.** Accounts are approved at their first sign-in, so this screen has no approval switch; `admin_validate`
 keeps the value the setup record gave it. **Session limits**: the idle limit and the total limit in minutes, with no maximum. **Save
 session limits** first says how many open sessions the change affects; confirm to apply it. The platform's own message
-explains a value it refuses. Then two settings under the heading Compatibility API, because they govern that API's inventory
+explains a value it refuses. Then two settings under the heading LabLynx OAP API, because they govern that API's inventory
 routes: **Location records** and **Catalog records**. When one is on, only a person with the right of the same name may
 change those records; the rights are given on **People**. Before you turn one on while no active person has its right, the screen warns that nobody will be able
 to change those records until someone is given the right, and asks again. It warns too when it can't read how many
