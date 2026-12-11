@@ -3,6 +3,7 @@
 // Every screen here is one route, GET and PATCH /config. A save sends only what changed.
 import { ApiError, call } from './api.js';
 import { attempt, button, confirm, field, h, save, say, tile } from './ui.js';
+import { RIGHTS, otherHolders } from './people.js';
 
 const GROUPS = [
   ['Messages', [
@@ -142,7 +143,7 @@ const secretWords = (isSet, unseals) => (!isSet ? 'No password is stored.'
 const savedCount = (n) => `Saved ${n} setting${n === 1 ? '' : 's'}.`;
 
 // One form over /config. A secret field can be set, replaced and cleared, and says only whether one is stored.
-export function configForm(first, groups, saveWord, savedWords = savedCount) {
+export function configForm(first, groups, saveWord, savedWords = savedCount, before = null) {
   let conf = first;
   const items = groups.flatMap(([, list]) => list);
   const secrets = items.filter((item) => item.kind === 'secret').map(({ name }) => name);
@@ -161,6 +162,7 @@ export function configForm(first, groups, saveWord, savedWords = savedCount) {
       const send = changes(form, groups, conf);
       const count = Object.keys(send).length;
       if (!count) { say('Nothing has changed.'); return; }
+      if (before && !(await before(send, conf))) { say('Nothing has changed.'); return; }
       conf = await call('PATCH', '/config', send);
       showSecrets();
       showWarnings();
@@ -194,6 +196,43 @@ export async function settings(el) {
     configForm(conf, GROUPS, 'Save settings'));
 }
 
+// #110 R35, #103 R124 (Home 1380 q741): email every active person, in the platform's two steps. The first request sends
+// nothing and answers 409 with how many people it would reach; ask() shows that number, and the same message is sent
+// again with it. Anything else is the platform's own refusal, shown as it is.
+export async function sendToEveryone(body, ask, post = (b) => call('POST', '/oap/mail/everyone', b)) {
+  try {
+    return await post(body);
+  } catch (err) {
+    if (!(err instanceof ApiError) || err.status !== 409 || !err.headers) throw err;
+    const n = Number(err.headers.get('x-oap-recipients'));
+    if (!Number.isInteger(n) || n < 0) throw err;
+    if (!(await ask(n))) return null;
+    return post({ ...body, confirm_recipients: n });
+  }
+}
+
+export const recipientsWords = (n) => (n === 1 ? 'It goes to 1 person: every active person on this installation.'
+  : `It goes to ${n} people: every active person on this installation.`);
+
+function everyoneForm() {
+  const subject = h('input', { type: 'text', required: true, autocomplete: 'off', maxlength: '300' });
+  const text = h('textarea', { required: true });
+  return h('form', { class: 'panel', onsubmit: (e) => {
+    e.preventDefault();
+    attempt(async () => {
+      const done = await sendToEveryone({ subject: subject.value.trim(), text: text.value },
+        (n) => confirm({ title: 'Email everyone?', text: recipientsWords(n), action: 'Send to everyone', danger: false }));
+      if (!done) { say('Nothing was sent.'); return; }
+      subject.value = '';
+      text.value = '';
+      say(`Sent to ${done.recipients} ${done.recipients === 1 ? 'person' : 'people'}. Each message goes out through the mail queue; the send is in the audit log.`);
+    });
+  } }, h('h2', null, 'Email everyone'),
+  h('p', { class: 'lead' }, 'Sends one email to every active person: not archived, approved and not past an end date. You are told how many first.'),
+  field('Subject', subject), field('Message', text, 'Plain text.'),
+  h('button', { type: 'submit', class: 'primary', write: true }, 'Email everyone'));
+}
+
 export async function mail(el) {
   const conf = await call('GET', '/config');
   const form = configForm(conf, MAIL_GROUPS, 'Save mail settings', () => 'Mail settings saved.');
@@ -209,7 +248,7 @@ export async function mail(el) {
   field('Send to', to), h('button', { type: 'submit', class: 'primary', write: true }, 'Send test email'));
   el.append(h('h1', { tabindex: '-1' }, 'Mail'),
     h('p', { class: 'lead' }, 'Onboarding emails and the email domain are left out because the platform does not act on them, and onboarding text a team sets for itself is the team\'s.'),
-    form, test);
+    form, test, everyoneForm());
 }
 
 // #110 R25 (4), #103 R42: a limit change in its two steps. The platform answers the first with 409 and how many open
@@ -255,12 +294,38 @@ function limitsForm(conf) {
   return form;
 }
 
+// #110 R30 (6): before a right's setting is turned on while no active person holds the right, a warning and a second
+// confirmation. holders is the number of active people with the right, or null when it could not be read (unknown).
+export function noHolderWarning(settingName, holders) {
+  const right = RIGHTS.find((r) => r.setting === settingName);
+  if (!right || (holders !== null && holders > 0)) return null;
+  const how = holders === null ? 'The number of people with the matching right could not be read, so nobody may have it.'
+    : 'No active person has the matching right.';
+  return `${how} Turned on, nobody will be able to change those records until a site administrator gives someone the ${right.label.toLowerCase()} on People.`;
+}
+
+export async function rightsSettingsAgreed(send, ask, people = () => call('GET', '/users?limit=-1')) {
+  const turning = Object.keys(send).filter((n) => send[n] === '1' && RIGHTS.some((r) => r.setting === n));
+  if (!turning.length) return true;
+  let users = null;
+  try { users = await people(); } catch { /* unknown */ }
+  const today = new Date().toISOString().slice(0, 10);
+  for (const name of turning) {
+    const right = RIGHTS.find((r) => r.setting === name);
+    const words = noHolderWarning(name, otherHolders(users, right.name, null, today));
+    if (words && !(await ask(words))) return false;
+  }
+  return true;
+}
+
 export async function security(el) {
   const conf = await call('GET', '/config');
   el.append(h('h1', { tabindex: '-1' }, 'Security'),
     h('p', { class: 'lead' }, 'People sign in through identity providers, so password, lockout and two-factor rules are the provider\'s and are left out here.'),
     limitsForm(conf),
-    configForm(conf, SECURITY_GROUPS, 'Save security settings'));
+    configForm(conf, SECURITY_GROUPS, 'Save security settings', savedCount,
+      (send) => rightsSettingsAgreed(send, (words) => confirm({ title: 'Turn this setting on?', text: words, action: 'Turn it on' }))),
+    h('p', { class: 'hint' }, 'The matching rights are given on ', h('a', { href: '#people' }, 'People'), '.'));
 }
 
 export async function storage(el) {
