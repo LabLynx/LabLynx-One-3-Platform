@@ -291,6 +291,17 @@ def setting_refusals(folders):
     return ["R98: %s:%d %s" % f for f in RS.scan(folders)]
 
 
+HOST_REPO = REPO
+
+
+def host_api_refusals(repo=None):
+    """#111 R71 (work list D.4528): a Host step that needs LabLynx OAP's API to finish or undo an update is refused when
+    the release is built (host_api_check.py), at release and before the first test-sealed copy."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import host_api_check as HA
+    return ["#111 R71: " + r for r in HA.refusals(repo or HOST_REPO)]
+
+
 def _load(path):
     with open(path, encoding="utf-8") as fh:
         return json.load(fh)
@@ -321,6 +332,7 @@ def check(version, run_files, cases_path, result_path, evidence_path, map_path=M
     if promise:
         refusals += promise_refusals()
     refusals += setting_refusals([os.path.join(REPO, "deploy"), os.path.join(REPO, "build")] + list(scan or []))
+    refusals += host_api_refusals()
     return refusals
 
 
@@ -339,7 +351,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if args.before_test_seal:
         rmap = _load(args.map)
-        refusals = test_seal_refusals(rmap)
+        refusals = test_seal_refusals(rmap) + host_api_refusals()
         if args.version != rmap.get("version"):
             refusals.insert(0, "the release is %s and the map says %s" % (args.version, rmap.get("version")))
         for r in refusals:
