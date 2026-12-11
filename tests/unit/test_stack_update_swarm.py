@@ -101,6 +101,14 @@ class FakeSwarm:
             return R()
         if a[:2] == ["service", "logs"]:
             return R(out=getattr(self, "task_log", ""))
+        # 5.7 (2026-12-11): the API's readiness is asked inside its own running container, on its loopback (D.3996)
+        if a[0] == "ps" and "-q" in a:
+            svc = [f.rsplit("=", 1)[1] for f in a if f.startswith("label=com.docker.swarm.service.name=")][0]
+            return R(out=("c0ffee%x" % len(svc)) if self.svcs.get(svc, {}).get("replicas") else "")
+        if a[0] == "exec":
+            assert a[1] == "c0ffee%x" % len(STACK + "_api") and "127.0.0.1:8710/readyz" in a[-1]
+            bad = self.fail_health and self.svcs[STACK + "_api"]["image"] == NEW["api"]
+            return R(1, out='{"database": "ok", "migrations": "behind"}') if bad else R(out='{"database": "ok"}')
         raise AssertionError("unexpected docker call: %s" % a)
 
     def create(self, a):

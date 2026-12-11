@@ -1332,10 +1332,29 @@ class SwarmDriver:
             ok = self.sh("service", "ps", self.svc(name), "--filter", "desired-state=running",
                          "--format", "{{.CurrentState}}").stdout.startswith("Running")
             return ok, "running" if ok else "not running"
-        code = self.task(self.image_of("api"), ["python", "-c",
-                         "import json,sys,urllib.request as u;r=u.urlopen('http://api:8710/readyz',timeout=10);"
-                         "sys.exit(0 if json.load(r).get('ready') else 1)"])
-        return code == 0, "ready" if code == 0 else "readyz answered not ready (exit %d)" % code
+        # 5.7 r57-b4-2-restore-1 (2026-12-11, rb:earlier): /readyz answers only the API's own loopback (D.3996), so a
+        # one-off task on the stack's network asking http://api:8710/readyz always failed, and it asked once, straight
+        # after the start. It is asked inside the API's running container, again every few seconds until it answers
+        # ready or the time limit passes (D.4859), and a not-ready answer names its checks (states, never a path).
+        ask = ("import json,sys,urllib.request as u,urllib.error as e\n"
+               "try:\n    r=u.urlopen('http://127.0.0.1:8710/readyz',timeout=10);b=json.load(r)\n"
+               "except e.HTTPError as x:\n    b=json.load(x)\n"
+               "except Exception as x:\n    print(repr(x)[:200]);sys.exit(1)\n"
+               "print(json.dumps(b.get('checks')));sys.exit(0 if b.get('ok') else 1)\n")
+        tries, last = max(1, min(self.timeout, 300) // 5), "no answer"     # counted, so an injected sleep ends it too
+        for n in range(tries):
+            ids = self.sh("ps", "-q", "--filter", "label=com.docker.swarm.service.name=" + self.svc("api"),
+                          "--filter", "status=running").stdout.split()
+            if ids:
+                r = self.sh("exec", ids[0], "python", "-c", ask, check=False)
+                if r.returncode == 0:
+                    return True, "ready"
+                last = ((r.stdout or "") + (r.stderr or "")).strip()[-300:] or "exit %d" % r.returncode
+            else:
+                last = "no running API container"
+            if n + 1 < tries:
+                self.sleep(5)
+        return False, "readyz answered not ready: %s" % last
 
     def audit_verify(self, image):
         return self.task(image, ["python", "-m", "oap.cli", "audit-verify"]), ""
