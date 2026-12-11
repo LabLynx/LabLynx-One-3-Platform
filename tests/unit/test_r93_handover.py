@@ -187,6 +187,25 @@ def test_the_release_flag_is_written_into_a_release_context_and_only_there():
     assert os.path.basename(handover.RELEASE_FLAG) == "release_flag.txt"
 
 
+def test_the_staged_release_flag_keeps_its_header_and_reads_release(tmp_path, monkeypatch):
+    """D.3992: the staging opened the flag to write before reading it, which emptied it, so a release image's flag was
+    the bare word. It keeps the development file's copyright and licence lines, says who wrote the word, and reads
+    release."""
+    import tools.release.image_context as IC
+    from oap.people import handover
+    dev = open(handover.RELEASE_FLAG, encoding="utf-8").read()
+    staged = IC.release_flag_text(dev)
+    lines = staged.splitlines()
+    assert lines[0] == "# SPDX-License-Identifier: AGPL-3.0-only" and lines[1].startswith("# Copyright (c) 2026 LabLynx")
+    assert lines[-1] == "release" and "development" not in staged and "image_context.py" in lines[-2]
+    flag = tmp_path / "release_flag.txt"
+    flag.write_text(staged, encoding="utf-8")
+    monkeypatch.setattr(handover, "RELEASE_FLAG", str(flag))
+    assert handover.is_release(type("C", (), {"extra": {}})())
+    flag.write_text(dev, encoding="utf-8")
+    assert not handover.is_release(type("C", (), {"extra": {}})())
+
+
 # ------------------------------------------------------------------------------------------------------ the database
 @pytest.fixture(scope="module")
 def installed(cfg, pool):

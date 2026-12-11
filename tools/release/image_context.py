@@ -20,6 +20,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import imagelib as L
 
 
+def release_flag_text(dev):
+    """The staged release image's oap/release_flag.txt (#103 R93 (1); D.3992): the development file's own copyright and
+    licence lines, a line saying who wrote the word, and the word release."""
+    head = [x for x in dev.splitlines() if x.startswith(("# SPDX-License-Identifier:", "# Copyright"))]
+    return "\n".join(head + ["# release: tools/release/image_context.py wrote this word when it staged this release "
+                              "image (#103 R93 (1)).", "release"]) + "\n"
+
+
 def git(repo, *args, binary=False):
     p = subprocess.run(["git", "-C", repo, *args], capture_output=True, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
     if p.returncode != 0:
@@ -92,8 +100,10 @@ def stage(repo, boundary, image, out, commit=None, base_images="build/base-image
             recorded[rel] = L.sha256_bytes(data)
         flag = os.path.join(out, "oap", "release_flag.txt")
         if release and os.path.exists(flag):
+            with open(flag, encoding="utf-8") as fh:           # read BEFORE opening it to write, which empties it (D.3992)
+                dev = fh.read()
             with open(flag, "w", encoding="utf-8") as fh:      # #103 R93 (1): a release image knows it is one
-                fh.write(open(flag, encoding="utf-8").read().rsplit("development", 1)[0] + "release\n")
+                fh.write(release_flag_text(dev))
         markers, removed = [], []
         if release and spec.get("strip_holds"):
             if not hold_tool:
