@@ -14,12 +14,14 @@ one commit and from locked outside inputs (R67 (1) (a)): its version; the full c
 lists; the builders (each image's Dockerfile); the build settings (build/images.json, the build command's fixed options);
 the locked packages and the release tools; the locked base images, by digest; the removal step for #123 (the hold tool,
 the held work it takes out and the images it takes it out of); the exact digest of each OAP image (the API, the worker,
-LabLynx OAP Admin and the Host); the database structure version and the changes it makes to data (every migration, by
+LabLynx OAP Admin, the Host, the two runners, the gateway and the database, with the database's PostgreSQL version
+(#114 R48 (3), work list D.4134)); the database structure version and the changes it makes to data (every migration, by
 fingerprint); OAP's own build record (what each image was built from); each supported starting version of LabLynx OAP;
 and its component list, made from those locked inputs alone, so a restart of the same attempt makes the same list.
 
 WHAT IT NEVER HOLDS. Anything from LabLynx.One 3's commit or files: no 3 commit, no shared build ID, no front image, no 3
-or shared image (the runners, the gateway and the database are 3's stack record's, R67 (1) (b)), no Core or app version
+image (the runners, the gateway and the database are LabLynx OAP's, built from this repository alone, #114 R48 (3): the
+Platform and 3 ship separately, so 3's stack record names them by digest as OAP's, D.4134), no Core or app version
 and no pair list. No specification, AI model, scan or check result: those stay in the Studio's release record, so a
 record sealed for testing and the one sealed at the press are the same bytes (#114 R52 (4) step (4)). No time. No image
 tag: every image, base images included, is named by digest. Two builds from the same Platform commit that pushed the
@@ -46,7 +48,10 @@ import sys
 NAME = "lablynx-oap"
 KIND = "lablynx-oap-release-record"
 REPOSITORY = "LabLynx/LabLynx-One-3-Platform"
-OAP_IMAGES = ("api", "worker", "admin", "host")          # R67 (1) (a): the API, the worker, LabLynx OAP Admin and the Host
+# R67 (1) (a) and #114 R48 (3) (D.4134): the API, the worker, LabLynx OAP Admin, the Host, the runners, the gateway, the database
+OAP_IMAGES = ("api", "worker", "admin", "host", "runner-python", "runner-node", "gateway", "db")
+RUNNERS = ("runner-python", "runner-node")              # tagged by their own files (ctx-<16 hex>), and reused when already pushed
+CONTENT_TAG = re.compile(r"^ctx-[0-9a-f]{16}$")
 PREFIX = "lablynx/lablynxone-"
 BOUNDARY = "build/boundary.oap.json"
 IMAGES_FILE = "build/images.json"
@@ -150,7 +155,7 @@ def _versions(repo, commit, version):
 
 
 def _build(job, digests, commit, version):
-    """{part: (digest, the build record's entry)} for the four OAP images, checked against the build's own record."""
+    """{part: (digest, the build record's entry)} for OAP's images, checked against the build's own record."""
     if job.get("job") != "build_job" or job.get("dry_run") is not False or job.get("engine") == "dry-run":
         raise Refused("the build record is a dry run's or not a build job's; only a build that pushed its images counts")
     if job.get("result") != "passed and pushed" or job.get("failures"):
@@ -164,7 +169,9 @@ def _build(job, digests, commit, version):
         d, j = digests.get(part), (job.get("parts") or {}).get(part)
         if not d or not j:
             raise Refused("the build has no %s image" % part)
-        if d.get("pushed") is not True or j.get("pushed") is not True:
+        if part in RUNNERS and all(x.get("reused") is True and x.get("pushed") is False for x in (d, j)):
+            pass                # a runner's content tag already in the registry is that image for good (build_job.py)
+        elif d.get("pushed") is not True or j.get("pushed") is not True:
             raise Refused("%s was not pushed by that build (a dry run's digests are never recorded)" % part)
         if not DIGEST.match(str(d.get("digest", ""))):
             raise Refused("%s has no registry digest (%r)" % (part, d.get("digest")))
@@ -172,7 +179,10 @@ def _build(job, digests, commit, version):
             raise Refused("%s's digest differs between image-digests.json and the build's own record" % part)
         if d.get("image") != PREFIX + part:
             raise Refused("%s is recorded as image %r, not %s" % (part, d.get("image"), PREFIX + part))
-        if d.get("tag") != commit[:12] or j.get("tag") != commit[:12]:
+        if part in RUNNERS:
+            if not CONTENT_TAG.match(str(d.get("tag"))) or j.get("tag") != d.get("tag"):
+                raise Refused("%s must carry its own content tag (ctx-<16 hex>), not %r" % (part, d.get("tag")))
+        elif d.get("tag") != commit[:12] or j.get("tag") != commit[:12]:
             raise Refused("%s must carry the Platform commit's own build ID %s, not %r" % (part, commit[:12], d.get("tag")))
         if j.get("repository") not in (None, "platform") or j.get("commit") not in (None, commit):
             raise Refused("%s was built from another repository or commit" % part)
@@ -181,6 +191,15 @@ def _build(job, digests, commit, version):
             raise Refused("the build's record of %s lacks %s" % (part, ", ".join(missing)))
         out[part] = (d["digest"], j)
     return out
+
+
+def _postgres_version(bases):
+    """The database image's PostgreSQL version, from its pinned base (D.4134: the database is OAP's image)."""
+    ref = str((bases.get("postgres") or {}).get("ref") or "")
+    m = re.match(r"^postgres:(\d+\.\d+)(-|$)", ref)
+    if not m:
+        raise Refused("%s names no exact PostgreSQL version for the database image (%r)" % (BASES_FILE, ref))
+    return m.group(1)
 
 
 def _locked(repo, commit, path):
@@ -314,7 +333,7 @@ def make(a):
                                                           for k, v in sorted(held.items())],
                               "images": sorted(p for p in OAP_IMAGES if images_spec[p].get("strip_holds"))},
         "images": {p: {"image": PREFIX + p, "digest": built[p][0]} for p in OAP_IMAGES},
-        "database": {"structure_version": structure, "migrations": migrations},
+        "database": {"postgresql": _postgres_version(bases), "structure_version": structure, "migrations": migrations},
         "build_record": {p: {"from": {k: built[p][1][k] for k in FROM_BUILD}, "built": built[p][0]} for p in OAP_IMAGES},
         "starting_versions": starting,
         "components": [{"kind": k, "name": n, "version": v, "images": sorted(p)} for (k, n, v), p in sorted(merged.items())],

@@ -206,8 +206,10 @@ def test_every_part_r67_1_a_lists(w):
          (sorted(b["held_back"]), "tools/check_platform_holds.py")),
         ("the images it takes held work out of", r["held_work_removal"]["images"],
          sorted(p for p in R.OAP_IMAGES if b["images"][p].get("strip_holds"))),
-        ("the exact digest of each OAP image", {p: v["digest"] for p, v in r["images"].items()},
-         {p: d(p) for p in ("api", "worker", "admin", "host")}),
+        ("the exact digest of each OAP image (D.4134: the runners, the gateway and the database are OAP's, #114 R48 (3))",
+         {p: v["digest"] for p, v in r["images"].items()},
+         {p: d(p) for p in ("api", "worker", "admin", "host", "runner-python", "runner-node", "gateway", "db")}),
+        ("the database image's PostgreSQL version", r["database"]["postgresql"], "18.7"),
         ("the OAP database structure version", r["database"]["structure_version"], max(int(n[:4]) for n in migs)),
         ("and the changes it makes to data", [m["name"] for m in r["database"]["migrations"]], migs),
         ("OAP's own build record (what was built from what)", r["build_record"]["api"],
@@ -235,16 +237,29 @@ def test_component_list_from_the_locked_inputs(w):
     assert r["components"] == sorted(r["components"], key=lambda c: (c["kind"], c["name"], c["version"]))
 
 
+def test_a_runner_reused_from_the_registry_is_recorded(w):
+    """D.4134: a runner's content tag already in the registry is reused, never pushed again (build_job.py), and is still
+    one of OAP's images; an OAP image tagged with the commit must still have been pushed by this build."""
+    for k in (w.digests, w.job["parts"]):
+        k["runner-python"].update(pushed=False, reused=True)
+    _raw, r = R.make(w.args())
+    assert r["images"]["runner-python"]["digest"] == d("runner-python")
+    for k in (w.digests, w.job["parts"]):
+        k["gateway"].update(pushed=False, reused=True)
+    with pytest.raises(R.Refused, match="not pushed"):
+        R.make(w.args())
+
+
 # ---------------------------------------------------------------- never
 def test_nothing_from_3_no_result_no_tag(w):
     raw, r = R.make(w.args())
     text = raw.decode()
     for word in (w.products, w.products[:12], w.shared, "lablynx/lablynxone-front", "lablynx/lablynxone-alerts",
-                 "lablynx/lablynxone-gateway", "lablynx/lablynxone-db", "lablynx/lablynxone-runner", "lablynx/lablynxone-license",
+                 "lablynx/lablynxone-license",
                  '"layer_check":', '"ok"', '"passed', '"identity":', '"result":', '"tested', '"specification',
                  '"ai_model', '"scan'):
         assert word not in text, word
-    assert set(r["images"]) == {"api", "worker", "admin", "host"}
+    assert set(r["images"]) == {"api", "worker", "admin", "host", "runner-python", "runner-node", "gateway", "db"}
     for v in r["base_images"].values():
         assert set(v) == {"repository", "digest", "images"}
 
@@ -307,9 +322,11 @@ def _commit_file(rel, data):
     def f(w):
         w.commit = w.put({rel: data})
         w.job["platform"]["commit"] = w.commit
-        for p in ("api", "worker", "admin", "host"):
+        for p in ("api", "worker", "admin", "host", "gateway", "db"):
             w.job["parts"][p].update(tag=w.commit[:12], commit=w.commit)
             w.digests[p]["tag"] = w.commit[:12]
+        for p in ("runner-python", "runner-node"):           # a runner keeps its content tag; it is built from the commit
+            w.job["parts"][p].update(commit=w.commit)
     return f
 
 
@@ -335,6 +352,9 @@ REFUSALS = [
     ("digests that disagree with the build", _dig("admin", "digest", d("other")), {}, "differs"),
     ("an OAP image without the commit's build ID", _dig("api", "tag", "latest"), {}, "build ID"),
     ("an OAP image from another commit", _job(("parts", "api", "commit"), "e" * 40), {}, "another repository or commit"),
+    ("a runner without its content tag", _dig("runner-node", "tag", "latest"), {}, "content tag"),
+    ("the gateway without the commit's build ID", _dig("gateway", "tag", "latest"), {}, "build ID"),
+    ("a database image the build did not make", _drop("db"), {}, "has no db image"),
     ("a version the commit does not state", None, {"version": "1.0.1"}, "the commit says LabLynx OAP 1.0.0"),
     ("pyproject.toml disagreeing", _commit_file("pyproject.toml", b'[project]\nname = "x"\nversion = "1.0.1"\n'), {},
      "pyproject.toml"),
@@ -400,6 +420,10 @@ BITES = [
     ("remote not checked", "        if _remote_path(parts[1]) != REPOSITORY:\n", "        if False:\n",
      "a remote that is not the Platform"),
     ("tags not refused", "    no_tags(record)\n", "", "a tagged image reference"),
+    ("a runner's content tag not checked", 'if not CONTENT_TAG.match(str(d.get("tag"))) or j.get("tag") != d.get("tag"):',
+     "if False:", "a runner without its content tag"),
+    ("the database not one of OAP's images", '"host", "runner-python", "runner-node", "gateway", "db")',
+     '"host", "runner-python", "runner-node", "gateway")', "a database image the build did not make"),
     ("boundary record not checked", '        if not spec or spec.get("record") != "oap":\n', "        if not spec:\n",
      "an OAP image the boundary gives to another record"),
     ("starting versions not compared", '        if semver(v, "a starting version") >= semver(a.version, "the version"):\n',
