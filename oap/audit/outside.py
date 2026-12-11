@@ -41,9 +41,10 @@ or storage key at all:
 A storage setting beside the service, or a key file holding a storage key pair, is refused. Before anything is added or
 trusted, GET /place must name this copy identity and a compliance lock of at least ten years (ServiceSettings,
 ServiceLink and the Service* sides below; the calls are the interface agreed with lablynxone-api's owner, and
-tests/lablynxone_audit_api_stand_in.py speaks the same calls). The restore
-key (R87 (6)) is a third lablynxone-api key, handed to `oap audit-restore-record` for one use. The restore key (R87 (6)) is
-never a setting: `oap audit-restore-record` is handed it for one use. The place is refused when it is the file store's
+tests/lablynxone_audit_api_stand_in.py speaks the same calls).
+
+On either route the restore key (R87 (6)) is never a setting: `oap audit-restore-record` is handed it for one use (on
+the hosted route, a third lablynxone-api key, of kind restore). The place is refused when it is the file store's
 place, or a key is the file store's key (R86 (5)). No key appears in a log line, an answer or an error.
 
 The add-only side can only add a name that is absent (If-None-Match: *) with a compliance lock for ten years; it has
