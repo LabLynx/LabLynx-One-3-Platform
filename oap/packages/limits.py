@@ -48,6 +48,8 @@ HOST_ROUTES = frozenset((("GET", "/api/v2/oap/packages"), ("GET", "/api/v2/oap/p
                          ("GET", "/api/v2/oap/store/requests"), ("POST", "/api/v2/oap/store/requests/{request_id}/listing"),
                          ("POST", "/api/v2/oap/store/requests/{request_id}/refusal"),
                          ("POST", "/api/v2/oap/store/requests/{request_id}/package"),
+                         # its own daily read of the store, and its fetch of a version LabLynx sent (#111 R74 (2))
+                         ("POST", "/api/v2/oap/store/host-requests"),
                          # a later sealed record: the Host reads it and reports its check (#103 R115 (3), #111 R67 (1) (c))
                          ("GET", "/api/v2/oap/sealed-records"), ("POST", "/api/v2/oap/sealed-records/{record_id}/check"),
                          # and the checked list of the two sealed records (#111 R4, R67 (1) (c), R73 (4))

@@ -332,6 +332,19 @@ then **Install** or **Update**, as for an uploaded package; an installation mark
 fails, nothing is kept and the row says why. LabLynx OAP itself never reaches the store, and a person no longer needs to
 run a command on the server to get a version.
 
+**Sent by LabLynx.** The store can also list a version for this installation alone, marked with who at LabLynx sent it
+and when. The Host reads the store once a day without being asked, as well as on **Check the store**, and when it finds
+a sent version this server does not run, it fetches it and checks it exactly as **Fetch** does. Such a version appears
+first, above the store's table, marked *Sent by LabLynx*, with the sender and date, what this server runs and what the
+package asks for. The mark only says where the version came from: it is not an approval and not a license, and it
+changes none of the checks. **Approve and install** (or **Approve and update**, when the application already runs here)
+is one action: it approves exactly what the package asks for and makes it the version that should run. The Host then
+reads the store again before it installs, and refuses, with the reason in the row, if LabLynx withdrew the version or
+the store cannot be reached. **Decline** removes the fetched copy and changes nothing that runs; LabLynx is not told,
+and the version waits again only if LabLynx sends it again. A version LabLynx withdraws before you decide stops being
+offered at the next read. A sent version whose seal or fetch failed reads *Refused* with the reason and offers no
+approval. Every step is in the audit log with the version, who sent it and when, and who approved or declined it.
+
 **Or upload a package file.** For a package from anywhere else, choose a sealed package and press **Upload**. LabLynx OAP
 reads its manifest and refuses, in plain words, a package that asks for anything beyond API access. Each package has a row
 that shows what it asks for. **Approve** states what you are approving; **Install** or **Update** then asks LabLynx

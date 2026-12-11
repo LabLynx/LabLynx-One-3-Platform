@@ -2170,6 +2170,9 @@
   "X-120": "A browser page's script, not a JSON answer; covered by tests/unit/test_r101_browser_pages.py and tests/unit/test_r101_page_policy.py, not yet in this table.",
   "X-160": "The API reference page and its files, not a JSON record answer; covered by tests/unit/test_api_reference.py, not yet in this table.",
   "X-161": "The API reference page and its files, not a JSON record answer; covered by tests/unit/test_api_reference.py, not yet in this table.",
-  "X-162": "The API reference page and its files, not a JSON record answer; covered by tests/unit/test_api_reference.py, not yet in this table."
+  "X-162": "The API reference page and its files, not a JSON record answer; covered by tests/unit/test_api_reference.py, not yet in this table.",
+  "PKG-38": "Needs the Host's key and a sent version from a stand-in package store. Covered by tests/unit/test_store_sent.py (#111 R74), not in this table.",
+  "PKG-39": "Needs the Host's key and a sent version from a stand-in package store. Covered by tests/unit/test_store_sent.py (#111 R74), not in this table.",
+  "PKG-40": "Needs the Host's key and a sent version from a stand-in package store. Covered by tests/unit/test_store_sent.py (#111 R74), not in this table."
  }
 }

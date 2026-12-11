@@ -27,6 +27,13 @@ and the Host does them through its record as before. A fetch is journaled.
 
 Settings: "store" in host.json, {"api_base": ..., "key_file": ...}; without it, the Swarm driver's api_base and key_file,
 which are lablynxone-api's and the Host's own key.
+
+A VERSION SENT BY LABLYNX (#111 R74). The store may list an application version for this installation alone, with sent_by
+(who at LabLynx sent it) and sent_at (when) on its row. The Host passes the mark through with the rest of the row and trusts
+nothing because of it: the seal, checksum, manifest and build record are checked as for any version. Once a day, unasked
+(daily_read), the Host reads the store and fetches and hands in, not approved, each sent version this server does not run.
+Before it installs or updates from a sent version an administrator approved, it reads the store again (confirm_sent) and
+refuses if LabLynx withdrew it or the store cannot be reached. It tells the store nothing about what an administrator did.
 """
 import hashlib
 import json
@@ -34,6 +41,7 @@ import os
 import re
 import shutil
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -42,6 +50,9 @@ from . import package as pkg
 from .package import Refused
 
 TIMEOUT = 120
+DAILY = 24 * 3600           # the Host reads the store unasked once a day (R74 (2)), like the hourly files check (R66)
+RETRY = 15 * 60             # after a failed daily read, the next pass tries again no sooner than this
+SENT = ("sent_by", "sent_at")
 SHA256 = re.compile(r"^[0-9a-f]{64}\Z")
 MAX_RECORD = 4 * 1024 * 1024
 
@@ -267,12 +278,17 @@ def checked_listing(host, opener=None, most=JUDGE_MOST):
         mine = have.get(r["name"])
         released = next((str(r[k]) for k in RELEASED if r.get(k)), None)
         size = r.get("size") if isinstance(r.get("size"), int) and not isinstance(r.get("size"), bool) else None
-        rows.append(dict(name=r["name"], version=r["version"], sha256=r.get("sha256"), released=released, size=size, kind=r.get("kind"),
-                         installed=mine, newer=bool(mine) and pkg.parts(r["version"]) > pkg.parts(mine), _listed=r))
+        row = dict(name=r["name"], version=r["version"], sha256=r.get("sha256"), released=released, size=size, kind=r.get("kind"),
+                   installed=mine, newer=bool(mine) and pkg.parts(r["version"]) > pkg.parts(mine), _listed=r)
+        if r.get("sent_by") or r.get("sent_at"):
+            row.update({k: r.get(k) for k in SENT})        # the mark, passed through as read; it decides nothing here
+        rows.append(row)
     judged = 0
-    for row in sorted(rows, key=lambda x: pkg.parts(x["version"]), reverse=True):
+    # A sent version is always judged, so its kind and seal are known when it reaches the screen; then the newest first.
+    newest = sorted(rows, key=lambda x: pkg.parts(x["version"]), reverse=True)
+    for row in sorted(newest, key=lambda x: not x.get("sent_by")):
         verdict = seals.get(_seal_key(row))
-        if verdict is None and judged < most:
+        if verdict is None and (judged < most or row.get("sent_by")):
             judged += 1
             verdict = judge(host, store, row["_listed"])
             seals[_seal_key(row)] = verdict
@@ -338,6 +354,135 @@ def serve(host, opener=None):
             break
         done += 1
     return done
+
+
+def _ask(host, body):
+    """The Host's own request on the record (by_host): its daily list, or the fetch of a version LabLynx sent."""
+    with host.call("POST", "/oap/store/host-requests", body, timeout=TIMEOUT) as answer:
+        return json.loads(answer.read() or b"null")
+
+
+def _hand_in(host, rid, got):
+    try:
+        with open(got["path"], "rb") as fh:
+            return _answer(host, "%d/package?sha256=%s" % (rid, got["sha256"]), raw=fh)
+    finally:
+        _gone(got["path"])         # the checked copy stays in the Host's package folder under its SHA-256
+
+
+def sent_rows(rows):
+    """The rows of a listing that carry LabLynx's mark and are applications."""
+    return [r for r in rows if r.get("sent_by") and r.get("sent_at") and r.get("kind") == "application"]
+
+
+def daily_read(host, opener=None, now=None):
+    """R74 (2): once a day, unasked, read the store as an administrator's Check the store does, and fetch, check and hand in,
+    not approved, each sent version this server does not run. Every step is journaled. A failure is journaled and tried again
+    on a later pass; it never stops the pass. Nothing here approves, wants or installs anything. Answers what it did."""
+    now = time.time() if now is None else now
+    last = host.state.get("store_last_read") or 0
+    tried = host.state.get("store_last_try") or 0
+    if now - last < DAILY or now - tried < RETRY:
+        return None
+    host.state["store_last_try"] = now
+    host.save()
+    try:
+        asked = _ask(host, {"kind": "list"})
+    except urllib.error.HTTPError as e:
+        if e.code not in (404, 405):        # a platform from before R74 has no such route: nothing to do
+            host.write_journal({"store": "daily", "result": "failed", "reason": "the platform answered %d: %s" % (e.code, _platform_reason(e))})
+        return None
+    except Exception as e:  # noqa: BLE001 - the API away: a later pass tries again
+        host.write_journal({"store": "daily", "result": "failed", "reason": "the record could not be reached: %s" % e})
+        return None
+    rid = asked["id"]
+    try:
+        rows = checked_listing(host, opener)
+    except Refused as e:
+        host.write_journal({"store": "daily", "request": rid, "result": "refused", "step": e.step, "reason": e.reason})
+        try:
+            _answer(host, "%d/refusal" % rid, {"step": e.step, "reason": e.reason})
+        except Exception:  # noqa: BLE001 - the refusal is journaled; the request waits for the next answer
+            pass
+        return None
+    host.save()
+    _answer(host, "%d/listing" % rid, {"packages": rows})
+    sent = sent_rows(rows)
+    host.write_journal({"store": "daily", "request": rid, "result": "ok", "versions": len(rows),
+                        "sent": [r["name"] + " " + r["version"] for r in sent]})
+    host.state["store_last_read"] = now
+    host.save()
+    have = installed(host)
+    done = []
+    for r in sent:
+        if have.get(r["name"]) == r["version"] or r.get("seal") == "refused":
+            continue
+        done.append(fetch_sent(host, r, opener))
+    return {"request": rid, "versions": len(rows), "sent": done}
+
+
+def fetch_sent(host, row, opener=None):
+    """One sent version fetched, checked and handed in, not approved, on a fetch request of the Host's own. A refusal is the
+    request's answer, so the screen shows the version refused with the reason."""
+    name, version = row["name"], row["version"]
+    try:
+        asked = _ask(host, {"kind": "fetch", "name": name, "version": version})
+    except urllib.error.HTTPError as e:
+        why = _platform_reason(e)
+        if e.code in (404, 409):           # already fetched, or no longer waiting here: nothing to fetch
+            return {"name": name, "version": version, "result": "skipped", "reason": why}
+        host.write_journal({"store": "sent", "app": name, "version": version, "result": "failed", "reason": "the platform answered %d: %s" % (e.code, why)})
+        return {"name": name, "version": version, "result": "failed", "reason": why}
+    rid = asked["id"]
+    try:
+        got = fetch(host, name, version, opener=opener)
+        _hand_in(host, rid, got)
+    except Refused as e:
+        try:
+            _answer(host, "%d/refusal" % rid, {"step": e.step, "reason": e.reason})
+        except urllib.error.HTTPError:
+            pass
+        host.write_journal({"store": "sent", "app": name, "version": version, "request": rid, "result": "refused", "step": e.step, "reason": e.reason})
+        return {"name": name, "version": version, "result": "refused", "reason": e.reason}
+    host.state.setdefault("store_sent_copies", {})[got["sha256"]] = "%s %s" % (name, version)
+    host.save()
+    host.write_journal({"store": "sent", "app": name, "version": version, "request": rid, "result": "handed_in", "sha256": got["sha256"],
+                        "sent_by": row.get("sent_by"), "sent_at": row.get("sent_at")})
+    return {"name": name, "version": version, "result": "handed_in", "sha256": got["sha256"]}
+
+
+def prune_sent(host):
+    """The Host's own checked copy of a sent version goes once the platform no longer keeps that package (declined, or
+    withdrawn by LabLynx), unless this server runs it. Answers the SHA-256s removed."""
+    copies = host.state.get("store_sent_copies") or {}
+    if not copies:
+        return []
+    try:
+        with host.call("GET", "/oap/packages") as answer:
+            kept = {p.get("sha256") for p in json.loads(answer.read()) if isinstance(p, dict)}
+    except Exception:  # noqa: BLE001 - the API away: a later pass prunes
+        return []
+    running = {(row or {}).get("sha256") for row in (host.state.get("apps") or {}).values() if isinstance(row, dict)}
+    gone = [sha for sha in copies if sha not in kept and sha not in running]
+    for sha in gone:
+        _gone(host.path("var/lib/oap-host/packages/%s.oappkg" % sha))
+        host.write_journal({"store": "sent", "result": "copy_removed", "sha256": sha, "what": copies.pop(sha)})
+    if gone:
+        host.save()
+    return gone
+
+
+def confirm_sent(host, name, version, opener=None):
+    """R74 (6): before installing or updating from a version LabLynx sent, read the store again with the Host's own key. It
+    must still list that version for this installation, marked as sent. Refused otherwise, with the reason; nothing changes."""
+    try:
+        rows = store_of(host, opener).packages()
+    except Refused as e:
+        raise Refused("store", "the store could not be reached to confirm that LabLynx still sends %s %s to this installation (%s), "
+                               "so nothing was changed" % (name, version, e.reason))
+    if not any(r.get("name") == name and r.get("version") == version and r.get("sent_by") for r in rows):
+        raise Refused("store", "LabLynx withdrew %s %s for this installation, so nothing was changed" % (name, version))
+    host.write_journal({"store": "confirm", "app": name, "version": version, "result": "ok"})
 
 
 def _platform_reason(e):
