@@ -261,13 +261,13 @@ export async function applications(el) {
       text: `${asks} Published by ${p.publisher}. Sent by ${row.sent_by} on ${dateText(row.sent_at)}. Approving it is your choice: being sent by LabLynx doesn't approve it. Its key will be able to do this and nothing more, and LabLynx OAP Host ${row.running ? `updates ${row.running} to ${row.version}` : 'installs it'} on its next pass.`,
       action: verb, danger: false });
     if (!yes) return;
-    await act(() => call('POST', `/oap/store/sent/${row.id}/approve`, { permissions: p.permissions, asks: p.asks || [] }),
+    await act(() => call('POST', at`/oap/store/sent/${row.id}/approve`, { permissions: p.permissions, asks: p.asks || [] }),
       `${row.name} ${row.version} is approved. LabLynx OAP Host will ${row.running ? 'update to it' : 'install it'} and report back here.`);
   }
 
   async function declineSent(row) {
     const yes = await confirm({ title: `Decline ${row.name} ${row.version}?`, text: 'The fetched copy is removed and nothing that runs changes. LabLynx is not told. It is offered again only if LabLynx sends it again.', action: 'Decline' });
-    if (yes) await act(() => call('POST', `/oap/store/sent/${row.id}/decline`), `${row.name} ${row.version} is declined. Nothing that runs changed.`);
+    if (yes) await act(() => call('POST', at`/oap/store/sent/${row.id}/decline`), `${row.name} ${row.version} is declined. Nothing that runs changed.`);
   }
 
   function sentAction(row) {
