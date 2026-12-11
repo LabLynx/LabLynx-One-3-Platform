@@ -23,6 +23,47 @@ export function statusText(u) {
 // #110 R25 (1), (2): nobody approves, refuses or sets an end date for their own account, so their own row offers none.
 export const ownAccount = (u, session) => Boolean(session) && u.userid === session.userid;
 
+// #110 R30 (C45), R33 (Home 1380 q731, q732): the rights a site administrator gives or removes on a person. Each of the
+// first two goes with its Security setting, says so and links there; the names on screen are generic words, and each
+// control carries the published name in code.
+export const RIGHTS = [
+  { name: 'can_manage_inventory_locations', label: 'Location records', what: 'right to change location records', setting: 'inventory_require_edit_rights',
+    hint: 'The right to change location records. It matters only while the Location records setting on Security is on; then only people with this right can change them. It gives no other access.' },
+  { name: 'can_manage_compounds', label: 'Catalog records', what: 'right to change catalog records', setting: 'compounds_require_edit_rights',
+    hint: 'The right to change catalog records. It matters only while the Catalog records setting on Security is on; then only people with this right can change them. It gives no other access.' },
+  { name: 'can_manage_users2teams', label: 'Team memberships', what: 'right to manage team memberships', setting: null,
+    hint: 'Lets a team administrator add people to the teams they administer and remove people from them. Without it, only a site administrator can. It does nothing for a person who administers no team, and gives no other access.' },
+];
+
+// #110 R30 (6): 'active' is not archived, deleted (never listed), waiting for approval or past its end date.
+export function isActive(u, today) {
+  if (u.archived || !u.validated) return false;
+  return !u.valid_until || String(u.valid_until).slice(0, 10) >= today;
+}
+
+// How many active people other than `except` hold the right; null when the list could not be read (unknown).
+export function otherHolders(users, right, except, today) {
+  if (!Array.isArray(users)) return null;
+  return users.filter((u) => u.userid !== except && u[right] && isActive(u, today)).length;
+}
+
+// #110 R30 (6): the warning before the last active holder's right is removed while its setting is on. null: no warning.
+export function lastHolderWarning(right, settingOn, others) {
+  if (!right.setting || !settingOn) return null;
+  if (others === null) return `Nobody may be left with the ${right.what}: the number of people who hold it could not be read. While its Security setting is on, nobody can change those records until a site administrator gives someone the right here.`;
+  if (others > 0) return null;
+  return `This is the last active person with the ${right.what}. While its Security setting is on, nobody will be able to change those records until a site administrator gives someone the right here.`;
+}
+
+// #110 R32 (Home 1380 q733, q734): what the organization ID and the team owner flag do on this platform.
+export const ORGID_HINT = 'A reference for your own records, such as the ID in your organization\'s directory. The platform does not use it for sign-in or access. For a person, the sign-in identifier check on Sign-in providers lists anyone whose identifier differs from it.';
+export const OWNER_HINT = 'Team owner is a label only: it records who owns the team and gives no rights.';
+export const ownerText = (t) => (t.is_owner ? 'Owner' : '');
+
+// #110 R34 (Home 1380 q740): the site-wide usage report, one row per person and team.
+export const REPORT_NAME = 'usage-report.csv';
+export const REPORT_PATH = '/reports?format=csv&scope=instance';
+
 export async function people(el, ctx = {}) {
   const list = h('div');
   const panel = h('div');
@@ -173,6 +214,8 @@ export async function people(el, ctx = {}) {
     const own = ownAccount(u, ctx.session);
     const was = u.valid_until ? String(u.valid_until).slice(0, 10) : '';
     const ends = own ? null : h('input', { type: 'date', value: was });
+    const org = h('input', { type: 'text', autocomplete: 'off', name: 'orgid', value: u.orgid || '' });
+    const boxes = RIGHTS.map((r) => h('input', { type: 'checkbox', name: r.name, checked: Boolean(u[r.name]) }));
     area.open(h('form', { onsubmit: (e) => {
       e.preventDefault();
       attempt(async () => {
@@ -182,16 +225,55 @@ export async function people(el, ctx = {}) {
         if (email.value.trim() !== u.email) send.email = email.value.trim();
         if (sys.checked !== Boolean(u.is_sysadmin)) send.is_sysadmin = sys.checked ? 1 : 0;
         if (ends && ends.value !== was) send.valid_until = ends.value;
-        if (Object.keys(send).length) await call('PATCH', at`/users/${u.userid}`, send);
+        if (org.value.trim() !== (u.orgid || '')) send.orgid = org.value.trim();
+        RIGHTS.forEach((r, i) => { if (boxes[i].checked !== Boolean(u[r.name])) send[r.name] = boxes[i].checked ? 1 : 0; });
+        const removed = RIGHTS.filter((r) => send[r.name] === 0 && r.setting);
+        if (removed.length && !(await removeRightsAgreed(u, removed))) { say('Nothing has changed.'); return; }
+        if (!Object.keys(send).length) { area.close(); say('Nothing has changed.'); return; }
+        // #110 R30 (4): the screen shows the value it reads back, which is the final saved value
+        const back = await call('PATCH', at`/users/${u.userid}`, send);
         area.close();
-        say('Saved.');
+        say(RIGHTS.some((r) => r.name in send)
+          ? `Saved. ${RIGHTS.map((r) => `The ${r.what}: ${back[r.name] ? 'given' : 'not given'}`).join('. ')}.` : 'Saved.');
         await load();
       });
     } }, h('h2', null, `Edit ${u.fullname}`), field('First name', first), field('Last name', last), field('Email', email),
+    field('Organization ID', org, ORGID_HINT),
     field('Site administrator', sys, 'A site administrator can use this program.'),
     ends && field('End date', ends, `The account works through the end of this day in ${zone}, and can't sign in from the next day. Empty means no end date. The person is warned 30 and 7 days before, and the accounts warned are listed on Overview.`),
     own ? h('p', { class: 'hint' }, 'Nobody can approve, refuse or set an end date for their own account.') : null,
+    h('fieldset', null, h('legend', null, 'Rights'),
+      RIGHTS.map((r, i) => field(r.label, boxes[i], r.hint)),
+      h('p', { class: 'hint' }, 'Location records and Catalog records go with the settings of the same names on ', h('a', { href: '#security' }, 'Security'), '.')),
     h('div', { class: 'actions' }, save('Save'), button('Cancel', () => area.close()))));
+  }
+
+  // #110 R30 (6): before the last active holder's right is removed while its setting is on, a warning and a second
+  // confirmation. The number is read now; if it can't be read, it is unknown and the warning is given anyway.
+  async function removeRightsAgreed(u, removed) {
+    let conf = null;
+    let everyone = null;
+    try { [conf, everyone] = await Promise.all([call('GET', '/config'), call('GET', '/users?limit=-1')]); } catch { /* unknown */ }
+    const today = new Date().toISOString().slice(0, 10);
+    for (const r of removed) {
+      const on = conf ? ['1', 'true', 'yes', 'on'].includes(String(conf[r.setting]).toLowerCase()) : true;
+      const words = lastHolderWarning(r, on, conf ? otherHolders(everyone, r.name, u.userid, today) : null);
+      if (words && !(await confirm({ title: `Remove the ${r.what}?`, text: words, action: 'Remove the right' }))) return false;
+    }
+    return true;
+  }
+
+  async function saveReport() {
+    await attempt(async () => {
+      const text = await call('GET', REPORT_PATH);
+      const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+      const link = h('a', { href: url, download: REPORT_NAME });
+      document.body.append(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      say(`Saved ${REPORT_NAME}.`);
+    });
   }
 
   // Memberships, below the list, so the list stays in view above them.
@@ -212,8 +294,10 @@ export async function people(el, ctx = {}) {
       { title: 'Team', cell: (t) => t.name },
       { title: 'Role', cell: (t) => (t.is_admin ? 'Team administrator' : 'Member') },
       { title: 'Status', cell: (t) => (t.is_archived ? 'Archived' : 'Active') },
+      { title: 'Team owner', cell: (t) => ownerText(t) },
       { title: '', cell: (t) => h('div', { class: 'actions' },
         rowButton(t.is_admin ? 'Make member' : 'Make administrator', `of ${t.name}`, () => flag(t, 'is_admin', t.is_admin ? 0 : 1, 'Role changed.'), { write: true }),
+        rowButton(t.is_owner ? 'Not owner' : 'Make owner', `of ${t.name}`, () => flag(t, 'is_owner', t.is_owner ? 0 : 1, t.is_owner ? 'No longer marked as team owner.' : 'Marked as team owner.'), { write: true }),
         t.is_archived
           ? rowButton('Restore', `in ${t.name}`, () => flag(t, 'is_archived', 0, 'Membership restored.'), { write: true })
           : rowButton('Archive', `in ${t.name}`, () => flag(t, 'is_archived', 1, 'Membership archived.'), { write: true }),
@@ -228,6 +312,7 @@ export async function people(el, ctx = {}) {
     const heading = h('h2', { tabindex: '-1' }, `Teams of ${u.fullname}`);
     panel.replaceChildren(h('section', { class: 'panel' }, heading,
       person.teams.length ? table(`Teams of ${u.fullname}`, columns, person.teams) : h('p', { class: 'empty' }, 'In no team.'),
+      h('p', { class: 'hint' }, OWNER_HINT),
       free.length ? form : h('p', { class: 'hint' }, 'This person is in every team.'),
       h('div', { class: 'actions' }, button('Close', () => panel.replaceChildren()))));
     heading.focus();
@@ -241,5 +326,7 @@ export async function people(el, ctx = {}) {
     h('p', { class: 'lead' }, 'Letting admins import people, and marking account end dates as managed elsewhere, are left out because the platform never reads either setting.'),
     h('form', { role: 'search', class: 'bar', onsubmit: (e) => { e.preventDefault(); attempt(() => load()); } },
       h('div', { class: 'grow' }, field('Find a person', box)), button('Find', () => attempt(() => load()))),
-    h('div', { class: 'bar' }, add), area.host, list, more, panel);
+    h('div', { class: 'bar' }, add, button('Save usage report', () => saveReport())),
+    h('p', { class: 'hint' }, `The usage report is a spreadsheet (${REPORT_NAME}) of every person in every team, with their entries, items, templates and files.`),
+    area.host, list, more, panel);
 }

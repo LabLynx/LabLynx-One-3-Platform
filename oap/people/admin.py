@@ -316,7 +316,9 @@ def _shared_admin_team(tx, p, uid):
                   "ORDER BY team_id LIMIT 1", u=uid, t=sorted(p.admin_teams))
 
 
-def _membership_team(tx, p, body, uid):
+def _membership_team(tx, p, body, uid, link=False):
+    """The team a membership action names. link: the action adds the person to the team or removes them from it, which
+    also needs the right to manage team memberships (#103 R122)."""
     team = body.get("team")
     if team in (None, ""):
         raise errors.bad("Incorrect value for team")
@@ -324,8 +326,36 @@ def _membership_team(tx, p, body, uid):
     if not tx.val("SELECT 1 FROM oap.teams WHERE id = :t", t=team_id):
         raise errors.bad("Incorrect value for team: no such team")
     if not p.is_sysadmin and team_id not in p.admin_teams:
-        raise errors.forbidden("Only an admin of that team can change its members.")
+        raise errors.forbidden(LINK_REFUSED if link else "Only an admin of that team can change its members.")
+    if link and not p.is_sysadmin and not _holds_link_right(tx, p):
+        raise errors.forbidden(LINK_REFUSED)
     return team_id
+
+
+# #103 R122 (John Jones, Home 1380 q732, 2026-12-10): adding a person to a team or removing them from one is a site
+# administrator's act, or that of an administrator of the team who holds the right to manage team memberships
+# (can_manage_users2teams), as on 2.x. The right is read at each request, so one just removed is refused at once. It gives
+# nothing else: a team administrator's role, archive and owner changes never needed it, and it never reaches a team the
+# holder does not administer.
+LINK_ACTIONS = frozenset(("add", "unreference"))
+LINK_REFUSED = ("Only a site administrator, or an administrator of that team who holds the right to manage team "
+                "memberships, can add people to it or remove them from it.")
+
+
+def _holds_link_right(tx, p):
+    return p.user_id is not None and bool(tx.val(
+        "SELECT can_manage_users2teams FROM oap.users WHERE id = :u AND deleted_at IS NULL", u=p.user_id))
+
+
+def _may_link(tx, p, action, body):
+    """Whether a non-site-administrator may reach a person they share no administered team with, for one add or
+    unreference: only as an administrator of the named team who holds the right (the action checks it again)."""
+    if action not in LINK_ACTIONS or not _holds_link_right(tx, p):
+        return False
+    try:
+        return _team_id(p, body.get("team")) in p.admin_teams
+    except errors.OAPError:
+        return False
 
 
 # A person's own name and email address change only when the site allows it (allow_users_change_identity,
@@ -385,8 +415,8 @@ def patch_user(tx, p, actor, user, body):
     action = body.pop("action", None)
     is_self = uid == p.user_id
     admin_team = None if (p.is_sysadmin or is_self) else _shared_admin_team(tx, p, uid)
-    if not (p.is_sysadmin or is_self or admin_team):
-        raise errors.forbidden()
+    if not (p.is_sysadmin or is_self or admin_team or _may_link(tx, p, str(action or ""), body)):
+        raise errors.forbidden(LINK_REFUSED) if str(action or "") in LINK_ACTIONS else errors.forbidden()
 
     if action not in (None, ""):
         _user_action(tx, p, actor, uid, row, str(action), body)
@@ -527,13 +557,13 @@ def _default_perm(name, v):
 
 def _user_action(tx, p, actor, uid, row, action, body):
     if action == "add":
-        team_id = _membership_team(tx, p, body, uid)
+        team_id = _membership_team(tx, p, body, uid, link=True)
         if tx.run("INSERT INTO oap.memberships (user_id, team_id) VALUES (:u, :t) ON CONFLICT DO NOTHING",
                   u=uid, t=team_id):
             audit.write(tx, actor, "membership.add", team_id=team_id, target="team", new=team_id,
                         detail={"userid": uid})
     elif action == "unreference":
-        team_id = _membership_team(tx, p, body, uid)
+        team_id = _membership_team(tx, p, body, uid, link=True)
         was = LA.was_admin(tx, uid)
         if tx.val("SELECT count(*) FROM oap.memberships WHERE user_id = :u", u=uid) <= 1 and \
                 tx.val("SELECT 1 FROM oap.memberships WHERE user_id = :u AND team_id = :t", u=uid, t=team_id):

@@ -1769,6 +1769,16 @@
    "expect": 202
   },
   {
+   "step": "X-164",
+   "as": "sys",
+   "path": "/api/v2/oap/mail/everyone",
+   "json": {
+    "subject": "s",
+    "text": "t"
+   },
+   "expect": 400
+  },
+  {
    "step": "LKP-01",
    "as": "admin",
    "path": "/api/v2/teams/{A}/experiments_status",

@@ -151,6 +151,24 @@ def create_lookup(tx, p, actor, team, lookup, body):
     return new_id
 
 
+# #103 R125 (Home 1380 q742): the experiment statuses every new team starts with, as a new 2.x team does, in 2.x's order
+# and colors. Private to the team, as 2.x makes them; none is the default (2.x's status table has none).
+NEW_TEAM_STATUSES = (("Running", "29AEB9"), ("Success", "54AA08"), ("Need to be redone", "C0C0C0"), ("Fail", "C24F3D"))
+
+
+def add_new_team_statuses(tx, actor, team_id):
+    """Give a team the platform has just made its four starting experiment statuses, one audit entry each. Called by
+    every route that makes a team (POST /teams, the first administrator's Home team, `oap bootstrap`); never for a team
+    that already exists."""
+    table, group, _setting = _which("experiments_status")
+    for title, color in NEW_TEAM_STATUSES:
+        new_id = tx.val("INSERT INTO oap.%s (lookup_group, team_id, title, color, is_default, is_private) "
+                        "VALUES (:g, :t, :title, :c, false, true) RETURNING id" % table,
+                        g=group, t=team_id, title=title, c=color)
+        audit.write(tx, actor, "team.experiments_status.create", team_id=team_id, target="experiments_status",
+                    new=title, detail={"id": new_id, "by": "new team"})
+
+
 def _bool(v):
     if isinstance(v, bool):
         return v

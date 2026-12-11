@@ -67,6 +67,8 @@ def first_admin(pool, email):
         if team is None:
             team = tx.val("INSERT INTO oap.teams (name) VALUES ('Home') RETURNING id")
             audit.write(tx, SYSTEM, "team.create", team_id=team, target="team", new="Home", detail={"by": "start"})
+            from .records import lookups
+            lookups.add_new_team_statuses(tx, SYSTEM, team)        # #103 R125
         if tx.run("INSERT INTO oap.memberships (user_id, team_id, is_admin, is_owner) VALUES (:u, :t, true, true) "
                   "ON CONFLICT DO NOTHING", u=uid, t=team):
             audit.write(tx, SYSTEM, "membership.add", team_id=team, target="team", new=team, detail={"userid": uid})

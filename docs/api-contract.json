@@ -1189,7 +1189,7 @@
   "body": "fields (firstname, lastname, email, orcid, valid_until, is_sysadmin, can_manage_*, preferences for 'me') | action: add {team} | unreference {team} | patchuser2team {team, target: is_admin|is_owner|is_archived, content} | validate | archive | unarchive",
   "response": "200 + user",
   "codes": "W",
-  "perm": "self (own preferences); team admin (membership in own team); sysadmin (everything)",
+  "perm": "self (own preferences); team admin (membership in own team: role, archive, owner; add and unreference also need the right to manage team memberships, can_manage_users2teams); sysadmin (everything)",
   "probes": [
    "me.prefs",
    "site.user-edit",
@@ -2195,6 +2195,20 @@
   "probes": [
    "oap.mail"
   ],
+  "caps": []
+ },
+ {
+  "id": "X-164",
+  "family": "X",
+  "method": "POST",
+  "path": "/api/v2/oap/mail/everyone",
+  "summary": "Email every active person on the installation (site administrator)",
+  "params": "; header X-OAP-Request-Number (optional, a UUID made for this one send: a repeat sends nothing again and answers the first result; another request under the same number answers 409)",
+  "body": "{subject (one line, at most 300 characters), text (at most 1 MiB), confirm_recipients?}",
+  "response": "202 {recipients}: one message per active person (not deleted, not archived, approved, not past an end date) queued in the mail queue; without confirm_recipients, or with a number that is no longer right, nothing is sent and the answer is 409 with the number of people it would reach in X-OAP-Recipients; 400 when no mail server is set up. One audit entry (category mail.everyone) records who sent it, the subject and how many people it reached",
+  "codes": "202,400,401,403,409",
+  "perm": "sysadmin (a person's own session or key; not a site-scope key or an application)",
+  "probes": [],
   "caps": []
  },
  {

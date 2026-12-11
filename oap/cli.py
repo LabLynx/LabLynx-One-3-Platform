@@ -198,6 +198,9 @@ def bootstrap(cfg, email, firstname, lastname, team_name, key_file):
             tid = tx.val("INSERT INTO oap.teams (name) VALUES (:n) RETURNING id", n=team_name)
             tx.run("INSERT INTO oap.memberships (user_id, team_id, is_admin, is_owner) VALUES (:u, :t, true, true)",
                    u=uid, t=tid)
+            from .audit import writer as audit_writer
+            from .records import lookups
+            lookups.add_new_team_statuses(tx, audit_writer.Actor(kind="system"), tid)      # #103 R125
             for k, v in SITE_DEFAULTS.items():
                 tx.run("INSERT INTO oap.site_config (name, value) VALUES (:n, :v) ON CONFLICT (name) DO NOTHING", n=k, v=v)
             kid, key = apikeys.create(tx, pepper, uid, tid, "bootstrap", can_write=True, site_scope=False)

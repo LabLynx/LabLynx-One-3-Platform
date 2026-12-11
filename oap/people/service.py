@@ -88,6 +88,8 @@ def create_team(tx, p, actor, body):
     tid = tx.val("INSERT INTO oap.teams (name, orgid, visible) VALUES (:n, :o, :v) RETURNING id", n=name,
                  o=(body or {}).get("orgid"), v=str((body or {}).get("visible", 1)).lower() not in ("0", "false"))
     audit.write(tx, actor, "team.create", team_id=tid, target="name", new=name)
+    from ..records import lookups
+    lookups.add_new_team_statuses(tx, actor, tid)      # #103 R125: a new team starts with 2.x's four statuses
     return tid
 
 

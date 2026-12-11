@@ -198,6 +198,15 @@ test email** reports success, or the mail server's own error, so save your chang
 and the email domain are left out because the platform does not act on them. Onboarding text a team sets
 for itself is the team's.
 
+**Email everyone** sends one plain-text email to every active person on the installation: everyone who is not
+archived, has been approved and is not past an end date. Type the subject and the message and choose **Email
+everyone**. Nothing is sent yet: the screen first says how many people it will reach, and the email goes only when
+you confirm. Each message then leaves through the mail queue, as notifications do, so a mail server must be set
+up first. Only a site administrator can send it, and not on a read-only installation or while the write lock is on.
+The audit log records who sent it, the subject and how many people it reached. Through the API it is
+`POST /api/v2/oap/mail/everyone` with `subject` and `text`; the first answer is 409 with the number of people in
+`X-OAP-Recipients`, and the same request with `confirm_recipients` set to that number sends it.
+
 **API keys.** Every live key on the installation, whoever owns it, with its owner, team, creation date, end date and
 last use. **Revoke** stops a key at once. **Add key** makes a key of your own. A new key is shown once and
 never again, so copy it before you close the panel. A key's text is left out of the list, because the platform keeps only
@@ -211,8 +220,30 @@ before 0.3.x, the Host's key, application and unit keys, and keys made with the 
 key made by an earlier product is refused, and the refusal is recorded like any refused key: make a new key here instead.
 
 **People.** List and find people, add them, and change them. **Archive** stops a person signing in and
-deletes nothing, and **Restore** brings them back. **Teams** opens a person's memberships: add one, make the
-person an administrator of that team or a plain member, archive or restore the membership, or remove it.
+deletes nothing, and **Restore** brings them back. **Show teams** opens a person's memberships: add one, make the
+person an administrator of that team or a plain member, mark them as the team's owner or not, archive or restore
+the membership, or remove it. **Team owner** is a label only: it records who owns a team and gives no rights.
+
+**Edit** also holds the person's **Organization ID** and three rights. The Organization ID is a reference for your own
+records, such as the person's ID in your organization's directory. The platform does not use it for sign-in or
+access; the sign-in identifier check (see *Binding sign-in to the provider's identifier*) lists anyone whose identifier
+differs from it. Only a site administrator gives or removes a right, and each change is in the audit log, with
+who made it, whose right, which one, and the old and new values. A new account has none of the three.
+
+* **Location records** (`can_manage_inventory_locations`) and **Catalog records** (`can_manage_compounds`), the rights
+  to change those records, each go with the setting of the same name on **Security** (see below). A right matters only
+  while its setting is on: then only people with that right can change those records. It gives no other access. Before you remove the
+  last active person's right while its setting is on, the screen warns that nobody will be able to change those
+  records, and asks again. It warns too when it can't read how many people hold the right.
+* **Team memberships** (`can_manage_users2teams`), the right to manage team memberships. Adding a person to a team, or removing them from
+  one, is a site administrator's act, or the act of an administrator of that team who holds this right. A team
+  administrator without it can still change a member's role, archive a membership or mark the team's owner, but
+  can't add or remove people. The right never reaches a team its holder does not administer, and a person who
+  administers no team gets nothing from it. Removing it takes effect at the person's next request.
+
+**Save usage report** saves `usage-report.csv`: one row for each person in each team, with their role, whether they
+are approved or archived, their last sign-in, and how many entries, items, templates and files they have there, with
+the files' total size. A team administrator saves their own team's report from the application.
 People change their own first and last name only when the site setting `allow_users_change_identity` is 1.
 It is 0 unless set, and it is set on **Security**. A site administrator can always change a name, and an
 email address is only ever a site administrator's to change. Signing in never changes either. Two settings are left
@@ -227,7 +258,11 @@ lists a person's open sessions: **End** ends one and **End all sessions** ends e
 with an optional reason kept in the audit log. Ending sessions needs no new sign-in and works on a read-only
 installation.
 
-**Teams.** List and find teams, add and rename them, and choose whether they are visible. **Archive**
+**Teams.** List and find teams, add and rename them, and choose whether they are visible. **Edit** also holds the
+team's **Organization ID**, a reference for your own records such as the group's ID in your directory; the platform
+does not use it for sign-in, team membership or access. A new team starts with four experiment statuses, as a new team
+always has: Running, Success, Need to be redone and Fail, each private to the team. Its administrators rename,
+recolor, reorder or remove them like any status. A team carried from an earlier installation keeps its own. **Archive**
 archives a team's entries, items and memberships and hides it, and **Restore** puts back exactly what the
 archive changed. Both ask you to type the team's name. **Delete** removes a team for good, and the platform
 refuses while the team has people, entries or items. Purging a team for good, with everything in it, is left out,
@@ -266,7 +301,10 @@ The Signature column says which applies, and names the certificate by the start 
 keeps the value the setup record gave it. **Session limits**: the idle limit and the total limit in minutes, with no maximum. **Save
 session limits** first says how many open sessions the change affects; confirm to apply it. The platform's own message
 explains a value it refuses. Then two settings under the heading Compatibility API, because they govern that API's inventory
-routes. When one is on, only a person with the matching right may change those records. Under
+routes: **Location records** and **Catalog records**. When one is on, only a person with the right of the same name may
+change those records; the rights are given on **People**. Before you turn one on while no active person has its right, the screen warns that nobody will be able
+to change those records until someone is given the right, and asks again. It warns too when it can't read how many
+people hold the right. Under
 **Permissions**, six more:
 
 * Five settings, one for each access an entry or item can be given: anyone with the link

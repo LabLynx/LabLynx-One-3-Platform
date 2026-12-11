@@ -3,6 +3,9 @@
 import { at, call } from './api.js';
 import { attempt, button, confirm, rowButton, field, formArea, h, save, say, table } from './ui.js';
 
+// #110 R32 (Home 1380 q733): a team's organization ID is a reference only; sign-in does not match teams by it.
+export const TEAM_ORGID_HINT = 'A reference for your own records, such as the group\'s ID in your organization\'s directory. The platform does not use it for sign-in, team membership or access.';
+
 const stateOf = (t) => (t.archived ? 'Archived' : t.visible ? 'Active' : 'Hidden');
 
 export async function teams(el) {
@@ -79,18 +82,21 @@ export async function teams(el) {
   function openEdit(t) {
     const name = h('input', { type: 'text', required: true, autocomplete: 'off', value: t.name });
     const seen = h('input', { type: 'checkbox', checked: Boolean(t.visible) });
+    const org = h('input', { type: 'text', autocomplete: 'off', name: 'orgid', value: t.orgid || '' });
     area.open(h('form', { onsubmit: (e) => {
       e.preventDefault();
       attempt(async () => {
         const send = {};
         if (name.value.trim() !== t.name) send.name = name.value.trim();
         if (seen.checked !== Boolean(t.visible)) send.visible = seen.checked ? 1 : 0;
+        if (org.value.trim() !== (t.orgid || '')) send.orgid = org.value.trim();
         if (Object.keys(send).length) await call('PATCH', at`/teams/${t.id}`, send);
         area.close();
         say('Saved.');
         await load();
       });
     } }, h('h2', null, `Edit ${t.name}`), field('Team name', name), field('Visible to people outside the team', seen),
+    field('Organization ID', org, TEAM_ORGID_HINT),
     h('div', { class: 'actions' }, save('Save'), button('Cancel', () => area.close()))));
   }
 
