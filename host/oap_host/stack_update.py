@@ -772,12 +772,18 @@ class Update:
             def restore_db():
                 self.ps(st, "restore-clean:" + s["parts"]["db"]["name"], "from")
                 got = self.ps(st, "db-sums", "from")
-                if got != s["db_sums"]:
-                    bad = sorted(t for t in set(got["tables"]) | set(s["db_sums"]["tables"])
-                                 if got["tables"].get(t) != s["db_sums"]["tables"].get(t))
+                # 5.7 r57-b4-2-restore-1 (2026-12-11): the clean restore keeps the write lock as it stands just before
+                # it (#103 R115 (6), oap/platform_step.py _write_lock_after), so its two tables are the installation's
+                # whenever the lock's clock moved after the backup; as gb:restore:db does, they are left out and named.
+                every = set(got["tables"]) | set(s["db_sums"]["tables"])
+                bad = sorted(t for t in every if t not in WRITE_LOCK_TABLES
+                             and got["tables"].get(t) != s["db_sums"]["tables"].get(t))
+                if bad or got["schema"] != s["db_sums"]["schema"]:
                     raise Stuck("the restored database is not the backup's (schema %s; tables %s)"
                                 % ("same" if got["schema"] == s["db_sums"]["schema"] else "differs", ", ".join(bad) or "none"))
-                return {"schema": got["schema"], "tables": len(got["tables"])}
+                kept = sorted(t for t in every if t in WRITE_LOCK_TABLES
+                              and got["tables"].get(t) != s["db_sums"]["tables"].get(t))
+                return {"schema": got["schema"], "tables": len(got["tables"]), "write_lock_kept": kept}
             self.step(st, "rb:restore:db", restore_db)
             for part in self.folders(plan):
                 def restore_folder(part=part):
