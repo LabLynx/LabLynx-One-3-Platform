@@ -1,8 +1,8 @@
 {
  "approved_by": "John Jones",
- "approved_at": "2026-12-09T08:48:16-06:00",
- "sha256": "aadbfa343344f7d9b6fc0931b6682ab5e4150f723f80a205561406525c2ef1b9",
+ "approved_at": "2026-12-10T18:35:24-06:00",
+ "sha256": "a471bcdf195730e30eacabdd1ba513fb12b8d72f310bbc302c14c2841712f559",
  "file": "docs/oap-1x-promise.json",
- "routes": 237,
- "how": "Home task 1324, question 679: 'Approve this exact file' (re-approval after D.4118/D.4119 added PKG-37; #103 R91, A125). Earlier: Home 1318 (sha256 b4bb19a1), Home 1307 (sha256 86c2701f)."
+ "routes": 241,
+ "how": "Home task 1367, question 716: 'Approve' (re-approval after PKG-37 to PKG-39 (#111 v35 R74, step-111v35) and PKG-33's later-record seal (D.4151) were added; #103 R91, A125). Earlier: Home 1324 (sha256 aadbfa34), Home 1318 (b4bb19a1), Home 1307 (86c2701f)."
 }
