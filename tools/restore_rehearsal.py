@@ -10,6 +10,7 @@
     python3 -I tools/restore_rehearsal.py --state DIR keys-restore RUN  put back missing keys from the kept copy
     python3 -I tools/restore_rehearsal.py --state DIR restore RUN       put the whole backup back and check it
     python3 -I tools/restore_rehearsal.py --state DIR resume            finish a restore that stopped
+    python3 -I tools/restore_rehearsal.py --state DIR abandon           close a backup that never got its keys, starting nothing
     python3 -I tools/restore_rehearsal.py --state DIR status
 
 Built only from the update procedure's proved parts (oap_host.stack_update): the same close (read_only on, maintenance
@@ -52,6 +53,7 @@ NOTICE = ("LabLynx.One is being backed up or restored. This is planned downtime:
 # set is taken with read_only on). A compare made while the installation runs names these apart and doesn't count
 # them; the restore's own comparison (rb:restore:db) is made with everything stopped and counts every table and the
 # schema, which is the proof that a restore matches its backup.
+ABANDON_REASON = "abandoned: the installation was replaced after the backup (wipe and reinstall); nothing to put back"
 MOVES_BY_ITSELF = ("job_schedules", "jobs", "write_lock", "audit_events", "audit_checkpoints", "site_config")
 
 
@@ -289,6 +291,53 @@ class Rehearsal(SU.Update):
             return self.reopen_as_was(st)
         return self.start_as_was(st)
 
+    def abandon(self):
+        """Close a backup that stopped before its keys were copied, WITHOUT starting anything (5.7, 2026-12-11).
+        `resume` starts every service the backup stopped on the images it recorded; after a wipe and reinstall those
+        are no longer the installation's (rb4wipe-4: Core had moved to a newer image), so resume would move it back.
+        Allowed only when the open run's set has no keys and every service the run stopped is running now (1/1).
+        It removes the open marker and records the run not_done; it starts and stops nothing. Anything else is
+        refused (exit 2) and changes nothing."""
+        uid = self.open_update()
+        if not uid or not uid.startswith("rehearsal:"):
+            self.log("refused: nothing of this tool's is open")
+            return 2
+        run = uid.split(":", 1)[1]
+        try:
+            st = self.load(run)
+        except (OSError, ValueError) as e:
+            self.log("refused: the open run %s cannot be read: %s" % (run, e))
+            return 2
+        if (st.get("set") or {}).get("keys"):
+            self.log("refused: run %s holds keys; resume it instead" % run)
+            return 2
+        stopped = []
+        try:
+            with open(os.path.join(self.folder(run), "journal.jsonl")) as fh:
+                for line in fh:
+                    step = json.loads(line).get("step") or ""
+                    if step.startswith("stop:") and step[5:] not in stopped:
+                        stopped.append(step[5:])
+        except FileNotFoundError:
+            pass
+        down = []
+        for svc in stopped:
+            try:
+                r = self.d.replicas(svc)
+            except Exception as e:  # noqa: BLE001 - said, and nothing changes
+                r = "unreadable (%s)" % e
+            if r != "1/1":
+                down.append("%s at %s" % (svc, r))
+        if down:
+            self.log("refused: not every service run %s stopped is running: %s" % (run, "; ".join(down)))
+            return 2
+        self.note(st, "abandon", "done", why=ABANDON_REASON, running=stopped)
+        st["phase"] = "abandoned"
+        self.save(st)
+        self.lasting(st, "not_done", ABANDON_REASON)
+        os.unlink(os.path.join(self.root, "open"))
+        return 0
+
     def status(self):
         uid = self.open_update()
         out = {"open": uid, "records": []}
@@ -317,6 +366,17 @@ class SwarmKeysDriver(SU.SwarmDriver):
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
         self.volumes.setdefault("keys", "%s_restore-keys" % self.stack)
+
+    def replicas(self, name):
+        """The service's replicas as `service ls` shows them ("1/1"), read only; its own line, matched by exact name
+        (the engine's name filter matches a prefix)."""
+        full = self.svc(name)
+        out = self.sh("service", "ls", "--filter", "name=" + full, "--format", "{{.Name}} {{.Replicas}}").stdout
+        for line in out.splitlines():
+            parts = line.split()
+            if len(parts) >= 2 and parts[0] == full:
+                return parts[1]
+        return "missing"
 
     def _keys_dir(self, run, fresh=False):
         if self.sh("volume", "inspect", self.volumes["keys"], check=False).returncode != 0:
@@ -440,6 +500,7 @@ def main(argv=None):
     r.add_argument("run")
     r.add_argument("--by", required=True)
     sub.add_parser("resume")
+    sub.add_parser("abandon")
     sub.add_parser("status")
     a = ap.parse_args(argv)
     # D.4859: the first line, before anything can wait (stderr: status prints JSON on stdout)
@@ -453,7 +514,7 @@ def main(argv=None):
             folders, volumes, services = _apps(a.app)
         else:
             bare = Rehearsal(None, a.state)
-            uid = a.run if a.cmd != "resume" else (bare.open_update() or ":").split(":", 1)[1]
+            uid = a.run if a.cmd not in ("resume", "abandon") else (bare.open_update() or ":").split(":", 1)[1]
             p = bare.load(uid)["plan"] if uid else {}
             folders, volumes, services = p.get("folders") or [], p.get("volumes") or {}, p.get("app_services") or {}
         u = Rehearsal(SwarmKeysDriver(a.stack, volumes=volumes, apps=services), a.state)
@@ -469,6 +530,8 @@ def main(argv=None):
             return 2 if got["refused"] else 0
         if a.cmd == "restore":
             return u.restore_run(a.run, a.by)
+        if a.cmd == "abandon":
+            return u.abandon()
         return u.resume()
     except (SU.Refused, OSError, ValueError) as e:
         print("refused: %s" % e)
