@@ -1,19 +1,11 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# Exact false positives only; each entry names one path and one rule.
+# The default rules, with no exceptions here. The known false positives are in .gitleaksignore, by exact fingerprint.
 title = "LabLynx OAP gitleaks allowlist"
 
 [extend]
 useDefault = true
 
-# Test fixture: a fake private-key header written inside a test of the key detector.
-[[allowlists]]
-description = "fake private-key header in the key detector's test"
-targetRules = ["private-key"]
-paths = ['''^tools/release/test_images\.py$''']
-
-# The sample publisher's PUBLIC key (field public_key), not a secret.
-[[allowlists]]
-description = "sample publisher public key"
-targetRules = ["generic-api-key"]
-paths = ['''^host/sample/sample-publisher\.json$''']
+# No path allowlist: a whole file is never let off. The known false positives are listed one by one in
+# .gitleaksignore, each by its exact fingerprint (commit, file, rule and line for the history; file, rule and line for
+# a scan of the files), so a new secret in the same file is still found (D.5090).

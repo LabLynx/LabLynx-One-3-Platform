@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-# Exact known false positives (path, rule, line). See .gitleaks.toml.
+# Exact known false positives, one finding each: commit:file:rule:line for the history, file:rule:line for a scan of the files (D.5090).
 e012020226769a3c77505d4f72322b4860f9248f:tools/release/test_images.py:private-key:276
 76a53d75dd10555a775e14b7b7bd6ab8a96e55bb:host/sample/sample-publisher.json:generic-api-key:1
 c51bcd8c1004d448bca480bd8762f37cce8a4bdd:host/sample/sample-publisher.json:generic-api-key:1
