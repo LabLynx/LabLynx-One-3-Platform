@@ -1,8 +1,8 @@
 {
  "approved_by": "John Jones",
- "approved_at": "2026-12-10T18:35:24-06:00",
- "sha256": "a471bcdf195730e30eacabdd1ba513fb12b8d72f310bbc302c14c2841712f559",
+ "approved_at": "2026-12-10T22:01:13-06:00",
+ "sha256": "474f50e7a8b3dfbc7edba1ff81821257ab6e5100bf6915705be66e45426296ec",
  "file": "docs/oap-1x-promise.json",
- "routes": 241,
- "how": "Home task 1367, question 716: 'Approve' (re-approval after PKG-37 to PKG-39 (#111 v35 R74, step-111v35) and PKG-33's later-record seal (D.4151) were added; #103 R91, A125). Earlier: Home 1324 (sha256 aadbfa34), Home 1318 (b4bb19a1), Home 1307 (86c2701f)."
+ "routes": 242,
+ "how": "Home task 1381, question 745: 'Approve' (jhjones@lablynx.com; re-approval after X-164, POST /api/v2/oap/mail/everyone, was added for D.3215, Home 1380 q741; #103 R91, A125). Earlier: Home 1367 q716 (sha256 a471bcdf), Home 1324 (aadbfa34), Home 1318 (b4bb19a1), Home 1307 (86c2701f)."
 }
