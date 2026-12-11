@@ -275,7 +275,9 @@ sign-in address and certificate cannot be read back, so leave them empty when ed
 while two or more providers are enabled (see *More than one identity provider*). **Use for first sign-ins** on an
 enabled provider names it, and **Stop using for first sign-ins** clears it; each asks first and is recorded in the
 audit log, as the `first-provider` command is. With two or more providers enabled and none named, the screen says
-that such an account is refused. Under
+that such an account is refused. Turning off or removing the named provider asks first and says who could not
+sign in: with two or more providers staying enabled, you choose the one that takes first sign-ins in its place, and
+both changes are made together or neither is; with one staying enabled, the screen says that one will be named. Under
 **New people**, the screen holds the two settings that decide what happens when someone with no account signs
 in, and says that such an account is minimal: one team, no admin, no site rights (see *A person with no account
 who signs in*). Other sign-in settings are left out, because the platform signs in from these provider records
