@@ -778,6 +778,20 @@
    ]
   },
   {
+   "step": "X-98",
+   "as": "sys_site",
+   "path": "/api/v2/oap/storage-facts",
+   "expect": 200,
+   "fields": [
+    "schema",
+    "password_columns",
+    "ip_columns",
+    "sealed_settings",
+    "triggers",
+    "host_key_stored"
+   ]
+  },
+  {
    "step": "X-31",
    "as": "alice",
    "path": "/api/v2/oap/entries/where-found",
