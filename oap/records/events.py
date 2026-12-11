@@ -256,6 +256,11 @@ def patch(tx, p, actor, event_id, body):
 NOTIF_EVENT_DELETED = 30      # notification category: the booker is told a booking was cancelled
 
 
+def _on(prefs, name):
+    """A person's notification setting: unset reads as on; 0, false or "0" is off."""
+    return str(prefs.get(name, 1)) not in ("0", "false", "False")
+
+
 def delete(tx, p, actor, event_id):
     ev, res = _event(tx, p, event_id, for_update=True)
     _manager(p, ev, res)
@@ -274,7 +279,12 @@ def delete(tx, p, actor, event_id):
                         "booker": {"id": ev["user_id"],
                                    "name": ("%s %s" % (ev["firstname"], ev["lastname"])).strip()}})
     if ev["user_id"] != p.user_id:
-        tx.run("INSERT INTO oap.notifications (user_id, category, body) VALUES (:u, :c, CAST(:b AS jsonb))",
-               u=ev["user_id"], c=NOTIF_EVENT_DELETED,
-               b=jsonb({"event_id": event_id, "item": res["id"], "start": timefmt.out(ev["start_at"]),
-                        "actor": p.user_id}))
+        # D.5130: the booker's own settings decide (EVT-05): notif_event_deleted off sends nothing,
+        # notif_event_deleted_email decides the email; unset reads as on, as the step-deadline sender does.
+        prefs = tx.val("SELECT prefs FROM oap.users WHERE id = :u", u=ev["user_id"]) or {}
+        if _on(prefs, "notif_event_deleted"):
+            tx.run("INSERT INTO oap.notifications (user_id, category, body, send_email) "
+                   "VALUES (:u, :c, CAST(:b AS jsonb), :s)",
+                   u=ev["user_id"], c=NOTIF_EVENT_DELETED, s=_on(prefs, "notif_event_deleted_email"),
+                   b=jsonb({"event_id": event_id, "item": res["id"], "start": timefmt.out(ev["start_at"]),
+                            "actor": p.user_id}))
