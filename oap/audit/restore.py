@@ -56,6 +56,15 @@ def adder_from_key_file(cfg, key_file):
         raise ValueError("the outside copy is not set up")
     if key_file in (s.add_key_file, s.verify_key_file):
         raise ValueError("the restore key is never one of the installation's own keys")
+    if isinstance(s, O.ServiceSettings):
+        # The hosted route (#103 v43 R87 (6)): a third lablynxone-api key, kind restore, for this one use.
+        key = O.read_service_key(key_file)
+        if key in (O.read_service_key(s.add_key_file), O.read_service_key(s.verify_key_file)):
+            raise ValueError("the restore key is never one of the installation's own keys")
+        verifier = O.ServiceVerifier(O.ServiceLink(s.service, O.read_service_key(s.verify_key_file)), s.identity)
+        return O.ServiceRestoreAdder(O.ServiceLink(s.service, key), confirm=verifier.confirm)
+    if key_file in (s.add_key_file, s.verify_key_file):
+        raise ValueError("the restore key is never one of the installation's own keys")
     ak, sk = O.read_key(key_file)
     if ak in (O.read_key(s.add_key_file)[0], O.read_key(s.verify_key_file)[0]):
         raise ValueError("the restore key is never one of the installation's own keys")

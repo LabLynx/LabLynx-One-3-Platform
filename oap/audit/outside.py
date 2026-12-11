@@ -26,7 +26,23 @@ WHERE IT IS (R86 (4) to (6)). Process settings only, never the database, its bac
     OAP_AUDIT_COPY_ADD_KEY_FILE=/etc/oap/audit-copy-add.credentials        the worker's add-only key (R87 (4))
     OAP_AUDIT_COPY_VERIFY_KEY_FILE=/etc/oap/audit-copy-verify.credentials  list and read only (R87 (5))
 
-Each key file holds two lines, the access key id and the secret, like the file store's. The restore key (R87 (6)) is
+Each key file holds two lines, the access key id and the secret, like the file store's. That is the DIRECT route,
+for a customer's own server, whose storage the customer provides (R87 (10)).
+
+THE HOSTED ROUTE (#103 v43 R86 (4), (5), R87; work list D.3983). A hosted installation reaches its place only through
+lablynxone-api's audit-copy service, which picks the installation's folder from the key, and holds no storage setting
+or storage key at all:
+
+    OAP_AUDIT_COPY_SERVICE=https://lablynxone-api.../v1/audit-copy   https only; certificate checked; no redirect
+    OAP_AUDIT_COPY_IDENTITY=<the folder's copy identity>
+    OAP_AUDIT_COPY_ADD_KEY_FILE=...     one line: the add key (add a checkpoint or setup-test object, nothing else)
+    OAP_AUDIT_COPY_VERIFY_KEY_FILE=...  one line: the read key (list and read its folder, nothing else)
+
+A storage setting beside the service, or a key file holding a storage key pair, is refused. Before anything is added or
+trusted, GET /place must name this copy identity and a compliance lock of at least ten years (ServiceSettings,
+ServiceLink and the Service* sides below; the calls are the interface agreed with lablynxone-api's owner, and
+tests/lablynxone_audit_api_stand_in.py speaks the same calls). The restore
+key (R87 (6)) is a third lablynxone-api key, handed to `oap audit-restore-record` for one use. The restore key (R87 (6)) is
 never a setting: `oap audit-restore-record` is handed it for one use. The place is refused when it is the file store's
 place, or a key is the file store's key (R86 (5)). No key appears in a log line, an answer or an error.
 
@@ -183,10 +199,65 @@ _KEYS = ("OAP_AUDIT_COPY_ENDPOINT", "OAP_AUDIT_COPY_BUCKET", "OAP_AUDIT_COPY_IDE
          "OAP_AUDIT_COPY_ADD_KEY_FILE", "OAP_AUDIT_COPY_VERIFY_KEY_FILE")
 
 
+@dataclass
+class ServiceSettings:
+    """The hosted route's settings (R86 (4)): the service's address, the copy identity, the two key files."""
+    service: str
+    identity: str
+    add_key_file: str
+    verify_key_file: str
+
+
+_SERVICE_KEYS = ("OAP_AUDIT_COPY_SERVICE", "OAP_AUDIT_COPY_IDENTITY", "OAP_AUDIT_COPY_ADD_KEY_FILE",
+                 "OAP_AUDIT_COPY_VERIFY_KEY_FILE")
+_STORAGE_ONLY = ("OAP_AUDIT_COPY_ENDPOINT", "OAP_AUDIT_COPY_BUCKET", "OAP_AUDIT_COPY_REGION", "OAP_AUDIT_COPY_PREFIX")
+
+
+def _service_settings(e):
+    stray = [k for k in _STORAGE_ONLY if (e.get(k) or "").strip()]
+    if stray:
+        raise ValueError("a hosted installation (OAP_AUDIT_COPY_SERVICE) holds no storage setting: remove %s"
+                         % ", ".join(stray))
+    missing = [k for k in _SERVICE_KEYS if not (e.get(k) or "").strip()]
+    if missing:
+        raise ValueError("the outside audit copy needs %s" % ", ".join(missing))
+    s = ServiceSettings(service=e["OAP_AUDIT_COPY_SERVICE"].strip().rstrip("/"),
+                        identity=e["OAP_AUDIT_COPY_IDENTITY"].strip(),
+                        add_key_file=e["OAP_AUDIT_COPY_ADD_KEY_FILE"].strip(),
+                        verify_key_file=e["OAP_AUDIT_COPY_VERIFY_KEY_FILE"].strip())
+    u = urlparse(s.service)
+    if u.scheme != "https" or not u.hostname or u.query or u.fragment or u.username or u.password:
+        raise ValueError("OAP_AUDIT_COPY_SERVICE must be a plain https address")
+    if not _IDENTITY_RE.match(s.identity):
+        raise ValueError("OAP_AUDIT_COPY_IDENTITY must be a random value of 16 to 64 letters, digits, - or _")
+    if s.add_key_file == s.verify_key_file:
+        raise ValueError("the add key and the read key must be different keys")
+    files_creds = (e.get("OAP_S3_CREDENTIALS_FILE") or "").strip()
+    if files_creds and files_creds in (s.add_key_file, s.verify_key_file):
+        raise ValueError("the outside audit copy must not use the file store's key")
+    return s
+
+
+def read_service_key(path):
+    """One lablynxone-api key from a key file of one line. A file holding two lines is a storage key pair, which a hosted
+    installation never holds (R86 (5))."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            lines = [ln.strip() for ln in fh if ln.strip() and not ln.startswith("#")]
+    except OSError as ex:
+        raise ValueError("an outside audit copy key file cannot be read: %s" % ex.strerror)
+    if len(lines) != 1 or any(ch.isspace() for ch in lines[0]):
+        raise ValueError("a hosted installation's key file holds one lablynxone-api key on one line, never a storage key")
+    return lines[0]
+
+
 def settings_from(cfg):
     """The place's settings from the process settings, or None when none is set. Refuses a half-set place, plain http,
-    an identity that isn't a random-looking value, and the file store's place or keys (R86 (4) to (6))."""
+    an identity that isn't a random-looking value, and the file store's place or keys (R86 (4) to (6)). With
+    OAP_AUDIT_COPY_SERVICE it is the hosted route (ServiceSettings); otherwise the direct route (PlaceSettings)."""
     e = getattr(cfg, "extra", None) or {}
+    if (e.get("OAP_AUDIT_COPY_SERVICE") or "").strip():
+        return _service_settings(e)
     given = [k for k in _KEYS if (e.get(k) or "").strip()]
     if not given:
         return None
@@ -444,6 +515,11 @@ def open_place(cfg):
     s = settings_from(cfg)
     if s is None:
         return None
+    if isinstance(s, ServiceSettings):
+        add_key, read_key_ = read_service_key(s.add_key_file), read_service_key(s.verify_key_file)
+        if add_key == read_key_:
+            raise ValueError("the add key and the read key must be different keys")
+        return service_place(s.service, s.identity, add_key, read_key_)
     check_keys_apart(s, getattr(cfg, "extra", None) or {})
     base = base_of(s)
     adder = AddOnly(_Link(s.endpoint, s.bucket, s.region, base, *read_key(s.add_key_file)))
@@ -511,3 +587,245 @@ class Probe:
         other.base = self._link.base.rstrip("/") + "-elsewhere/"
         name = checkpoint_name(1, data)
         return Probe(other).add(name, data)
+
+
+# ----------------------------------------------------------------------- the hosted route: lablynxone-api's service
+class ServiceLink:
+    """Requests to lablynxone-api's audit-copy service with one key, as "Authorization: Bearer <key>". https with the
+    certificate checked, no redirect followed (a 3xx answer is refused), a time limit on every call, nothing of the key
+    in any text."""
+
+    def __init__(self, service, key, timeout=TIMEOUT_S, _plain_http_for_tests=False):
+        u = urlparse(service)
+        from .. import connections
+        connections.require("outside-audit-copy", u.scheme == "https", "the outside audit copy is reached over https only.")
+        if u.scheme != "https" and not _plain_http_for_tests:
+            raise ValueError("the outside audit copy is reached over https only")
+        self.scheme, self.host, self.port = u.scheme, u.hostname, u.port
+        self.base_path = (u.path or "").rstrip("/")
+        self._key = key
+        self.timeout = timeout
+
+    def __repr__(self):
+        return "<outside audit copy service %s>" % self.host
+
+    def _conn(self):
+        if self.scheme == "https":
+            ctx = ssl.create_default_context()           # verify_mode CERT_REQUIRED and check_hostname, always
+            return http.client.HTTPSConnection(self.host, self.port, timeout=self.timeout, context=ctx)
+        return http.client.HTTPConnection(self.host, self.port, timeout=self.timeout)
+
+    def request(self, method, path, query=None, body=b"", headers=None):
+        url = self.base_path + path
+        if query:
+            url += "?" + "&".join("%s=%s" % (quote(k, safe="-_.~"), quote(str(v), safe="-_.~"))
+                                  for k, v in sorted(query.items()))
+        hdrs = dict(headers or {})
+        hdrs["Authorization"] = "Bearer " + self._key
+        hdrs.setdefault("Content-Length", str(len(body or b"")))
+        conn = self._conn()
+        try:
+            conn.request(method, url, body=body or None, headers=hdrs)
+            resp = conn.getresponse()
+            data = resp.read()
+            return resp.status, {k.lower(): v for k, v in resp.getheaders()}, data
+        except (OSError, http.client.HTTPException) as ex:
+            raise Unreachable("the outside audit copy could not be reached (%s)" % type(ex).__name__) from None
+        finally:
+            conn.close()
+
+
+def _object_path(name):
+    return "/objects/" + quote(name, safe="/-_.~")
+
+
+def confirm_place(link, identity):
+    """GET /place with the read key: the service must name this installation's copy identity and a compliance lock of at
+    least ten years, or the place is not trusted (Unreachable). The answer is never taken on trust otherwise."""
+    status, _h, data = link.request("GET", "/place")
+    if status != 200:
+        raise Unreachable("the outside audit copy's place could not be read (%d)" % status)
+    try:
+        got = json.loads(data)
+    except ValueError:
+        raise Unreachable("the outside audit copy's place could not be read") from None
+    if not isinstance(got, dict) or got.get("copy_identity") != identity:
+        raise Unreachable("the outside audit copy's service names another copy identity than this installation's")
+    years = got.get("lock_years")
+    if got.get("lock_mode") != LOCK_MODE or not isinstance(years, (int, float)) or years < LOCK_YEARS:
+        raise Unreachable("the outside audit copy's service does not lock in compliance mode for ten years")
+
+
+class ServiceAddOnly:
+    """The worker's side on the hosted route: PUT an absent checkpoint or setup-test object. Nothing else. The first add
+    waits on `confirm` (the read key's check of the place), so nothing is added to a place that isn't this one's."""
+
+    allowed = (CHECKPOINT, SETUP_TEST)
+
+    def __init__(self, link, confirm=None):
+        self._link = link
+        self._confirm = confirm
+        self._confirmed = confirm is None
+
+    def add(self, name, data, now=None):
+        """'added', or 'exists' when the name is already used (the service answers 412 and keeps the first)."""
+        p = parse_name(name)
+        if p is None or p[0] not in self.allowed or not name_matches_bytes(name, data):
+            raise ValueError("this side adds only a %s object under its own name" % " or ".join(self.allowed))
+        if not self._confirmed:
+            self._confirm()
+            self._confirmed = True
+        now = now or dt.datetime.now(dt.timezone.utc)
+        until = lock_until(now) + dt.timedelta(minutes=5)
+        status, _h, _d = self._link.request("PUT", _object_path(name), body=data, headers={
+            "Content-Type": "application/json",
+            "Content-MD5": base64.b64encode(hashlib.md5(data).digest()).decode("ascii"),   # noqa: S324 - the service's own check
+            "X-Retain-Until": until.strftime("%Y-%m-%dT%H:%M:%SZ")})
+        if status in (200, 201):
+            return "added"
+        if status == 412:
+            return "exists"
+        raise Unreachable("the outside audit copy refused an add (%d)" % status)
+
+
+class ServiceRestoreAdder(ServiceAddOnly):
+    """The restore key's side on the hosted route (R87 (6), R90 (d)): adds only restore records. Never kept on the
+    installation."""
+
+    allowed = (RESTORE,)
+
+
+class ServiceVerifier:
+    """The read side on the hosted route: list (every version and deletion mark, with times) and read. Nothing else.
+    The place is confirmed (confirm_place) before the first answer is trusted."""
+
+    def __init__(self, link, identity):
+        self._link = link
+        self._identity = identity
+        self._confirmed = False
+
+    def confirm(self):
+        if not self._confirmed:
+            confirm_place(self._link, self._identity)
+            self._confirmed = True
+
+    def listing(self):
+        """{name: Entry}. Raises Unreachable rather than return a list that might be short (R89 (3))."""
+        self.confirm()
+        out, after = {}, None
+        for _page in range(100000):
+            status, _h, data = self._link.request("GET", "/objects", query={"after": after} if after else None)
+            if status != 200:
+                raise Unreachable("the outside audit copy could not be listed (%d)" % status)
+            try:
+                got = json.loads(data)
+                rows, after = got["objects"], got.get("next")
+                if not isinstance(rows, list):
+                    raise TypeError
+            except (ValueError, KeyError, TypeError):
+                raise Unreachable("the outside audit copy's list could not be read") from None
+            for r in rows:
+                name = r.get("name") if isinstance(r, dict) else None
+                if not name:
+                    raise Unreachable("the outside audit copy's list could not be read")
+                at = _time(r.get("received_at"))
+                e = out.get(name)
+                if e is None:
+                    e = out[name] = Entry(name=name, versions=0, received_at=at)
+                if r.get("deleted"):
+                    e.delete_marker = True
+                else:
+                    e.versions += 1
+                if at is not None and (e.received_at is None or at < e.received_at):
+                    e.received_at = at
+            if not after:
+                return out
+        raise Unreachable("the outside audit copy's list did not end")
+
+    def read(self, name):
+        self.confirm()
+        status, _h, data = self._link.request("GET", _object_path(name))
+        if status == 404:
+            return None
+        if status != 200:
+            raise Unreachable("an outside audit copy could not be read (%d)" % status)
+        return data
+
+    def lock(self, name):
+        """The object's lock, from the read's own headers. A lock it doesn't show is Lock(), never counted as locked."""
+        self.confirm()
+        status, h, _d = self._link.request("GET", _object_path(name))
+        if status == 404:
+            return Lock()
+        if status != 200:
+            raise Unreachable("an outside audit copy's lock could not be read (%d)" % status)
+        return Lock(mode=h.get("x-lock-mode"), until=_time(h.get("x-retain-until")))
+
+
+class ServiceProbe:
+    """The setup test's tries of what a key must NOT be able to do, through the service (R87 (4), (5), (9)). True when
+    the service refused it, False when it let it through, Unreachable when it can't tell."""
+
+    REFUSED = (400, 401, 403, 405, 409, 412)
+
+    def __init__(self, link):
+        self._link = link
+
+    def _refused(self, status, also=()):
+        if status in self.REFUSED or status in also:
+            return True
+        if 200 <= status < 300:
+            return False
+        raise Unreachable("the service's answer to a barred step could not be judged (%d)" % status)
+
+    def list(self):
+        return self._refused(self._link.request("GET", "/objects")[0])
+
+    def read(self, name):
+        return self._refused(self._link.request("GET", _object_path(name))[0])
+
+    def read_lock(self, name):
+        # On this route an object's lock comes only with its read, so reading the lock is the same barred read.
+        return self.read(name)
+
+    def _put(self, name, data, until=None):
+        until = until or lock_until(dt.datetime.now(dt.timezone.utc)) + dt.timedelta(minutes=5)
+        return self._link.request("PUT", _object_path(name), body=data, headers={
+            "Content-Type": "application/json",
+            "Content-MD5": base64.b64encode(hashlib.md5(data).digest()).decode("ascii"),   # noqa: S324
+            "X-Retain-Until": until.strftime("%Y-%m-%dT%H:%M:%SZ")})[0]
+
+    def overwrite(self, name, data):
+        """A second PUT to a used name: the service must keep the first (R87 (3))."""
+        return self._refused(self._put(name, data))
+
+    def delete(self, name):
+        return self._refused(self._link.request("DELETE", _object_path(name))[0])
+
+    def shorten_lock(self, name):
+        """A change of the object's lock to one day: the service offers no such call and must refuse it."""
+        soon = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return self._refused(self._link.request("PATCH", _object_path(name), headers={"X-Retain-Until": soon})[0])
+
+    def add(self, name, data):
+        return self._refused(self._put(name, data))
+
+    def add_elsewhere(self, data):
+        """An add whose name climbs out of this key's folder: the service must refuse it (a 404 also adds nothing)."""
+        name = checkpoint_name(1, data)
+        return self._refused(self._link.request("PUT", "/objects/../elsewhere0000000001/" + name, body=data, headers={
+            "Content-Type": "application/json",
+            "Content-MD5": base64.b64encode(hashlib.md5(data).digest()).decode("ascii"),   # noqa: S324
+            "X-Retain-Until": (lock_until(dt.datetime.now(dt.timezone.utc)) + dt.timedelta(minutes=5)).strftime(
+                "%Y-%m-%dT%H:%M:%SZ")})[0], also=(404,))
+
+
+def service_place(service, identity, add_key, read_key_, _plain_http_for_tests=False):
+    """A hosted installation's place: the add side, the read side and the setup test's probes, each with its own link.
+    No storage setting or storage key is involved."""
+    def link(k):
+        return ServiceLink(service, k, _plain_http_for_tests=_plain_http_for_tests)
+    verifier = ServiceVerifier(link(read_key_), identity)
+    return Place(identity=identity, adder=ServiceAddOnly(link(add_key), confirm=verifier.confirm), verifier=verifier,
+                 where="%s (%s)" % (service.rstrip("/"), identity), add_probe=ServiceProbe(link(add_key)),
+                 verify_probe=ServiceProbe(link(read_key_)))

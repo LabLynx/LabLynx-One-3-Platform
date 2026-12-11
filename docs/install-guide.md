@@ -110,6 +110,24 @@ or changes them.
 The platform refuses a place that is plain http, the file store's bucket, or a key that is the file store's, and two
 key files that hold the same key. A key can be replaced without changing the place or the identity.
 
+**A hosted installation: through lablynxone-api.** A hosted installation holds no storage setting and no storage key
+(#103 R86 (4), (5)). Its place is its own folder in LabLynx's audit-copy storage, reached only through lablynxone-api's
+audit-copy service, which picks the folder from the key. Set these instead of the storage settings above:
+
+| Setting | What it is |
+|---|---|
+| `OAP_AUDIT_COPY_SERVICE` | The service's https address, for example `https://lablynxone-api.limstudio.net/v1/audit-copy`. |
+| `OAP_AUDIT_COPY_IDENTITY` | The folder's copy identity, as the service names it. |
+| `OAP_AUDIT_COPY_ADD_KEY_FILE` | The add key: one line, a lablynxone-api key of kind add, mode 0600. Only the worker needs it. |
+| `OAP_AUDIT_COPY_VERIFY_KEY_FILE` | The read key: one line, a lablynxone-api key of kind read. |
+
+The platform refuses `OAP_AUDIT_COPY_SERVICE` beside any `OAP_AUDIT_COPY_ENDPOINT`, `_BUCKET`, `_REGION` or `_PREFIX`,
+a key file of two lines (a storage key pair), and the same key in both files. Before it adds or trusts anything it asks
+the service for the place, which must name this copy identity and a compliance lock of at least ten years. The restore
+key is a third lablynxone-api key, of kind restore, given to `oap audit-restore-record --restore-key-file` for one use
+and never kept on the installation. The setup test below runs through the service in the same way and proves the same
+refusals.
+
 **The setup test.** Run `oap audit-copy-check` before first use, after any change to the place or a key, and before
 handover. It stores one marked test object, proves both keys can do what they should, that the storage refuses
 everything each key is barred from, and that the object is locked for ten years. It prints the place, the time and

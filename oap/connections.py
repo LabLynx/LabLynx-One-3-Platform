@@ -38,8 +38,9 @@ CONNECTIONS = (
     {"id": "sign-in-metadata", "name": "Sign-in provider metadata source", "modules": ("oap/people/idp_refresh.py",),
      "rule": "https only; the address is also checked against the server's own network (oap/outbound.py).",
      "exception_allowed": True},
-    {"id": "outside-audit-copy", "name": "Outside audit copy (S3 compatible)", "modules": ("oap/audit/outside.py",),
-     "rule": "https only, certificate and name always checked.", "exception_allowed": True},
+    {"id": "outside-audit-copy", "name": "Outside audit copy (S3 compatible storage, or lablynxone-api's audit-copy "
+     "service for a hosted installation)", "modules": ("oap/audit/outside.py",),
+     "rule": "https only, certificate and name always checked; no redirect followed.", "exception_allowed": True},
     {"id": "grant-code-sender", "name": "Access grant codes by another way the customer names",
      "modules": ("oap/auth/grants.py",),
      "rule": "No connection of its own: runs the customer's program (OAP_GRANT_CODE_SENDER) with the message on its input; "

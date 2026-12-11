@@ -11,7 +11,7 @@ Made from `oap/connections.py` by `tools/outside_connections.py`; a test fails w
 | File storage (S3 compatible) | `oap/files/s3.py` | https only, with the server's certificate and name checked. | none listed |
 | Timestamp authority | `oap/signing/tsa.py` | https only; the address is also checked against the server's own network (oap/outbound.py). | none listed |
 | Sign-in provider metadata source | `oap/people/idp_refresh.py` | https only; the address is also checked against the server's own network (oap/outbound.py). | none listed |
-| Outside audit copy (S3 compatible) | `oap/audit/outside.py` | https only, certificate and name always checked. | none listed |
+| Outside audit copy (S3 compatible storage, or lablynxone-api's audit-copy service for a hosted installation) | `oap/audit/outside.py` | https only, certificate and name always checked; no redirect followed. | none listed |
 | Access grant codes by another way the customer names | `oap/auth/grants.py` | No connection of its own: runs the customer's program (OAP_GRANT_CODE_SENDER) with the message on its input; what that program connects to is the customer's own, and a failure is shown and recorded. | none allowed |
 | Checked outbound requests (shared code) | `oap/outbound.py` | Carries the requests of the two lines above it; refuses the server's own network. | none allowed |
 
