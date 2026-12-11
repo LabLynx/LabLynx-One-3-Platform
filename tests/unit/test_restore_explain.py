@@ -143,3 +143,21 @@ def test_the_rows_task_script_is_python_and_names_only_the_platforms_own_reach()
     compile(src, "explain-task", "exec")
     assert "db.pg_tool(p)" in src and "settings.load().db_params()" in src
     assert "print(" not in src, "the rows task prints nothing; its rows go to the shared folder and are removed"
+
+
+def test_settings_rows_are_named_by_their_setting_name_and_no_other_table_is():
+    """5.7 step 1.2: site_config lost a row and changed one; a row that is gone is not a timestamp, so its name is
+    needed. site_config's first column is a setting's name (never a secret); only tables named in NAMED_KEYS show
+    their keys, and only the keys, never a value."""
+    before = ("COPY oap.site_config (name, value, updated_at) FROM stdin;\n"
+              "read_only\t1\t2026-12-11 01:09:00+00\naudit_update_hold\t2026-12-11T01:09:30Z\t2026-12-11 01:09:30+00\n"
+              "site_name\tLab\t2026-12-10 00:00:00+00\n\\.\n")
+    after = "read_only\t0\t2026-12-11 01:12:38+00\nsite_name\tLab\t2026-12-10 00:00:00+00\n"
+    cols, b = RR.copy_rows(before)
+    got = RR.column_diff(cols, b, RR.copy_rows(after, cols)[1], named=True)
+    assert got["keys_gone"] == ["audit_update_hold"] and got["keys_added"] == []
+    assert got["keys_changed"] == {"read_only": ["updated_at", "value"]}
+    assert "2026-12-11T01:09:30Z" not in json.dumps(got)
+    plain = RR.column_diff(cols, b, RR.copy_rows(after, cols)[1])
+    assert "keys_gone" not in plain
+    assert RR.NAMED_KEYS == ("site_config",)

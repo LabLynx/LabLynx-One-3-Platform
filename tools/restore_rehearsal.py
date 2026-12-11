@@ -126,15 +126,26 @@ def copy_rows(text, cols=None):
     return cols or [], rows
 
 
-def column_diff(cols, before, after):
-    """Which columns differ in rows both sides hold (how many rows each), and how many rows were added or gone."""
-    changed = {}
+# Tables whose first column is a NAME that may be shown (a setting's name; never a secret): explain lists their keys
+# added, gone and changed. Every other table shows column names and counts only.
+NAMED_KEYS = ("site_config",)
+
+
+def column_diff(cols, before, after, named=False):
+    """Which columns differ in rows both sides hold (how many rows each), and how many rows were added or gone; with
+    NAMED, also which keys (first column) were added, gone or changed, and the columns changed in each."""
+    changed, per_key = {}, {}
     for k in set(before) & set(after):
         for i, c in enumerate(cols):
             if before[k][i] != after[k][i]:
                 changed[c] = changed.get(c, 0) + 1
-    return {"columns": changed, "rows_added": len(set(after) - set(before)), "rows_gone": len(set(before) - set(after)),
-            "rows": len(set(before) | set(after))}
+                per_key.setdefault(k, []).append(c)
+    out = {"columns": changed, "rows_added": len(set(after) - set(before)), "rows_gone": len(set(before) - set(after)),
+           "rows": len(set(before) | set(after))}
+    if named:
+        out.update(keys_added=sorted(set(after) - set(before)), keys_gone=sorted(set(before) - set(after)),
+                   keys_changed={k: sorted(v) for k, v in sorted(per_key.items())})
+    return out
 
 
 def _entries_of_folder(folder):
@@ -529,7 +540,7 @@ class SwarmKeysDriver(SU.SwarmDriver):
                     cols, before = copy_rows(fh.read())
                 with open(os.path.join(shared, t + ".live")) as fh:
                     _c, after = copy_rows(fh.read(), cols)
-                out[t] = column_diff(cols, before, after)
+                out[t] = column_diff(cols, before, after, named=t in NAMED_KEYS)
             return out
         finally:
             for f in os.listdir(shared):
