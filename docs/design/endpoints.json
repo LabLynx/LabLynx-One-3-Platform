@@ -1376,7 +1376,7 @@
   "body": "fields (firstname, lastname, email, orcid, valid_until, is_sysadmin, can_manage_*, preferences for 'me') | action: add {team} | unreference {team} | patchuser2team {team, target: is_admin|is_owner|is_archived, content} | validate | archive | unarchive",
   "response": "200 + user",
   "codes": "W",
-  "perm": "self (own preferences); team admin (membership in own team); sysadmin (everything)",
+  "perm": "self (own preferences); team admin (membership in own team: role, archive, owner; add and unreference also need the right to manage team memberships, can_manage_users2teams); sysadmin (everything)",
   "probes": [
    "me.prefs",
    "site.user-edit",

@@ -1040,7 +1040,7 @@
   "method": "PATCH",
   "path": "/api/v2/users/{user_id}",
   "summary": "Change a user, or a membership action",
-  "who": "self (own preferences); team admin (membership in own team); sysadmin (everything)",
+  "who": "self (own preferences); team admin (membership in own team: role, archive, owner; add and unreference also need the right to manage team memberships, can_manage_users2teams); sysadmin (everything)",
   "lock": "(3a)",
   "access": null,
   "audited": [],
