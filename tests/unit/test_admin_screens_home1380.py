@@ -208,3 +208,23 @@ console.log(JSON.stringify({ yes, no, other, sent, one: recipientsWords(1), many
     src = _src("settings.js")
     assert "call('POST', '/oap/mail/everyone', b)" in src and "form, test, everyoneForm());" in src
     assert "'Email everyone')" in src and "write: true }, 'Email everyone')" in src     # held on a read-only installation
+
+
+# ---------------------------------------------------------------------- #103 R123: records only, read by nothing else
+def test_sign_in_and_permissions_never_read_the_organization_id_or_the_owner_flag():
+    """A146: in the sign-in, permission and request code, orgid is read only by the sign-in identifier check
+    (binding.preflight), and is_owner is only written (a new account's membership starts as not owner)."""
+    import re
+    oap = os.path.join(HERE, "oap")
+    found = []
+    for sub in ("auth", "perms", "api"):
+        for dirpath, _dirs, files in os.walk(os.path.join(oap, sub)):
+            for f in files:
+                if f.endswith(".py"):
+                    path = os.path.join(dirpath, f)
+                    for n, line in enumerate(open(path, encoding="utf-8"), 1):
+                        if re.search(r"\borgid\b|\bis_owner\b", line):
+                            found.append((os.path.relpath(path, oap), line.strip()))
+    readers = [(p, l) for p, l in found if not (p == "auth/signup.py" and "INSERT INTO oap.memberships" in l)]
+    assert readers and all(p == "auth/binding.py" for p, _l in readers), readers
+    assert "def preflight(tx):" in open(os.path.join(oap, "auth", "binding.py"), encoding="utf-8").read()
