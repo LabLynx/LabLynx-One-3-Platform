@@ -415,7 +415,11 @@ class SwarmKeysDriver(SU.SwarmDriver):
         script = ("import os,shutil,sys\nd=os.path.join('/srv/keys',sys.argv[1],'secrets')\n"
                   "for n in sys.argv[2:]:\n    shutil.copyfile('/run/secrets/'+n,os.path.join(d,n))\n"
                   "    os.chmod(os.path.join(d,n),0o400)\n")
-        self.sh("service", "create", *flags, self.image_of("api"), "python", "-I", "-c", script, run, *present)
+        # 5.7 r57-b4-1 (2026-12-11): the API image's own entry (build/api/entry.sh) runs `oap.cli migrate` first, which
+        # fails here (no database address, network or environment), so the task ended with exit 1 before the copy
+        # ran. The task names python as its entry, so only the copy runs.
+        flags += ["--entrypoint", "python"]
+        self.sh("service", "create", *flags, self.image_of("api"), "-I", "-c", script, run, *present)
         end = SU.time.monotonic() + self.timeout
         try:
             while True:
@@ -423,7 +427,13 @@ class SwarmKeysDriver(SU.SwarmDriver):
                 if st.startswith("Complete"):
                     break
                 if st.startswith(("Failed", "Rejected", "Shutdown")):
-                    raise SU.StepFailed("keys", "the keys task ended: %s" % st[:200])
+                    # as D.4776 keeps the update task's: the failed task's own last lines, before it is removed
+                    try:
+                        lg = self.sh("service", "logs", "--no-trunc", "--tail", "20", name, check=False)
+                        tail = SU._redact((lg.stdout or "") + (lg.stderr or ""))[-1500:]
+                    except Exception:  # noqa: BLE001 - reading the log never changes how the failure is handled
+                        tail = ""
+                    raise SU.StepFailed("keys", "the keys task ended: %s%s" % (st[:200], (" | " + tail) if tail else ""))
                 if SU.time.monotonic() > end:
                     # D.4859: never wait for ever on a task the swarm does not start (it stays Pending)
                     raise SU.TimedOut("keys", "the keys task did not finish within %d s (last state: %s)"
