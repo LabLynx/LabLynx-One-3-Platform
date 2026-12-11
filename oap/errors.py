@@ -16,6 +16,27 @@ class OAPError(Exception):
         return {"code": self.status, "message": self.message, "description": self.description}
 
 
+# D.2771 (DR-16): a write the disk refused for space has its own answer, not a bare 500
+FULL_MESSAGE = "The server's file store is full. Nothing was saved."
+_FULL_ERRNOS = (28, 122)        # ENOSPC, EDQUOT (Linux)
+
+
+def is_full(exc):
+    """True when this failure, or one it was raised from, is the disk refusing a write for space or quota."""
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        if isinstance(exc, OSError) and exc.errno in _FULL_ERRNOS:
+            return True
+        exc = exc.__cause__ or exc.__context__
+    return False
+
+
+def full_answer(request_id):
+    """The 507 envelope for a full file store."""
+    return {"code": 507, "message": FULL_MESSAGE, "description": "request id %s" % (request_id or "")}
+
+
 def bad(message, description=""):
     return OAPError(400, message, description)
 

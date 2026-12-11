@@ -168,8 +168,11 @@ def create_app(cfg=None):
                         app.state.limiter.worked(who)
             except Exception as exc:  # noqa: BLE001 - answered here, so the connection stays usable
                 log.error("unhandled", exc_info=exc, extra={"oap": {"request_id": rid, "event": "unhandled error"}})
-                response = JSONResponse({"code": 500, "message": "Something went wrong on the server.",
-                                         "description": "request id %s" % rid}, status_code=500)
+                if errors.is_full(exc):                     # D.2771: the disk refused it for space
+                    response = JSONResponse(errors.full_answer(rid), status_code=507)
+                else:
+                    response = JSONResponse({"code": 500, "message": "Something went wrong on the server.",
+                                             "description": "request id %s" % rid}, status_code=500)
             status = response.status_code
         finally:
             scope.close()
@@ -220,6 +223,8 @@ def create_app(cfg=None):
     async def unexpected(request: Request, exc: Exception):
         log.error("unhandled", exc_info=exc, extra={"oap": {"request_id": getattr(request.state, "request_id", None),
                                                              "event": "unhandled error"}})
+        if errors.is_full(exc):                             # D.2771: the disk refused it for space
+            return JSONResponse(errors.full_answer(getattr(request.state, "request_id", "")), status_code=507)
         return JSONResponse({"code": 500, "message": "Something went wrong on the server.",
                              "description": "request id %s" % getattr(request.state, "request_id", "")},
                             status_code=500)
@@ -261,7 +266,8 @@ def create_app(cfg=None):
             os.remove(probe)
             checks["file_store"] = "ok"
         except OSError as e:
-            checks["file_store"] = "not writable (%s)" % type(e).__name__
+            checks["file_store"] = ("full (no space left)" if errors.is_full(e)
+                                    else "not writable (%s)" % type(e).__name__)
         try:
             p = pepper()
         except apikeys.PepperMissing:

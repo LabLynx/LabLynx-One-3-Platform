@@ -88,7 +88,8 @@ def error_text(exc):
     short. Handlers never put a secret in an exception message."""
     tb = traceback.extract_tb(exc.__traceback__)
     where = ("%s:%d" % (tb[-1].filename.rsplit("/", 1)[-1], tb[-1].lineno)) if tb else ""
-    return ("%s at %s: %s" % (type(exc).__name__, where, str(exc)))[:500]
+    full = (errors.FULL_MESSAGE + " ") if errors.is_full(exc) else ""     # D.2771: said first, in the product's words
+    return (full + "%s at %s: %s" % (type(exc).__name__, where, str(exc)))[:500]
 
 
 def fail(tx, job, text):
