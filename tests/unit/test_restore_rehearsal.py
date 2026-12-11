@@ -30,6 +30,7 @@ from oap import db
 from oap import update_set as U
 from oap.db import scratch
 import stack_update_world as W
+from oap_host import stack_update as SU
 import importlib.util as _iu
 
 _spec = _iu.spec_from_file_location("restore_rehearsal", os.path.join(W.ROOT, "tools", "restore_rehearsal.py"))
@@ -200,7 +201,11 @@ def test_4_restore_puts_everything_back_exactly(world):
     d = KeysDriver(world)
     assert tool(world, d).restore_run(RUN, "Claude (test operator)") == 0
     s = tool(world).kept(RUN)["set"]
-    assert d.snapshots[-1]["db"] == s["db_sums"]                       # taken with everything stopped
+    snap = d.snapshots[-1]["db"]                                        # taken with everything stopped
+    # the restore keeps the write lock as it stood just before it (#103 R115 (6)); every other table is the backup's
+    assert snap["schema"] == s["db_sums"]["schema"]
+    assert {t: v for t, v in snap["tables"].items() if t not in SU.WRITE_LOCK_TABLES} == \
+        {t: v for t, v in s["db_sums"]["tables"].items() if t not in SU.WRITE_LOCK_TABLES}
     assert d.snapshots[-1]["files"] == s["parts"]["files"]["tree_sha256"]
     assert d.snapshots[-1]["notes"] == s["parts"]["notes"]["tree_sha256"]
     got = tool(world).compare(RUN)

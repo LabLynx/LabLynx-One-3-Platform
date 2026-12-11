@@ -772,12 +772,18 @@ class Update:
             def restore_db():
                 self.ps(st, "restore-clean:" + s["parts"]["db"]["name"], "from")
                 got = self.ps(st, "db-sums", "from")
-                if got != s["db_sums"]:
-                    bad = sorted(t for t in set(got["tables"]) | set(s["db_sums"]["tables"])
-                                 if got["tables"].get(t) != s["db_sums"]["tables"].get(t))
+                # 5.7 r57-b4-2-restore-1 (2026-12-11): the clean restore keeps the write lock as it stands just before
+                # it (#103 R115 (6), oap/platform_step.py _write_lock_after), so its two tables are the installation's
+                # whenever the lock's clock moved after the backup; as gb:restore:db does, they are left out and named.
+                every = set(got["tables"]) | set(s["db_sums"]["tables"])
+                bad = sorted(t for t in every if t not in WRITE_LOCK_TABLES
+                             and got["tables"].get(t) != s["db_sums"]["tables"].get(t))
+                if bad or got["schema"] != s["db_sums"]["schema"]:
                     raise Stuck("the restored database is not the backup's (schema %s; tables %s)"
                                 % ("same" if got["schema"] == s["db_sums"]["schema"] else "differs", ", ".join(bad) or "none"))
-                return {"schema": got["schema"], "tables": len(got["tables"])}
+                kept = sorted(t for t in every if t in WRITE_LOCK_TABLES
+                              and got["tables"].get(t) != s["db_sums"]["tables"].get(t))
+                return {"schema": got["schema"], "tables": len(got["tables"]), "write_lock_kept": kept}
             self.step(st, "rb:restore:db", restore_db)
             for part in self.folders(plan):
                 def restore_folder(part=part):
@@ -1280,7 +1286,13 @@ class SwarmDriver:
                   "--mount", "type=volume,source=%s,target=/var/lib/oap-update-shared" % self.volumes["shared"]]
         for m in extra_mounts:
             flags += ["--mount", m]
-        self.sh("service", "create", *flags, image, *argv)
+        # 5.6 offline pass (2026-12-11; the class 5.7 met in the keys task, 972c0f6): the API image's ENTRYPOINT
+        # (build/api/entry.sh) runs `oap.cli migrate` before the command. In a rollback the earlier image's migrate
+        # meets a database that records the next version's migration and has no file for it ("recorded as applied but
+        # its file is missing"), so restore-clean never ran and the update stayed closed. A one-off task never changes
+        # the database structure as a side effect: the task's own program is its entry, and only its command runs.
+        flags += ["--entrypoint", argv[0]]
+        self.sh("service", "create", *flags, image, *argv[1:])
         end = time.monotonic() + self.timeout
         while time.monotonic() < end:
             st = self.sh("service", "ps", name, "--format", "{{.CurrentState}}|{{.Error}}", "--no-trunc").stdout.strip()
@@ -1339,10 +1351,29 @@ class SwarmDriver:
             ok = self.sh("service", "ps", self.svc(name), "--filter", "desired-state=running",
                          "--format", "{{.CurrentState}}").stdout.startswith("Running")
             return ok, "running" if ok else "not running"
-        code = self.task(self.image_of("api"), ["python", "-c",
-                         "import json,sys,urllib.request as u;r=u.urlopen('http://api:8710/readyz',timeout=10);"
-                         "sys.exit(0 if json.load(r).get('ready') else 1)"])
-        return code == 0, "ready" if code == 0 else "readyz answered not ready (exit %d)" % code
+        # 5.7 r57-b4-2-restore-1 (2026-12-11, rb:earlier): /readyz answers only the API's own loopback (D.3996), so a
+        # one-off task on the stack's network asking http://api:8710/readyz always failed, and it asked once, straight
+        # after the start. It is asked inside the API's running container, again every few seconds until it answers
+        # ready or the time limit passes (D.4859), and a not-ready answer names its checks (states, never a path).
+        ask = ("import json,sys,urllib.request as u,urllib.error as e\n"
+               "try:\n    r=u.urlopen('http://127.0.0.1:8710/readyz',timeout=10);b=json.load(r)\n"
+               "except e.HTTPError as x:\n    b=json.load(x)\n"
+               "except Exception as x:\n    print(repr(x)[:200]);sys.exit(1)\n"
+               "print(json.dumps(b.get('checks')));sys.exit(0 if b.get('ok') else 1)\n")
+        tries, last = max(1, min(self.timeout, 300) // 5), "no answer"     # counted, so an injected sleep ends it too
+        for n in range(tries):
+            ids = self.sh("ps", "-q", "--filter", "label=com.docker.swarm.service.name=" + self.svc("api"),
+                          "--filter", "status=running").stdout.split()
+            if ids:
+                r = self.sh("exec", ids[0], "python", "-c", ask, check=False)
+                if r.returncode == 0:
+                    return True, "ready"
+                last = ((r.stdout or "") + (r.stderr or "")).strip()[-300:] or "exit %d" % r.returncode
+            else:
+                last = "no running API container"
+            if n + 1 < tries:
+                self.sleep(5)
+        return False, "readyz answered not ready: %s" % last
 
     def audit_verify(self, image):
         return self.task(image, ["python", "-m", "oap.cli", "audit-verify"]), ""
