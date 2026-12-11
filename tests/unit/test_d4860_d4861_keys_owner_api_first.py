@@ -168,4 +168,6 @@ def test_d4861_the_start_order_is_the_api_then_the_reverse_of_the_stop_order(tmp
     stop = u.stop_list(plan)
     start = u.start_list(plan)
     assert start[0] == "api" and sorted(start) == sorted(stop)
-    assert [s for s in start if s != "api"] == [s for s in reversed(stop) if s != "api"]
+    early = [s for s in ("api", "relay", "host") if s in stop]                  # D.5235: then the relay and the Host
+    assert start[:len(early)] == early
+    assert start[len(early):] == [s for s in reversed(stop) if s not in early]

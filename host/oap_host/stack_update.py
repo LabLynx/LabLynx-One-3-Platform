@@ -559,8 +559,12 @@ class Update:
         first (the database it needs stays up throughout), then the rest in the reverse of the stop order. The plain
         reverse put the applications (oap-app-lablynx-one) before the API, and an application that waits on the API
         never settled, so the restart waited on it. Starting the API waits until the swarm has it running."""
-        rest = [s for s in reversed(self.stop_list(plan)) if s != "api"]
-        return (["api"] if "api" in self.stop_list(plan) else []) + rest
+        # D.5235 (2026-12-11, 5.7 on lablynxone-test): then the relay and the Host, before every application: an
+        # application reaches the outside only through the relay (Core checks in with its license server as it starts),
+        # and the relay's list is the Host's. With the applications first, Core's first check-in found no relay.
+        stop = self.stop_list(plan)
+        early = [s for s in ("api", "relay", "host") if s in stop]
+        return early + [s for s in reversed(stop) if s not in early]
 
     def close(self, st):
         plan = st["plan"]
@@ -656,7 +660,8 @@ class Update:
 
     # ------------------------------------------------------------------------------------------------- change
     def changed(self, plan):
-        return [s for s in reversed(self.stop_list(plan)) if plan["to"]["images"].get(s) != plan["from"]["images"].get(s)]
+        # D.5235: in the start order (the API, the relay and the Host before every application)
+        return [s for s in self.start_list(plan) if plan["to"]["images"].get(s) != plan["from"]["images"].get(s)]
 
     def change(self, st):
         plan = st["plan"]
@@ -679,7 +684,13 @@ class Update:
 
     def check_services(self, plan):
         out = ["api"] if "api" in plan["to"]["images"] else []
-        return out + [s for s in self.changed(plan) if s not in out and s not in STOP_ORDER]
+        apps = [s for s in self.changed(plan) if s not in out and s not in STOP_ORDER]
+        # D.5235 (2026-12-11): an application reaches the outside only through the relay (Core checks in with its
+        # license server as it starts), so a changed application is started and checked with the relay already up.
+        # The relay carries connections to approved addresses only and writes no data; the other writers stay stopped.
+        if apps and "relay" in plan["to"]["images"]:
+            out.append("relay")
+        return out + apps
 
     # -------------------------------------------------------------------------------------------------- check
     def check(self, st):
@@ -810,7 +821,7 @@ class Update:
             self.step(st, "rb:counts", counts)
             self.step(st, "rb:update_end", lambda: self.ps(
                 st, "update-end:%s" % ("on" if st["read_only_was"] else "off"), "from"))
-            for svc in reversed(self.stop_list(plan)):
+            for svc in self.start_list(plan):          # D.5235: the relay and the Host before every application
                 if svc == "api":
                     continue
                 def start(svc=svc):
