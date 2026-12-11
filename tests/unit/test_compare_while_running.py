@@ -89,3 +89,18 @@ def test_the_file_store_is_never_named_apart(tmp_path):
     got = _cmp(tmp_path, Now(trees={"files": "8" * 64}))
     assert got["equal"] is False
     assert "files" not in got["folders_moved_by_itself"]
+
+
+def test_the_hosts_parts_are_named_apart_while_it_runs(tmp_path):
+    os.makedirs(os.path.join(str(tmp_path), "rehearsals", RUN))
+    plan = {"update_id": RUN, "kind": "backup", "approved_by": "t", "from": {"version": "installed", "images": {}},
+            "to": {"version": "installed", "images": {}}, "folders": ["host-state"], "volumes": {}, "app_services": {}}
+    st = {"plan": plan, "fingerprint": "f" * 64, "phase": "done", "done": [],
+          "set": {"complete": True, "keys": dict(KEYS), "counts": {"entries": 0, "files": 0},
+                  "db_sums": {"schema": "s", "tables": dict(TABLES)},
+                  "parts": {"files": {"tree_sha256": "1" * 64}, "host-state": {"tree_sha256": "3" * 64}}}}
+    with open(os.path.join(str(tmp_path), "rehearsals", RUN, "state.json"), "w") as fh:
+        json.dump(st, fh)
+    now = Now(trees={"host-state": "4" * 64})
+    got = RR.Rehearsal(now, str(tmp_path)).compare(RUN)
+    assert got["folders_moved_by_itself"] == ["host-state"] and got["equal"] is True

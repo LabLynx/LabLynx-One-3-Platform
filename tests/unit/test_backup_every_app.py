@@ -243,3 +243,29 @@ def test_use_app_keys_refuses_while_a_run_is_open(tmp_path):
         fh.write("rehearsal:r1")
     assert RR.Rehearsal(d, root).use_app_keys(["notebook=" + OLD["notebook"]], "t", "why") == 2
     assert d.app_keys() == NEW
+
+
+# ------------------------------------------------------------------------------------- the Host's own parts
+def test_the_swarm_driver_names_the_hosts_parts_with_the_stacks_volumes(tmp_path):
+    d, _ = driver(tmp_path)
+    assert d.HOST_PARTS == ("host-state", "host-app-settings")
+    assert d.volumes["host-state"] == "lablynxone_host-state"
+    assert d.volumes["host-app-settings"] == "lablynxone_host-app-settings"
+
+
+class HostParts(Plain):
+    """Takes a backup's plan and stops there: what the plan names is the test."""
+    HOST_PARTS = ("host-state", "host-app-settings")
+    volumes = {"host-state": "lablynxone_host-state", "host-app-settings": "lablynxone_host-app-settings"}
+
+    def running(self):
+        return {}            # no API: refused after the plan is made, before anything closes
+
+
+def test_a_backup_covers_the_hosts_parts_so_a_restore_brings_back_the_hosts_keys(tmp_path):
+    u = RR.Rehearsal(HostParts(["oap-app-notebook"]), str(tmp_path))
+    plan = u.backup_plan("rx-1", "t", ["notebook"], {"notebook": "oap-app-notebook-data"}, {"notebook": "oap-app-notebook"},
+                         {"api": "img"})
+    assert plan["folders"] == ["notebook", "host-state", "host-app-settings"]
+    assert plan["volumes"]["host-state"] == "lablynxone_host-state"
+    assert plan["volumes"]["host-app-settings"] == "lablynxone_host-app-settings"
