@@ -29,7 +29,7 @@ def out(value):
     return str(value)
 
 
-# ------------------------------------------------------------------ a person's own time zone (D.5152)
+# ------------------------------------------------------------------ a person's own time zone (D.5152, #103 v45 R126)
 # A person may choose their own time zone (their preference time_zone, PATCH /users/me). Records and every time the API
 # answers stay as they are: stored UTC, written in the installation's zone above. What a person READS in an export made
 # for them (a record's PDF) is shown in their zone, with the zone named. No preference means the installation's zone.

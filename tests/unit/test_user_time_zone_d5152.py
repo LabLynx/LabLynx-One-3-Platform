@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-"""A time zone per person (work list D.5152; John Jones, Home 1380 q743, 2026-12-10; #103 v44 R113 (6) drafted).
+"""A time zone per person (work list D.5152; John Jones, Home 1380 q743, 2026-12-10; #103 v45 R126 drafted).
 
 A person chooses their own time zone (their preference time_zone, PATCH /users/me), only for themselves, as an IANA name;
 blank or null takes it away, and the installation's zone applies again. What the API answers is unchanged: times are
