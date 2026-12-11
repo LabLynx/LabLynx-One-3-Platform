@@ -125,7 +125,12 @@ class FakeSwarm:
                 break
         name = dict(flags)["--name"]
         image, argv = pos[0], pos[1:]
-        self.tasks.append({"flags": flags, "image": image, "argv": argv})
+        # 5.6 offline pass (2026-12-11): the engine runs --entrypoint with the arguments after the image; without it, the
+        # image's own entry runs first (the API image's runs `oap.cli migrate`, build/api/entry.sh)
+        entry = dict(flags).get("--entrypoint")
+        if entry:
+            argv = [entry] + argv
+        self.tasks.append({"flags": flags, "image": image, "argv": argv, "entry": entry})
         code = 0
         shared = self.vols[STACK + "_update-shared"]
         if "platform-step" in argv:

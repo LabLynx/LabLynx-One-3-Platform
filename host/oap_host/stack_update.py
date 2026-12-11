@@ -1273,7 +1273,13 @@ class SwarmDriver:
                   "--mount", "type=volume,source=%s,target=/var/lib/oap-update-shared" % self.volumes["shared"]]
         for m in extra_mounts:
             flags += ["--mount", m]
-        self.sh("service", "create", *flags, image, *argv)
+        # 5.6 offline pass (2026-12-11; the class 5.7 met in the keys task, 972c0f6): the API image's ENTRYPOINT
+        # (build/api/entry.sh) runs `oap.cli migrate` before the command. In a rollback the earlier image's migrate
+        # meets a database that records the next version's migration and has no file for it ("recorded as applied but
+        # its file is missing"), so restore-clean never ran and the update stayed closed. A one-off task never changes
+        # the database structure as a side effect: the task's own program is its entry, and only its command runs.
+        flags += ["--entrypoint", argv[0]]
+        self.sh("service", "create", *flags, image, *argv[1:])
         end = time.monotonic() + self.timeout
         while time.monotonic() < end:
             st = self.sh("service", "ps", name, "--format", "{{.CurrentState}}|{{.Error}}", "--no-trunc").stdout.strip()
