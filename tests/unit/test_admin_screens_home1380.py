@@ -48,11 +48,11 @@ console.log(JSON.stringify(RIGHTS));""")
         ("can_manage_users2teams", None)]
     for r in got:     # generic words on screen (A12): the published name is only on the control
         assert r["name"] not in r["label"] + r["hint"] and "compound" not in (r["label"] + r["hint"]).lower()
-    # each of the first two names its Security setting by that setting's own words on Security
+    # R30 (1), A32: each of the first two has the same name as its Security setting, and the setting is that one
     settings = _src("settings.js")
     for r in got[:2]:
-        words = r["hint"].split('"')[1]
-        assert "label: '%s'" % words in settings
+        assert "{ name: '%s', label: '%s'," % (r["setting"], r["label"]) in settings
+        assert "the %s setting on Security" % r["label"] in r["hint"]
     src = _src("people.js")
     assert "h('a', { href: '#security' }, 'Security')" in src
     assert "send[r.name] = boxes[i].checked ? 1 : 0" in src and "name: r.name" in src
@@ -81,7 +81,8 @@ console.log(JSON.stringify({
 }));""")
     assert (got["others1"], got["others5"], got["unknown"]) == (1, 1, None)    # 2, 3, 4 are not active; 6 lacks it
     assert got["activeToday"] is True and got["expired"] is False
-    assert "last active person" in got["warnLast"] and "could not be read" in got["warnUnknown"]
+    assert "last active person with the right to change catalog records" in got["warnLast"]
+    assert "could not be read" in got["warnUnknown"]
     assert got["noWarnOthers"] is None and got["noWarnOff"] is None and got["noWarnMemberships"] is None
     src = _src("people.js")
     assert "if (removed.length && !(await removeRightsAgreed(u, removed))) { say('Nothing has changed.'); return; }" in src

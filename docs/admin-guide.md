@@ -230,12 +230,12 @@ access; the sign-in identifier check (see *Binding sign-in to the provider's ide
 differs from it. Only a site administrator gives or removes a right, and each change is in the audit log, with
 who made it, whose right, which one, and the old and new values. A new account has none of the three.
 
-* **Right to change location records** (`can_manage_inventory_locations`) and **Right to change catalog records**
-  (`can_manage_compounds`) each go with a setting on **Security** (see below). A right matters only while its setting
-  is on: then only people with that right can change those records. It gives no other access. Before you remove the
+* **Location records** (`can_manage_inventory_locations`) and **Catalog records** (`can_manage_compounds`), the rights
+  to change those records, each go with the setting of the same name on **Security** (see below). A right matters only
+  while its setting is on: then only people with that right can change those records. It gives no other access. Before you remove the
   last active person's right while its setting is on, the screen warns that nobody will be able to change those
   records, and asks again. It warns too when it can't read how many people hold the right.
-* **Right to manage team memberships** (`can_manage_users2teams`). Adding a person to a team, or removing them from
+* **Team memberships** (`can_manage_users2teams`), the right to manage team memberships. Adding a person to a team, or removing them from
   one, is a site administrator's act, or the act of an administrator of that team who holds this right. A team
   administrator without it can still change a member's role, archive a membership or mark the team's owner, but
   can't add or remove people. The right never reaches a team its holder does not administer, and a person who
@@ -301,8 +301,8 @@ The Signature column says which applies, and names the certificate by the start 
 keeps the value the setup record gave it. **Session limits**: the idle limit and the total limit in minutes, with no maximum. **Save
 session limits** first says how many open sessions the change affects; confirm to apply it. The platform's own message
 explains a value it refuses. Then two settings under the heading Compatibility API, because they govern that API's inventory
-routes. When one is on, only a person with the matching right may change those records; the rights are given on
-**People**. Before you turn one on while no active person has its right, the screen warns that nobody will be able
+routes: **Location records** and **Catalog records**. When one is on, only a person with the right of the same name may
+change those records; the rights are given on **People**. Before you turn one on while no active person has its right, the screen warns that nobody will be able
 to change those records until someone is given the right, and asks again. It warns too when it can't read how many
 people hold the right. Under
 **Permissions**, six more:

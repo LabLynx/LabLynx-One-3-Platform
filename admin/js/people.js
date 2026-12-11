@@ -27,11 +27,11 @@ export const ownAccount = (u, session) => Boolean(session) && u.userid === sessi
 // first two goes with its Security setting, says so and links there; the names on screen are generic words, and each
 // control carries the published name in code.
 export const RIGHTS = [
-  { name: 'can_manage_inventory_locations', label: 'Right to change location records', setting: 'inventory_require_edit_rights',
-    hint: 'Matters only while the Security setting "Only a person with the matching right may change location records" is on. Then only people with this right can change location records. It gives no other access.' },
-  { name: 'can_manage_compounds', label: 'Right to change catalog records', setting: 'compounds_require_edit_rights',
-    hint: 'Matters only while the Security setting "Only a person with the matching right may change catalog records" is on. Then only people with this right can change catalog records. It gives no other access.' },
-  { name: 'can_manage_users2teams', label: 'Right to manage team memberships', setting: null,
+  { name: 'can_manage_inventory_locations', label: 'Location records', what: 'right to change location records', setting: 'inventory_require_edit_rights',
+    hint: 'The right to change location records. It matters only while the Location records setting on Security is on; then only people with this right can change them. It gives no other access.' },
+  { name: 'can_manage_compounds', label: 'Catalog records', what: 'right to change catalog records', setting: 'compounds_require_edit_rights',
+    hint: 'The right to change catalog records. It matters only while the Catalog records setting on Security is on; then only people with this right can change them. It gives no other access.' },
+  { name: 'can_manage_users2teams', label: 'Team memberships', what: 'right to manage team memberships', setting: null,
     hint: 'Lets a team administrator add people to the teams they administer and remove people from them. Without it, only a site administrator can. It does nothing for a person who administers no team, and gives no other access.' },
 ];
 
@@ -50,9 +50,9 @@ export function otherHolders(users, right, except, today) {
 // #110 R30 (6): the warning before the last active holder's right is removed while its setting is on. null: no warning.
 export function lastHolderWarning(right, settingOn, others) {
   if (!right.setting || !settingOn) return null;
-  if (others === null) return `Nobody may be left with the ${right.label.toLowerCase()}: the number of people who hold it could not be read. While its Security setting is on, nobody can change those records until a site administrator gives someone the right here.`;
+  if (others === null) return `Nobody may be left with the ${right.what}: the number of people who hold it could not be read. While its Security setting is on, nobody can change those records until a site administrator gives someone the right here.`;
   if (others > 0) return null;
-  return `This is the last active person with the ${right.label.toLowerCase()}. While its Security setting is on, nobody will be able to change those records until a site administrator gives someone the right here.`;
+  return `This is the last active person with the ${right.what}. While its Security setting is on, nobody will be able to change those records until a site administrator gives someone the right here.`;
 }
 
 // #110 R32 (Home 1380 q733, q734): what the organization ID and the team owner flag do on this platform.
@@ -234,7 +234,7 @@ export async function people(el, ctx = {}) {
         const back = await call('PATCH', at`/users/${u.userid}`, send);
         area.close();
         say(RIGHTS.some((r) => r.name in send)
-          ? `Saved. ${RIGHTS.map((r) => `${r.label}: ${back[r.name] ? 'given' : 'not given'}`).join('. ')}.` : 'Saved.');
+          ? `Saved. ${RIGHTS.map((r) => `The ${r.what}: ${back[r.name] ? 'given' : 'not given'}`).join('. ')}.` : 'Saved.');
         await load();
       });
     } }, h('h2', null, `Edit ${u.fullname}`), field('First name', first), field('Last name', last), field('Email', email),
@@ -244,7 +244,7 @@ export async function people(el, ctx = {}) {
     own ? h('p', { class: 'hint' }, 'Nobody can approve, refuse or set an end date for their own account.') : null,
     h('fieldset', null, h('legend', null, 'Rights'),
       RIGHTS.map((r, i) => field(r.label, boxes[i], r.hint)),
-      h('p', { class: 'hint' }, 'The first two rights go with their settings on ', h('a', { href: '#security' }, 'Security'), '.')),
+      h('p', { class: 'hint' }, 'Location records and Catalog records go with the settings of the same names on ', h('a', { href: '#security' }, 'Security'), '.')),
     h('div', { class: 'actions' }, save('Save'), button('Cancel', () => area.close()))));
   }
 
@@ -258,7 +258,7 @@ export async function people(el, ctx = {}) {
     for (const r of removed) {
       const on = conf ? ['1', 'true', 'yes', 'on'].includes(String(conf[r.setting]).toLowerCase()) : true;
       const words = lastHolderWarning(r, on, conf ? otherHolders(everyone, r.name, u.userid, today) : null);
-      if (words && !(await confirm({ title: `Remove the ${r.label.toLowerCase()}?`, text: words, action: 'Remove the right' }))) return false;
+      if (words && !(await confirm({ title: `Remove the ${r.what}?`, text: words, action: 'Remove the right' }))) return false;
     }
     return true;
   }

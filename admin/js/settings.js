@@ -46,9 +46,9 @@ const BASE_HINT = 'Off, no entry or item can be given this access. One that alre
 // turned approval on) is still shown and can be approved on People.
 const SECURITY_GROUPS = [
   ['Compatibility API', [
-    { name: 'inventory_require_edit_rights', label: 'Only a person with the matching right may change location records', kind: 'check' },
+    { name: 'inventory_require_edit_rights', label: 'Location records', kind: 'check', hint: 'On, only people with the right to change location records can change them. The right is given on People.' },
     // oap-vocabulary: begin compatibility-api - the setting's Compatibility API name, sent as it is and never shown
-    { name: 'compounds_require_edit_rights', label: 'Only a person with the matching right may change catalog records', kind: 'check' },
+    { name: 'compounds_require_edit_rights', label: 'Catalog records', kind: 'check', hint: 'On, only people with the right to change catalog records can change them. The right is given on People.' },
     // oap-vocabulary: end
   ]],
   ['Permissions', [
@@ -299,9 +299,9 @@ function limitsForm(conf) {
 export function noHolderWarning(settingName, holders) {
   const right = RIGHTS.find((r) => r.setting === settingName);
   if (!right || (holders !== null && holders > 0)) return null;
-  const how = holders === null ? 'The number of people with the matching right could not be read, so nobody may have it.'
-    : 'No active person has the matching right.';
-  return `${how} Turned on, nobody will be able to change those records until a site administrator gives someone the ${right.label.toLowerCase()} on People.`;
+  const how = holders === null ? `The number of people with the ${right.what} could not be read, so nobody may have it.`
+    : `No active person has the ${right.what}.`;
+  return `${how} Turned on, nobody will be able to change those records until a site administrator gives someone the ${right.what} on People.`;
 }
 
 export async function rightsSettingsAgreed(send, ask, people = () => call('GET', '/users?limit=-1')) {
