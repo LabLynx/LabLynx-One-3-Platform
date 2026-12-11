@@ -12,6 +12,8 @@
     python3 -I tools/restore_rehearsal.py --state DIR restore RUN       put the whole backup back and check it
     python3 -I tools/restore_rehearsal.py --state DIR resume            finish a restore that stopped
     python3 -I tools/restore_rehearsal.py --state DIR abandon           close a backup that never got its keys, starting nothing
+    python3 -I tools/restore_rehearsal.py --state DIR use-app-keys APP=SECRET ... --by NAME --why TEXT
+                                                                       move applications onto their own named key secrets
     python3 -I tools/restore_rehearsal.py --state DIR status
 
 Built only from the update procedure's proved parts (oap_host.stack_update): the same close (read_only on, maintenance
@@ -81,6 +83,18 @@ def folder_sums(folder):
 
 
 WRITE_LOCK_PREFIX = "write-lock-record/"
+
+
+APP_KEY_TARGET = "oap_api_key"         # where an application's service finds its key (oap_host/provisioner.py)
+APP_KEY_PREFIX = "app-key--"           # a kept application key: secrets/app-key--<its secret's own name>
+APP_SERVICE = re.compile(r"^oap-app-[a-z0-9][a-z0-9-]{0,60}$")
+APP_SECRET = re.compile(r"^oap-app-[a-z0-9][a-z0-9-]{0,60}-key-[0-9a-f]{12}$")
+
+
+def app_secret_names(sums):
+    """The applications' key secrets a backup kept, by their own names."""
+    return sorted(k.split("/", 1)[1][len(APP_KEY_PREFIX):] for k in sums
+                  if k.startswith("secrets/" + APP_KEY_PREFIX))
 
 
 def keys_only(sums):
@@ -223,6 +237,12 @@ class Rehearsal(SU.Update):
             why.append("%s is not finished; resume it first" % self.open_update())
         if not str(by or "").strip():
             why.append("the backup names nobody who made it")
+        # D.5062: a backup covers every installed application; one it doesn't name is refused before anything closes
+        if hasattr(self.d, "installed_apps"):
+            named = set((app_services or {}).values())
+            for svc in self.d.installed_apps():
+                if svc not in named:
+                    why.append("installed application %s is not in the backup: name it with --app" % svc)
         if why:
             for w in why:
                 self.log("refused: " + w)
@@ -248,7 +268,9 @@ class Rehearsal(SU.Update):
                 st["set"]["keys"] = self.d.keys_copy(run)
                 if not st["set"]["keys"]:
                     raise SU.StepFailed("keys", "no key was copied")
-                return {"keys": len(st["set"]["keys"])}
+                if hasattr(self.d, "app_keys"):
+                    st["set"]["app_keys"] = self.d.app_keys()          # D.5062: which secret each application ran on
+                return {"keys": len(st["set"]["keys"]), "app_keys": sorted(st["set"].get("app_keys") or {})}
             self.step(st, "backup:keys", keys)
         except SU.StepFailed as e:
             self.note(st, e.step, "failed", why=e.why)
@@ -305,8 +327,12 @@ class Rehearsal(SU.Update):
                "moved_by_itself": [t for t in tables if t in MOVES_BY_ITSELF],
                "counts_differ": sorted(k for k in set(counts) | set(s["counts"]) if counts.get(k) != s["counts"].get(k)),
                "folders": {}}
-        live = self.d.keys_now()
+        live = self._keys_now(s)
         out["keys"] = key_diff(keys_only(s["keys"]), keys_only(live))
+        if s.get("app_keys") and hasattr(self.d, "app_keys"):
+            now_keys = self.d.app_keys()
+            out["app_keys"] = {a: ("the backup's" if now_keys.get(a) == k else "another key")
+                               for a, k in sorted(s["app_keys"].items())}
         out["write_lock_record"] = key_diff(lock_only(s["keys"]), lock_only(live)) or "equal"
         for part in self.folders(plan):
             t = self.d.folder_step("folder-tree", part, image)
@@ -319,6 +345,7 @@ class Rehearsal(SU.Update):
         out["folders_moved_by_itself"] = sorted(p for p, v in out["folders"].items() if v != "equal" and p in apps
                                                 and p != "files")
         out["equal"] = (out["schema_equal"] and not out["tables_differ"] and not out["counts_differ"] and not out["keys"]
+                        and all(v == "the backup's" for v in (out.get("app_keys") or {}).values())
                         and all(v == "equal" or p in out["folders_moved_by_itself"] for p, v in out["folders"].items()))
         return out
 
@@ -350,7 +377,7 @@ class Rehearsal(SU.Update):
             if now.get(svc) != img:
                 why.append("%s runs %s, not the backup's %s: install the backup's version first" % (svc, now.get(svc), img))
         if not why:
-            missing = key_diff(keys_only(b["set"]["keys"]), keys_only(self.d.keys_now()))
+            missing = key_diff(keys_only(b["set"]["keys"]), keys_only(self._keys_now(b["set"])))
             if missing:
                 why.append("the keys are not the backup's (%s): run keys-restore first" % "; ".join(missing))
         if why:
@@ -370,6 +397,16 @@ class Rehearsal(SU.Update):
             fh.write("rehearsal:" + uid)
         try:
             self.close(st)
+            if (b["set"].get("app_keys") or {}) and hasattr(self.d, "use_app_keys"):
+                # D.5062: with everything stopped, each application's service onto the backup's key secret, so it
+                # starts again on the key the restored database knows
+                def app_keys():
+                    got = self.d.use_app_keys(b["set"]["app_keys"])
+                    bad = {a: w for a, w in got.items() if w not in ("moved", "already")}
+                    if bad:
+                        raise SU.StepFailed("app_keys", "; ".join("%s: %s" % x for x in sorted(bad.items())))
+                    return {"app_keys": got}
+                self.step(st, "app_keys", app_keys)
         except SU.StepFailed as e:
             self.note(st, e.step, "failed", why=e.why)
             st["why"] = e.why
@@ -377,6 +414,10 @@ class Rehearsal(SU.Update):
         st["phase"] = "rollback"
         self.save(st)
         return self._restore(st)
+
+    def _keys_now(self, s):
+        names = sorted(set(app_secret_names(s.get("keys") or {})) | {v for v in (s.get("app_keys") or {}).values() if v})
+        return self.d.keys_now(app_secrets=names) if names else self.d.keys_now()
 
     def _restore(self, st):
         code = self.rollback(st)
@@ -412,6 +453,41 @@ class Rehearsal(SU.Update):
             if v != "equal":
                 out["folders"][part] = self.d.folder_detail(part, parts[part]["name"])
         return out
+
+    def use_app_keys(self, pairs, by, why):
+        """D.5062 (2026-12-11): move each named application's service onto a named key secret that already exists (its
+        own: oap-app-<app>-key-<12 hex>), recorded with who and why. For an installation whose applications run on keys
+        its database doesn't know (a restore made before backups kept the applications' keys). Refused, and nothing
+        changed, while a run is open, for an application this server doesn't run, or for a secret that isn't that
+        application's own or doesn't exist."""
+        bad, want = [], {}
+        running = set(self.d.installed_apps()) if hasattr(self.d, "installed_apps") else None
+        if self.open_update():
+            bad.append("%s is not finished" % self.open_update())
+        if not str(by or "").strip() or not str(why or "").strip():
+            bad.append("name who does it and why")
+        for p in pairs or []:
+            short, eq, name = str(p).partition("=")
+            if not eq or short not in getattr(self.d, "apps", {}) or (running is not None and self.d.apps[short] not in running):
+                bad.append("%r does not name an application this server runs" % p)
+            elif not APP_SECRET.match(name) or not name.startswith("oap-app-%s-key-" % short):
+                bad.append("%s is not %s's own key secret" % (name, short))
+            elif not self.d._present_name("secret", name):
+                bad.append("secret %s does not exist" % name)
+            else:
+                want[short] = name
+        if bad or not want:
+            for w in bad or ["no application named"]:
+                self.log("refused: " + w)
+            return 2
+        got = {a: w for a, w in self.d.use_app_keys(want).items() if a in want}
+        ok = all(w in ("moved", "already") for w in got.values())
+        row = {"at": SU._now(), "kind": "app-keys", "result": "done" if ok else "failed", "by": by, "why": why,
+               "app_keys": got}
+        with open(os.path.join(self.root, "records.jsonl"), "a") as fh:
+            fh.write(json.dumps(row, sort_keys=True) + "\n")
+        self.log("app-keys %s" % json.dumps(got, sort_keys=True))
+        return 0 if ok else 1
 
     def abandon(self):
         """Close a backup that stopped before its keys were copied, WITHOUT starting anything (5.7, 2026-12-11).
@@ -580,7 +656,52 @@ class SwarmKeysDriver(SU.SwarmDriver):
     def _present(self, kind, name):
         return self.sh(kind, "inspect", "%s_%s" % (self.stack, name), check=False).returncode == 0
 
-    def _copy_into(self, run):
+    # D.5062 (5.7, 2026-12-11): every installed application, and each one's key secret
+    def _present_name(self, kind, name):
+        return self.sh(kind, "inspect", name, check=False).returncode == 0
+
+    def installed_apps(self):
+        """The applications installed on this server: their services (oap-app-<app>, made outside the stack)."""
+        out = self.sh("service", "ls", "--filter", "name=oap-app-", "--format", "{{.Name}}").stdout.split()
+        return sorted(n for n in out if APP_SERVICE.match(n))
+
+    def _app_secret_of(self, service):
+        spec = json.loads(self.sh("service", "inspect", service).stdout)[0]["Spec"]
+        for x in spec["TaskTemplate"]["ContainerSpec"].get("Secrets") or []:
+            if (x.get("File") or {}).get("Name") == APP_KEY_TARGET:
+                return x["SecretName"], x["File"]
+        return None, None
+
+    def app_keys(self):
+        """{application: the key secret its service mounts now}, for the applications the plan names."""
+        return {short: self._app_secret_of(svc)[0] for short, svc in sorted(self.apps.items())}
+
+    def use_app_keys(self, want):
+        """Each named application's service onto the backup's key secret, its other settings as they are; what was done
+        for each, in words. Only the key's secret changes (the Host has no command that brings an application back on a
+        restored key, and it owns the service, so this is the smallest change)."""
+        out = {}
+        for short, svc in sorted(self.apps.items()):
+            name = (want or {}).get(short)
+            if not name:
+                out[short] = "not in the backup"
+                continue
+            cur, f = self._app_secret_of(svc)
+            if cur == name:
+                out[short] = "already"
+                continue
+            if not APP_SECRET.match(name) or not self._present_name("secret", name):
+                out[short] = "the backup's key secret %s is missing" % name
+                continue
+            f = f or {"UID": "10001", "GID": "10001", "Mode": 0o400}
+            add = "source=%s,target=%s,uid=%s,gid=%s,mode=0%o" % (name, APP_KEY_TARGET, f.get("UID", "10001"),
+                                                                 f.get("GID", "10001"), int(f.get("Mode", 0o400)))
+            argv = ["service", "update", "--detach=false"] + (["--secret-rm", cur] if cur else []) + ["--secret-add", add, svc]
+            self.sh(*argv)
+            out[short] = "moved"
+        return out
+
+    def _copy_into(self, run, app_secrets=None):
         d = self._keys_dir(run, fresh=True)
         for sub in ("secrets", "configs", "write-lock-record"):
             os.makedirs(os.path.join(d, sub), mode=0o700)
@@ -593,6 +714,13 @@ class SwarmKeysDriver(SU.SwarmDriver):
         present = [s for s in self.SECRETS if self._present("secret", s)]
         for s in present:
             flags += ["--secret", "source=%s_%s,target=%s,uid=10001,gid=10001,mode=0400" % (self.stack, s, s)]
+        # D.5062: each application's key secret, under its own name (the ones the services mount, or, after a
+        # reinstall, the backup's by name)
+        names = app_secrets if app_secrets is not None else [n for n in self.app_keys().values() if n]
+        for n in sorted(set(names)):
+            if APP_SECRET.match(n) and self._present_name("secret", n):
+                flags += ["--secret", "source=%s,target=%s%s,uid=10001,gid=10001,mode=0400" % (n, APP_KEY_PREFIX, n)]
+                present.append(APP_KEY_PREFIX + n)
         script = ("import os,shutil,sys\nd=os.path.join('/srv/keys',sys.argv[1],'secrets')\n"
                   "for n in sys.argv[2:]:\n    shutil.copyfile('/run/secrets/'+n,os.path.join(d,n))\n"
                   "    os.chmod(os.path.join(d,n),0o400)\n")
@@ -636,8 +764,8 @@ class SwarmKeysDriver(SU.SwarmDriver):
     def keys_copy(self, run):
         return folder_sums(self._copy_into(run))
 
-    def keys_now(self):
-        d = self._copy_into(".now")
+    def keys_now(self, app_secrets=None):
+        d = self._copy_into(".now", app_secrets)
         try:
             return folder_sums(d)
         finally:
@@ -652,11 +780,15 @@ class SwarmKeysDriver(SU.SwarmDriver):
         if bad:
             out["refused"].append("the kept copy is not the backup's: " + "; ".join(bad))
             return out
-        now = self.keys_now()
+        now = self.keys_now(app_secrets=app_secret_names(want))
         for rel in sorted(want):
             kind, _, name = rel.partition("/")
             if rel in now:
                 (out["kept"] if now[rel] == want[rel] else out["refused"]).append(rel)
+                continue
+            if kind == "secrets" and name.startswith(APP_KEY_PREFIX):
+                self.sh("secret", "create", name[len(APP_KEY_PREFIX):], os.path.join(d, rel))
+                out["created"].append(rel)
                 continue
             if kind in ("secrets", "configs"):
                 self.sh(kind[:-1], "create", "%s_%s" % (self.stack, name), os.path.join(d, rel))
@@ -692,6 +824,10 @@ def main(argv=None):
     r.add_argument("--by", required=True)
     sub.add_parser("resume")
     sub.add_parser("abandon")
+    k = sub.add_parser("use-app-keys")
+    k.add_argument("pairs", nargs="+")
+    k.add_argument("--by", required=True)
+    k.add_argument("--why", required=True)
     sub.add_parser("status")
     a = ap.parse_args(argv)
     # D.4859: the first line, before anything can wait (stderr: status prints JSON on stdout)
@@ -701,6 +837,10 @@ def main(argv=None):
         print(json.dumps(Rehearsal(None, a.state).status(), indent=1, sort_keys=True))
         return 0
     try:
+        if a.cmd == "use-app-keys":
+            shorts = sorted({p.partition("=")[0] for p in a.pairs if re.match(r"^[a-z][a-z0-9-]{0,40}=", p)})
+            u = Rehearsal(SwarmKeysDriver(a.stack, apps={x: "oap-app-" + x for x in shorts}), a.state)
+            return u.use_app_keys(a.pairs, a.by, a.why)
         if a.cmd == "backup":
             folders, volumes, services = _apps(a.app)
         else:
