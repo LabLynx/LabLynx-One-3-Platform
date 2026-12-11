@@ -9,6 +9,7 @@ press was refused. admin/js/firstsignin.js decides each row's control, proved he
 prove it uses it, and no longer decides on first_sign_in alone."""
 import json
 import os
+import re
 import shutil
 import subprocess
 
@@ -51,6 +52,6 @@ def test_each_row_offers_only_what_the_rule_allows():
 
 def test_the_providers_screen_uses_it():
     src = _src("providers.js")
-    assert "import { firstAction } from './firstsignin.js';" in src
+    assert re.search(r"import \{ firstAction(, \w+)* \} from './firstsignin\.js';", src)
     assert "firstAction(p, rows) === 'stop'" in src and "firstAction(p, rows) === 'use'" in src
     assert "p.first_sign_in\n          ? rowButton('Stop using" not in src     # the old, rule-blind choice

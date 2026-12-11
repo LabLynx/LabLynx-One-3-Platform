@@ -5,7 +5,7 @@ import { at, call } from './api.js';
 import { attempt, button, confirm, dateText, rowButton, field, formArea, h, save, say, table } from './ui.js';
 import { configForm } from './settings.js';
 import { shown } from './teampick.js';
-import { firstAction } from './firstsignin.js';
+import { firstAction, leaving } from './firstsignin.js';
 
 const ATTRIBUTES = [['email_attr', 'Email attribute'], ['fname_attr', 'First name attribute'], ['lname_attr', 'Last name attribute'], ['team_attr', 'Team attribute']];
 
@@ -145,8 +145,21 @@ export async function providers(el) {
     });
   }
 
+  let rows = [];
+
+  // #110 R24 (2): before the provider named for first sign-ins is turned off or removed, say who could not sign in,
+  // and when two or more providers stay enabled require one of them, sent in the same request. false: cancelled.
+  async function successor(p, title, action) {
+    const note = leaving(p, rows);
+    if (!note) return { to: null };
+    const yes = await confirm({ title, text: note.text, action,
+      choose: note.choose.length ? { label: 'Provider for first sign-ins', options: note.choose } : undefined });
+    if (!yes) return false;
+    return { to: note.choose.length ? Number(yes.choice) : note.to, asked: true };
+  }
+
   async function load() {
-    const rows = await call('GET', '/idps');
+    rows = await call('GET', '/idps');
     const columns = [
       { title: 'Name', cell: (p) => p.name },
       { title: 'Entity ID', cell: (p) => p.entityid },
@@ -164,10 +177,12 @@ export async function providers(el) {
   }
 
   async function remove(p) {
-    const yes = await confirm({ title: 'Remove this provider?', text: `Nobody can sign in through ${p.name} afterwards.`, action: 'Remove' });
+    const next = await successor(p, `Remove ${p.name}?`, 'Remove');
+    if (!next) return;
+    const yes = next.asked || await confirm({ title: 'Remove this provider?', text: `Nobody can sign in through ${p.name} afterwards.`, action: 'Remove' });
     if (!yes) return;
     await attempt(async () => {
-      await call('DELETE', at`/idps/${p.id}`);
+      await call('DELETE', at`/idps/${p.id}` + (next.to ? at`?first_sign_in_to=${next.to}` : ''));
       say(`${p.name} is removed.`);
       await load();
     });
@@ -193,6 +208,11 @@ export async function providers(el) {
         if (cert.value.trim()) send.certs = [{ x509: cert.value.trim(), purpose: 0 }];
         if (!p || enabled.checked !== Boolean(p.enabled)) send.enabled = enabled.checked ? 1 : 0;
         if (p && !Object.keys(send).length) { area.close(); return; }
+        if (p && send.enabled === 0) {          // turning off the provider named for first sign-ins (#110 R24 (2))
+          const next = await successor(p, `Turn off ${p.name}?`, 'Turn off');
+          if (!next) return;
+          if (next.to) send.first_sign_in_to = next.to;
+        }
         if (p) await call('PATCH', at`/idps/${p.id}`, send);
         else await call('POST', '/idps', send);
         area.close();
