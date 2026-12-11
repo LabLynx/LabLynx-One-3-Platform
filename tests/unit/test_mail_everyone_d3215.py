@@ -90,6 +90,18 @@ def test_read_only_refuses_it(client, world, pool):
     assert _outbox(pool) == [] and _audit(pool) == []
 
 
+def test_the_write_lock_refuses_it(client, world, pool, cfg):
+    from conftest import open_write_lock
+    from oap import writelock
+    open_write_lock(cfg, "now")
+    try:
+        r = client.post(URL, json=dict(BODY, confirm_recipients=len(ACTIVE)), headers=world.h("sys"))
+        assert r.status_code == 403 and writelock.LOCKED_MESSAGE in r.text, r.text
+    finally:
+        open_write_lock(cfg)
+    assert _outbox(pool) == [] and _audit(pool) == []
+
+
 def test_no_mail_server_refuses_it(client, world, pool):
     with pool.tx() as tx:
         tx.run("UPDATE oap.site_config SET value = '' WHERE name = 'smtp_address'")
