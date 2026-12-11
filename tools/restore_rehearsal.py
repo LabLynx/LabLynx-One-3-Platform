@@ -7,6 +7,7 @@
 
     python3 -I tools/restore_rehearsal.py --state DIR backup RUN [--app SHORT=SERVICE:VOLUME ...] [--by NAME]
     python3 -I tools/restore_rehearsal.py --state DIR compare RUN       read-only: what differs from the backup now
+    python3 -I tools/restore_rehearsal.py --state DIR explain RUN       read-only: the columns and files behind each difference
     python3 -I tools/restore_rehearsal.py --state DIR keys-restore RUN  put back missing keys from the kept copy
     python3 -I tools/restore_rehearsal.py --state DIR restore RUN       put the whole backup back and check it
     python3 -I tools/restore_rehearsal.py --state DIR resume            finish a restore that stopped
@@ -54,7 +55,10 @@ NOTICE = ("LabLynx.One is being backed up or restored. This is planned downtime:
 # them; the restore's own comparison (rb:restore:db) is made with everything stopped and counts every table and the
 # schema, which is the proof that a restore matches its backup.
 ABANDON_REASON = "abandoned: the installation was replaced after the backup (wipe and reinstall); nothing to put back"
-MOVES_BY_ITSELF = ("job_schedules", "jobs", "write_lock", "audit_events", "audit_checkpoints", "site_config")
+MOVES_BY_ITSELF = ("job_schedules", "jobs", "write_lock", "audit_events", "audit_checkpoints", "site_config",
+                   # 5.7 r57-b4-2 (2026-12-11, step 1.2): every use of a key sets its last_used_at
+                   # (oap/auth/apikeys.py), and the Host reports each application it starts (oap/packages/record.py)
+                   "api_keys", "host_reports")
 
 
 def _sha(path):
@@ -100,6 +104,87 @@ def key_diff(want, got):
         elif want[k] != got[k]:
             out.append("%s differs" % k)
     return out
+
+
+SKIP_DIRS = (".oap-restore-staging", ".oap-restore-aside")   # oap/update_set.py's tree() leaves these out
+TABLE = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
+
+
+def copy_rows(text, cols=None):
+    """PostgreSQL COPY text (with its `COPY t (cols) FROM stdin;` line when it is pg_restore's) as (columns,
+    {first column's value: [every field]}). Used only to name what differs; no value leaves this module."""
+    rows = {}
+    for line in text.splitlines():
+        if line.startswith("COPY ") and cols is None:
+            cols = [c.strip().strip('"') for c in line[line.index("(") + 1:line.rindex(")")].split(",")]
+            continue
+        if line == "\\." or not line or line.startswith(("--", "SET ", "SELECT ")):
+            continue
+        f = line.split("\t")
+        if cols is not None and len(f) == len(cols):
+            rows[f[0]] = f
+    return cols or [], rows
+
+
+def column_diff(cols, before, after):
+    """Which columns differ in rows both sides hold (how many rows each), and how many rows were added or gone."""
+    changed = {}
+    for k in set(before) & set(after):
+        for i, c in enumerate(cols):
+            if before[k][i] != after[k][i]:
+                changed[c] = changed.get(c, 0) + 1
+    return {"columns": changed, "rows_added": len(set(after) - set(before)), "rows_gone": len(set(before) - set(after)),
+            "rows": len(set(before) | set(after))}
+
+
+def _entries_of_folder(folder):
+    out = {}
+    for here, dirs, files in os.walk(folder, followlinks=False):
+        if os.path.relpath(here, folder) == ".":
+            dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+        for name in dirs + files:
+            path = os.path.join(here, name)
+            rel = os.path.normpath(os.path.relpath(path, folder))
+            st = os.lstat(path)
+            mode = st.st_mode & 0o7777
+            if os.path.islink(path):
+                out[rel] = ("l", mode, 0, os.readlink(path))
+            elif os.path.isdir(path):
+                out[rel] = ("d", mode, 0, "")
+            else:
+                out[rel] = ("f", mode, st.st_size, _sha(path))
+    return out
+
+
+def _entries_of_archive(path):
+    import tarfile
+    out = {}
+    with tarfile.open(path, "r:") as tf:
+        for m in tf:
+            rel = os.path.normpath(m.name)
+            if m.isdir():
+                out[rel] = ("d", m.mode & 0o7777, 0, "")
+            elif m.issym():
+                out[rel] = ("l", m.mode & 0o7777, 0, m.linkname)
+            else:
+                h = hashlib.sha256()
+                fh = tf.extractfile(m)
+                for chunk in iter(lambda: fh.read(1 << 20), b""):
+                    h.update(chunk)
+                out[rel] = ("f", m.mode & 0o7777, m.size, h.hexdigest())
+    return out
+
+
+def file_diff(archive, folder):
+    """The files a backed-up folder part holds against the live folder: added, gone, and for each changed one which of
+    kind, mode, size and contents changed. Folders count only when their own kind or mode changed."""
+    a, b = _entries_of_archive(archive), _entries_of_folder(folder)
+    changed = {}
+    for rel in sorted(set(a) & set(b)):
+        what = [n for n, x, y in zip(("kind", "mode", "size", "contents"), a[rel], b[rel]) if x != y]
+        if what:
+            changed[rel] = what
+    return {"added": sorted(set(b) - set(a)), "gone": sorted(set(a) - set(b)), "changed": changed}
 
 
 class Rehearsal(SU.Update):
@@ -215,8 +300,15 @@ class Rehearsal(SU.Update):
         for part in self.folders(plan):
             t = self.d.folder_step("folder-tree", part, image)
             out["folders"][part] = "equal" if t["tree_sha256"] == s["parts"][part]["tree_sha256"] else "differs"
+        # 5.7 r57-b4-2 (2026-12-11, step 1.2): an application's own data folder is written by the running application
+        # (its log database, its license check-in), so a compare made while it runs names it apart, as it names the
+        # tables above. The file store is always counted. The restore's own checks, made with everything stopped,
+        # count every folder.
+        apps = set(plan.get("app_services") or {})
+        out["folders_moved_by_itself"] = sorted(p for p, v in out["folders"].items() if v != "equal" and p in apps
+                                                and p != "files")
         out["equal"] = (out["schema_equal"] and not out["tables_differ"] and not out["counts_differ"] and not out["keys"]
-                        and all(v == "equal" for v in out["folders"].values()))
+                        and all(v == "equal" or p in out["folders_moved_by_itself"] for p, v in out["folders"].items()))
         return out
 
     # ------------------------------------------------------------------------------------------------- keys
@@ -290,6 +382,25 @@ class Rehearsal(SU.Update):
         if st.get("set", {}).get("keys"):
             return self.reopen_as_was(st)
         return self.start_as_was(st)
+
+    def explain(self, run):
+        """What each difference a compare finds IS (5.7 step 1.2): for every table that differs, counted or named apart,
+        the columns that differ and the rows added or gone; for every folder part that differs, the files added, gone
+        or changed and what changed in each. Read only; column names, counts and file names, never a value."""
+        b = self.kept(run)
+        got = self.compare(run)
+        parts = b["set"]["parts"]
+        tables = sorted(set(got["tables_differ"]) | set(got["moved_by_itself"]))
+        bad = [t for t in tables if not TABLE.match(t)]
+        if bad:
+            raise SU.Refused("not a table name: %s" % bad)
+        out = {"run": run, "compare": got, "tables": {}, "folders": {}}
+        if tables:
+            out["tables"] = self.d.table_detail(parts["db"]["name"], tables, self.d.running().get("api"))
+        for part, v in sorted(got["folders"].items()):
+            if v != "equal":
+                out["folders"][part] = self.d.folder_detail(part, parts[part]["name"])
+        return out
 
     def abandon(self):
         """Close a backup that stopped before its keys were copied, WITHOUT starting anything (5.7, 2026-12-11).
@@ -377,6 +488,65 @@ class SwarmKeysDriver(SU.SwarmDriver):
             if len(parts) >= 2 and parts[0] == full:
                 return parts[1]
         return "missing"
+
+    # 5.7 step 1.2 (2026-12-11): restore explain. The table rows come from a one-off task of the API image (the
+    # platform's own reach to its database, as every platform step has it): the backup's rows from the dump with
+    # pg_restore, the live rows with psql COPY, the same columns in the same order, written into the update tool's
+    # shared folder (the platform account's and root's alone), compared here and removed at once. Nothing is printed.
+    EXPLAIN_SCRIPT = (
+        "import os,subprocess,sys\n"
+        "from oap import db, settings\n"
+        "p=settings.load().db_params()\n"
+        "reach,env=db.pg_tool(p)\n"
+        "dump=os.path.join('/var/lib/oap-backups','dumps',sys.argv[1])\n"
+        "out='/var/lib/oap-update-shared'\n"
+        "for t in sys.argv[2:]:\n"
+        "    s=subprocess.run(['pg_restore','--file=-','--data-only','--schema=oap','--table='+t,dump],"
+        "capture_output=True,text=True,check=True).stdout\n"
+        "    head=[l for l in s.splitlines() if l.startswith('COPY ')]\n"
+        "    if not head: raise SystemExit('the dump holds no rows block for '+t)\n"
+        "    cols=head[0][head[0].index('(')+1:head[0].rindex(')')]\n"
+        "    l=subprocess.run(['psql','--no-psqlrc','--quiet','--set=ON_ERROR_STOP=1','-c',"
+        "'COPY (SELECT %s FROM oap.%s) TO STDOUT'%(cols,t)]+reach+['--dbname='+p['database']],"
+        "env=env,capture_output=True,text=True,check=True).stdout\n"
+        "    open(os.path.join(out,t+'.backup'),'w').write(s)\n"
+        "    open(os.path.join(out,t+'.live'),'w').write(l)\n")
+
+    def table_detail(self, dump, tables, image):
+        if not RUN_ID.match(str(dump)) or any(not TABLE.match(t) for t in tables):
+            raise SU.Refused("explain takes a dump name and table names")
+        shared = self.mountpoint("shared")
+        for f in os.listdir(shared):
+            os.unlink(os.path.join(shared, f))
+        try:
+            code = self.task(image, ["python", "-c", self.EXPLAIN_SCRIPT, dump] + list(tables))
+            if code != 0:
+                tail = (getattr(self, "last_task_log", "") or "").strip()
+                raise SU.StepFailed("explain", "the rows task ended with exit %d%s" % (code, (": " + tail[-400:]) if tail else ""))
+            out = {}
+            for t in tables:
+                with open(os.path.join(shared, t + ".backup")) as fh:
+                    cols, before = copy_rows(fh.read())
+                with open(os.path.join(shared, t + ".live")) as fh:
+                    _c, after = copy_rows(fh.read(), cols)
+                out[t] = column_diff(cols, before, after)
+            return out
+        finally:
+            for f in os.listdir(shared):
+                os.unlink(os.path.join(shared, f))
+
+    def folder_detail(self, part, archive):
+        if not RUN_ID.match(str(archive)):
+            raise SU.Refused("explain takes an archive name")
+        arc = os.path.join(self.mountpoint("sets"), "dumps", archive)
+        if part == "files":
+            live = os.path.join(self.sh("volume", "inspect", "-f", "{{.Mountpoint}}", self.volumes["files"]).stdout.strip(),
+                                "files")
+        elif part in self.volumes and part not in ("db", "routes", "sets", "shared", "write_lock_record", "keys"):
+            live = self.sh("volume", "inspect", "-f", "{{.Mountpoint}}", self.volumes[part]).stdout.strip()
+        else:
+            raise SU.Refused("the plan names no volume for the folder part %s" % part)
+        return file_diff(arc, live)
 
     def _keys_dir(self, run, fresh=False):
         if self.sh("volume", "inspect", self.volumes["keys"], check=False).returncode != 0:
@@ -504,7 +674,7 @@ def main(argv=None):
     b.add_argument("run")
     b.add_argument("--app", action="append")
     b.add_argument("--by", required=True)
-    for name in ("compare", "keys-restore"):
+    for name in ("compare", "keys-restore", "explain"):
         sub.add_parser(name).add_argument("run")
     r = sub.add_parser("restore")
     r.add_argument("run")
@@ -534,6 +704,9 @@ def main(argv=None):
             got = u.compare(a.run)
             print(json.dumps(got, indent=1, sort_keys=True))
             return 0 if got["equal"] else 1
+        if a.cmd == "explain":
+            print(json.dumps(u.explain(a.run), sort_keys=True))     # one line: the poll shows the log's last 60
+            return 0
         if a.cmd == "keys-restore":
             got = u.keys_restore(a.run)
             print(json.dumps(got, indent=1, sort_keys=True))
