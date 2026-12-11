@@ -110,7 +110,7 @@ def _export_pdf(monkeypatch, files, store, limit_mb):
     seen = {}
     monkeypatch.setattr(render, "wants_attached_pdfs", lambda tx, p: True)
     monkeypatch.setattr(render.fstore, "for_settings", lambda cfg: store)
-    monkeypatch.setattr(render, "to_pdf", lambda recs, title, archival, attached: seen.setdefault("a", attached) and b"%PDF")
+    monkeypatch.setattr(render, "to_pdf", lambda recs, title, archival, attached, tz=None: seen.setdefault("a", attached) and b"%PDF")
     rec = {"id": 1, "_rid": 1, "_kind": "experiments", "title": "F-003", "type": "experiments"}
     render.render(_Tx({1: files}), types.SimpleNamespace(export_max_mb=limit_mb), None, None, [1], "pdf",
                   "https://r2.test", recs=[rec])

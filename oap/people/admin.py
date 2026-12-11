@@ -65,7 +65,8 @@ MEMBERSHIP_TARGETS = frozenset(("is_admin", "is_owner", "is_archived"))
 # to GET /users/me carries (observed at the API, 2026-10-28).
 PREF_NAMES = frozenset(("limit_nb", "orderby", "sort", "lang", "always_show_owned", "append_pdfs", "cjk_fonts",
                         "disable_shortcuts", "display_mode", "entrypoint", "inc_files_pdf", "scheduler_layout",
-                        "show_weekends", "theme_variant", "uploads_layout", "use_isodate", "use_markdown"))
+                        "show_weekends", "theme_variant", "uploads_layout", "use_isodate", "use_markdown",
+                        "time_zone"))       # D.5152: the person's own time zone, an IANA name; blank or null clears it
 PREF_PREFIXES = ("scope_", "sc_", "notif_", "pdf_")
 PREF_INT = frozenset(("limit_nb",))
 # Task 713: a person's limit_nb stops where 2.x's does. 2.x keeps it in users.limit_nb, an unsigned
@@ -435,7 +436,16 @@ def patch_user(tx, p, actor, user, body):
         elif k in PREF_NAMES or k.startswith(PREF_PREFIXES) or k in (row["prefs"] or {}):
             if not is_self:
                 raise errors.forbidden("Only the person can change their preferences.")
-            if k in PREF_INT and v is None:
+            if k == "time_zone":
+                try:
+                    z = timefmt.valid_zone(v)
+                except ValueError:
+                    raise errors.bad("Incorrect value for time_zone: a time zone name such as America/Chicago")
+                if z is None:
+                    cleared.add(k)          # blank or null: back to the installation's time zone
+                else:
+                    prefs[k] = z
+            elif k in PREF_INT and v is None:
                 cleared.add(k)              # null removes the preference, so the list goes back to having no limit
             elif k in PREF_INT:
                 prefs[k] = limit_nb(v)

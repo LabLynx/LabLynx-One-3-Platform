@@ -248,8 +248,14 @@ def _attachment_note(entry):
     return said if said == ARCHIVAL_NOTE else "not added to this PDF: %s" % said
 
 
-def to_pdf(recs, title, archival=False, attached=None):
-    """The records' PDF. attached (attached_pdfs) puts each attached PDF's pages after its record's own pages."""
+def to_pdf(recs, title, archival=False, attached=None, tz=None):
+    """The records' PDF. attached (attached_pdfs) puts each attached PDF's pages after its record's own pages.
+    tz: the zone of the person it is made for (timefmt.viewer_zone, D.5152); every time is shown in it, with the zone
+    named. Without it, the installation's."""
+    tz = tz or timefmt.zone()
+
+    def at(v):
+        return timefmt.shown(v, tz, seconds=True) if v not in (None, "") else v
     doc = pdf.Document(title=title, subject="LabLynx OAP record export", archival=archival)
     math = _main_text_math(recs)
     plan = []                          # (own pages before the inserted ones, [PDF bytes, ...]) per record
@@ -263,6 +269,8 @@ def to_pdf(recs, title, archival=False, attached=None):
                            ("Custom id", "custom_id"), ("Unique id", "elabid"), ("Created", "created_at"),
                            ("Last change", "modified_at"), ("Locked", "locked"), ("Rating", "rating")):
             v = r.get(key)
+            if key in ("created_at", "modified_at"):
+                v = at(v)
             if key == "tags" and v:
                 v = ", ".join(v.split("|"))
             doc.field(label, "" if v is None else v)
@@ -304,12 +312,12 @@ def to_pdf(recs, title, archival=False, attached=None):
         if r.get("comments"):
             doc.subheading("Comments")
             for cm in r["comments"]:
-                doc.paragraph("%s, %s: %s" % (cm.get("fullname"), cm.get("created_at"), cm.get("comment")))
+                doc.paragraph("%s, %s: %s" % (cm.get("fullname"), at(cm.get("created_at")), cm.get("comment")))
         if r.get("changelog"):
             doc.subheading("Change history")
             for e in r["changelog"]:
                 # lxnum-123: begin (an identifier changed with a reason: Entry Numbering, held from a Platform release)
-                doc.paragraph("%s  %s  %s: %s%s%s" % (e.get("created_at"), e.get("fullname") or "", e.get("target") or "",
+                doc.paragraph("%s  %s  %s: %s%s%s" % (at(e.get("created_at")), e.get("fullname") or "", e.get("target") or "",
                                                       e.get("content") or "",
                                                       " (was %s)" % e["old_value"] if e.get("reason") and e.get("old_value") else "",
                                                       " - reason: %s" % e["reason"] if e.get("reason") else ""),
@@ -403,7 +411,7 @@ def chunks(fh):
         fh.close()
 
 
-def to_zip(tx, store, recs, title, archival=False, attached=None, out=None, with_attached=False):
+def to_zip(tx, store, recs, title, archival=False, attached=None, out=None, with_attached=False, tz=None):
     """The ZIP (ZIP-A when archival). Written into `out` (a file) when given, and `out` returned; otherwise its bytes.
     with_attached reads each record's attached PDFs for that record alone, as its PDF is made (F-003)."""
     target = out if out is not None else io.BytesIO()
@@ -413,7 +421,7 @@ def to_zip(tx, store, recs, title, archival=False, attached=None, out=None, with
             folder = _folder(r)
             mine = attached if attached is not None else (attached_pdfs(tx, store, [r], archival) if with_attached else None)
             z.writestr("%s/%s-LabLynx_OAP-%s.pdf" % (folder, stamp, "PDFA" if archival else "PDF"),
-                       to_pdf([r], r.get("title") or title, archival, mine))
+                       to_pdf([r], r.get("title") or title, archival, mine, tz))
             del mine
             z.writestr("%s/export.json" % folder, json.dumps(_public(r), ensure_ascii=False, indent=1))
             seen = set()
@@ -487,11 +495,13 @@ def render(tx, cfg, p, kind, ids, fmt, base_url, single=False, changelog=True, r
         check_pdf_size(recs)
         attached = attached_pdfs(tx, fstore.for_settings(cfg), recs, fmt == "pdfa", pdf_attached_mb(cfg)) \
             if wants_attached_pdfs(tx, p) else None
-        data = to_pdf(recs, recs[0].get("title") if single and recs else "Export", fmt == "pdfa", attached)
+        data = to_pdf(recs, recs[0].get("title") if single and recs else "Export", fmt == "pdfa", attached,
+                      timefmt.viewer_zone(tx, p))
     elif fmt in ("zip", "zipa"):
         check_size(tx, cfg, recs)
         store = fstore.for_settings(cfg)
-        data = _archive(store, to_file, lambda out: to_zip(tx, store, recs, base, fmt == "zipa", out=out,
+        tz = timefmt.viewer_zone(tx, p)          # D.5152: each record's PDF shows the person's time zone
+        data = _archive(store, to_file, lambda out: to_zip(tx, store, recs, base, fmt == "zipa", out=out, tz=tz,
                                                            with_attached=wants_attached_pdfs(tx, p)))
     else:   # eln
         packed = with_linked(tx, p, recs, base_url, changelog=changelog)
