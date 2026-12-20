@@ -80,18 +80,31 @@ def test_grouped_count_is_not_slower_than_reading_the_records(client, world, poo
                    "VALUES (:k, :id, :e, :t, :o, :o, :ti, :ra, 1, :cr, 20)", k=kind.id, id=900000 + n, e="gc-%d" % n,
                    t=world.teams["A"], o=world.users["bob"], ti="T%d" % n, ra=n % 5 + 1, cr=30 if n < 1000 else 10)
     body = {"from": "entries", "group_by": ["rating"], "aggregates": ["count"], "where": [{"field": "title", "op": "like", "value": "T%"}], "limit": 10000}
-    t0 = time.perf_counter()
-    for _ in range(5):
+    read_body = {"from": "entries", "select": ["id", "rating"], "order_by": ["id"], "limit": 10000,
+                 "where": [{"field": "title", "op": "like", "value": "T%"}]}
+
+    def grouped_once():
+        t0 = time.perf_counter()
         d = client.post(Q, json=body, headers=world.h("alice")).json()
-    grouped_s = (time.perf_counter() - t0) / 5
-    t0 = time.perf_counter()
-    for _ in range(5):
-        rows = client.post(Q, json={"from": "entries", "select": ["id", "rating"], "order_by": ["id"], "limit": 10000,
-                                    "where": [{"field": "title", "op": "like", "value": "T%"}]}, headers=world.h("alice")).json()["rows"]
+        return time.perf_counter() - t0, d
+
+    def read_once():
+        t0 = time.perf_counter()
+        rows = client.post(Q, json=read_body, headers=world.h("alice")).json()["rows"]
         counted = {}
         for _id, ra in rows:
             counted[ra] = counted.get(ra, 0) + 1
-    read_s = (time.perf_counter() - t0) / 5
+        return time.perf_counter() - t0, counted
+
+    # Each way is timed by its fastest of seven rounds, the two taken in turn after one warm-up each, so a busy server
+    # slows both alike instead of whichever ran second (the timing alone failed about one run in three on a loaded host,
+    # line 5.Z 2026-12-20). The claim is unchanged: the grouped count is faster than reading the records and counting.
+    grouped_once(), read_once()
+    grouped_s = read_s = float("inf")
+    for _ in range(7):
+        g, d = grouped_once()
+        r, counted = read_once()
+        grouped_s, read_s = min(grouped_s, g), min(read_s, r)
     assert {r[0]: r[1] for r in d["rows"]} == counted and sum(counted.values()) == 1000
     print("TIMING grouped %.4fs, read-and-count %.4fs" % (grouped_s, read_s))
     assert grouped_s < read_s
