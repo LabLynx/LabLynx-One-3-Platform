@@ -85,6 +85,7 @@ def folder_sums(folder):
 WRITE_LOCK_PREFIX = "write-lock-record/"
 
 
+HOST_PARTS = ("host-state", "host-app-settings")   # D.5062: the Host's state and its applications' key and settings files
 APP_KEY_TARGET = "oap_api_key"         # where an application's service finds its key (oap_host/provisioner.py)
 APP_KEY_PREFIX = "app-key--"           # a kept application key: secrets/app-key--<its secret's own name>
 APP_SERVICE = re.compile(r"^oap-app-[a-z0-9][a-z0-9-]{0,60}$")
@@ -143,9 +144,11 @@ def copy_rows(text, cols=None):
 # Tables whose first column is a NAME that may be shown (a setting's name; never a secret): explain lists their keys
 # added, gone and changed. Every other table shows column names and counts only.
 NAMED_KEYS = ("site_config",)
+# Tables whose added rows are shown by these columns only (a refused try holds no secret: oap/audit/refused.py).
+SHOWN_COLUMNS = {"refused_tries": ("minute", "who_kind", "who_ref", "route", "kind", "n")}
 
 
-def column_diff(cols, before, after, named=False):
+def column_diff(cols, before, after, named=False, shown=()):
     """Which columns differ in rows both sides hold (how many rows each), and how many rows were added or gone; with
     NAMED, also which keys (first column) were added, gone or changed, and the columns changed in each."""
     changed, per_key = {}, {}
@@ -156,6 +159,9 @@ def column_diff(cols, before, after, named=False):
                 per_key.setdefault(k, []).append(c)
     out = {"columns": changed, "rows_added": len(set(after) - set(before)), "rows_gone": len(set(before) - set(after)),
            "rows": len(set(before) | set(after))}
+    if shown:
+        idx = [(c, cols.index(c)) for c in shown if c in cols]
+        out["added"] = [{c: after[k][i] for c, i in idx} for k in sorted(set(after) - set(before))][:50]
     if named:
         out.update(keys_added=sorted(set(after) - set(before)), keys_gone=sorted(set(before) - set(after)),
                    keys_changed={k: sorted(v) for k, v in sorted(per_key.items())})
@@ -251,9 +257,7 @@ class Rehearsal(SU.Update):
         if "api" not in now:
             self.log("refused: the API is not running, so the platform's own steps cannot run")
             return 2
-        plan = {"update_id": run, "kind": "backup", "approved_by": by, "downtime_notice": notice,
-                "from": {"version": "installed", "images": now}, "to": {"version": "installed", "images": now},
-                "folders": list(folders), "volumes": volumes or {}, "app_services": app_services or {}}
+        plan = self.backup_plan(run, by, folders, volumes, app_services, now, notice)
         os.makedirs(os.path.join(self.root, "rehearsals"), mode=0o700, exist_ok=True)
         os.makedirs(self.folder(run), mode=0o700)
         st = {"plan": plan, "fingerprint": SU.plan_fingerprint(plan), "phase": "close", "done": [], "started": SU._now()}
@@ -277,6 +281,19 @@ class Rehearsal(SU.Update):
             st["why"] = e.why
             return self.start_as_was(st)
         return self.reopen_as_was(st)
+
+    def backup_plan(self, run, by, folders, volumes, app_services, now, notice=NOTICE):
+        """The backup's plan. D.5062 (5.7, 2026-12-11): it also covers the Host's own parts (its state and each
+        application's key and settings files), so a restore gives the Host back the keys the restored database knows;
+        without them the Host put Core back on the reinstall's key as it started (r57-b4-3-restore-1, 05:34:45 UTC)."""
+        folders, volumes = list(folders), dict(volumes or {})
+        for part in getattr(self.d, "HOST_PARTS", ()):
+            if part not in folders:
+                folders.append(part)
+                volumes[part] = self.d.volumes[part]
+        return {"update_id": run, "kind": "backup", "approved_by": by, "downtime_notice": notice,
+                "from": {"version": "installed", "images": now}, "to": {"version": "installed", "images": now},
+                "folders": folders, "volumes": volumes, "app_services": app_services or {}}
 
     def reopen_as_was(self, st):
         plan = st["plan"]
@@ -341,7 +358,7 @@ class Rehearsal(SU.Update):
         # (its log database, its license check-in), so a compare made while it runs names it apart, as it names the
         # tables above. The file store is always counted. The restore's own checks, made with everything stopped,
         # count every folder.
-        apps = set(plan.get("app_services") or {})
+        apps = set(plan.get("app_services") or {}) | set(HOST_PARTS)          # the Host writes its own parts as it runs
         out["folders_moved_by_itself"] = sorted(p for p, v in out["folders"].items() if v != "equal" and p in apps
                                                 and p != "files")
         out["equal"] = (out["schema_equal"] and not out["tables_differ"] and not out["counts_differ"] and not out["keys"]
@@ -560,10 +577,13 @@ class SwarmKeysDriver(SU.SwarmDriver):
                "oap_secret_key", "oap_saml_key", "host_api_key", "host_provisioner_key", "unit_master_key",
                "core_write_lock")
     CONFIGS = ("db_tls_crt", "db_tls_ca")
+    HOST_PARTS = HOST_PARTS
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
         self.volumes.setdefault("keys", "%s_restore-keys" % self.stack)
+        for part in self.HOST_PARTS:
+            self.volumes.setdefault(part, "%s_%s" % (self.stack, part))
 
     def replicas(self, name):
         """The service's replicas as `service ls` shows them ("1/1"), read only; its own line, matched by exact name
@@ -616,7 +636,7 @@ class SwarmKeysDriver(SU.SwarmDriver):
                     cols, before = copy_rows(fh.read())
                 with open(os.path.join(shared, t + ".live")) as fh:
                     _c, after = copy_rows(fh.read(), cols)
-                out[t] = column_diff(cols, before, after, named=t in NAMED_KEYS)
+                out[t] = column_diff(cols, before, after, named=t in NAMED_KEYS, shown=SHOWN_COLUMNS.get(t, ()))
             return out
         finally:
             for f in os.listdir(shared):

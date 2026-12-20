@@ -161,3 +161,17 @@ def test_settings_rows_are_named_by_their_setting_name_and_no_other_table_is():
     plain = RR.column_diff(cols, b, RR.copy_rows(after, cols)[1])
     assert "keys_gone" not in plain
     assert RR.NAMED_KEYS == ("site_config",)
+
+
+def test_refused_tries_added_are_shown_by_who_route_and_kind_only():
+    """5.7 r57-b4-4 (2026-12-11): a compare named refused_tries with 8 rows added and the API logged no refused key;
+    which refusals they are is needed, and a refused try holds no secret (oap/audit/refused.py): who, the route's
+    template, the kind, the minute and the count are shown, nothing else."""
+    before = ("COPY oap.refused_tries (id, batch_id, minute, who_kind, who_ref, route, kind, team_id, n, first_at, last_at, "
+              "overflow, saved_at) FROM stdin;\n1\t1\t2026-12-11 06:00:00+00\tkey\t3\t/api/v2/x\tclosed_route\t\\N\t1\ta\tb\tf\tc\n\\.\n")
+    after = ("1\t1\t2026-12-11 06:00:00+00\tkey\t3\t/api/v2/x\tclosed_route\t\\N\t1\ta\tb\tf\tc\n"
+             "2\t2\t2026-12-11 06:21:00+00\tsource\t10.0.7.5\t/api/v2/y\tunknown_credential\t\\N\t4\ta\tb\tf\tc\n")
+    cols, b = RR.copy_rows(before)
+    got = RR.column_diff(cols, b, RR.copy_rows(after, cols)[1], shown=RR.SHOWN_COLUMNS["refused_tries"])
+    assert got["added"] == [{"minute": "2026-12-11 06:21:00+00", "who_kind": "source", "who_ref": "10.0.7.5",
+                             "route": "/api/v2/y", "kind": "unknown_credential", "n": "4"}]
