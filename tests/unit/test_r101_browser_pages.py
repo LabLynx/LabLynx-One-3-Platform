@@ -125,10 +125,14 @@ def test_r101_every_page_type_meets_the_policy_in_a_real_browser(client):
 
         admin = os.path.join(HERE, "admin")
         admin_policy = _conf_policy("build/admin/admin.conf")
-        for rel in ("index.html", "app.css", "js/main.js", "js/api.js", "js/applications.js", "js/audit.js", "js/jobs.js",
-                    "js/keys.js", "js/overview.js", "js/people.js", "js/providers.js", "js/settings.js", "js/teams.js",
-                    "js/ui.js", "vendor/icons.svg"):
-            kind = {"html": "text/html", "css": "text/css", "js": "text/javascript", "svg": "image/svg+xml"}[rel.rsplit(".", 1)[1]]
+        # D.4212: every file Admin ships, read from its folder, never a typed list (a list left out firstsignin.js,
+        # setupstatus.js and teampick.js, so main.js's imports failed and the page stayed on "Loading.")
+        kinds = {"html": "text/html", "css": "text/css", "js": "text/javascript", "svg": "image/svg+xml"}
+        shipped = sorted(os.path.relpath(os.path.join(d, f), admin) for d, _s, fs in os.walk(admin) for f in fs
+                         if f.rsplit(".", 1)[-1] in kinds)
+        assert "js/main.js" in shipped and "index.html" in shipped, shipped
+        for rel in shipped:
+            kind = kinds[rel.rsplit(".", 1)[1]]
             with open(os.path.join(admin, rel), encoding="utf-8") as fh:
                 site.add("/admin/" + rel if rel != "index.html" else "/admin/", fh.read(), {"Content-Type": kind, "Content-Security-Policy": admin_policy})
         sample = os.path.join(HERE, "host", "sample", "browser")
