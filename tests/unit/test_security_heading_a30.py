@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
-"""Work list D.5211, #110 A30 (R17, R21): the Security screen's heading for the two inventory settings reads 'LabLynx OAP
+"""Work list D.5211 and D.5213, #110 A30 (R17, R21): the Security screen's heading for the two inventory settings reads 'LabLynx OAP
 API', and neither the Admin program's screen text nor the admin guide calls LabLynx OAP's API a compatibility API or a
 mirror. Code names, API paths and comments are not screen text and are not counted. A planted 'Compatibility API'
 heading on the Security screen and a planted 'mirror' sentence in the guide each fail the search."""
@@ -9,7 +9,8 @@ import re
 
 HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 JS = os.path.join(HERE, "admin", "js")
-GUIDE = os.path.join(HERE, "docs", "admin-guide.md")
+DOCS = os.path.join(HERE, "docs")
+GUIDE = os.path.join(DOCS, "admin-guide.md")
 WORDS = re.compile(r"compatibility api|\bmirror(ed|s)?\b|compatible with", re.I)
 
 
@@ -34,6 +35,11 @@ def guide_findings(text):
     return [line for line in text.splitlines() if WORDS.search(line)]
 
 
+def _manuals():
+    """Every manual in docs/ (D.5213: the glossary and the application guide are manuals too, not only the admin guide)."""
+    return {f: open(os.path.join(DOCS, f), encoding="utf-8").read() for f in sorted(os.listdir(DOCS)) if f.endswith(".md")}
+
+
 def _sources():
     return {f: open(os.path.join(JS, f), encoding="utf-8").read() for f in os.listdir(JS) if f.endswith(".js")}
 
@@ -47,6 +53,18 @@ def test_the_security_heading_reads_lablynx_oap_api():
 def test_no_screen_text_and_no_guide_sentence_calls_the_api_a_compatibility_api_or_a_mirror():
     assert screen_findings(_sources()) == []
     assert guide_findings(open(GUIDE, encoding="utf-8").read()) == []
+
+
+def test_no_manual_in_docs_calls_the_api_a_compatibility_api_or_says_it_is_compatible():
+    manuals = _manuals()
+    assert {"admin-guide.md", "glossary.md", "application-guide.md"} <= set(manuals)
+    found = [(name, line) for name, text in manuals.items() for line in guide_findings(text)]
+    assert found == []
+
+
+def test_planted_a_compatibility_api_entry_in_the_glossary_fails():
+    text = _manuals()["glossary.md"] + "\n**Compatibility API.** LabLynx.One is compatible with ELN data sources.\n"
+    assert guide_findings(text)
 
 
 def test_planted_a_compatibility_api_heading_on_security_fails():

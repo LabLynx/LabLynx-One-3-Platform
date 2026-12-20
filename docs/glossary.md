@@ -13,9 +13,8 @@ older names for it; both are retired (Charter Article 4.3).
 **LabLynx.One.** LabLynx's proprietary product. It runs on top of LabLynx OAP and reaches it only
 through its API. The product name is LabLynx.One.
 
-**Compatibility API.** LabLynx's own API, kept stable so that integrations and scripts written for
-LabLynx.One 2.x keep working on 3.x. LabLynx.One is compatible with ELN data sources, including the ELN
-Consortium's .eln format.
+**LabLynx OAP API.** LabLynx OAP's own API, kept stable so that integrations and scripts written for it
+keep working from one release to the next. LabLynx.One reaches LabLynx OAP only through this API.
 
 ---
 

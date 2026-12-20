@@ -38,7 +38,7 @@ loses it.
 
 | Permission | What it opens |
 |---|---|
-| `api:entries.read`, `api:entries.write`, `api:items.read`, `api:items.write`, `api:templates.read`, `api:templates.write` | Records, at the Compatibility API's paths such as `/api/v2/experiments` and `/api/v2/items`, for a person you act for (below), for a job, or for a site-wide key |
+| `api:entries.read`, `api:entries.write`, `api:items.read`, `api:items.write`, `api:templates.read`, `api:templates.write` | Records, at the LabLynx OAP API's paths such as `/api/v2/experiments` and `/api/v2/items`, for a person you act for (below), for a job, or for a site-wide key |
 | `api:identity.read` | Asking who is signed in |
 | `api:teams.read` | The team reads: `GET /api/v2/teams` and a team's statuses, categories and groups |
 | `api:uploads.read` | A record's attachments, beside the read permission of the record's kind. Adding one needs the kind's write permission: there is no `api:uploads.write` |
