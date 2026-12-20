@@ -771,6 +771,28 @@ def test_the_relay_dials_the_address_it_checked_and_resolves_once(relay):
     assert status == 200 and echo.resolved == ["api.outside.test"] and echo.dialed == [(PUBLIC_IP, 443)]
 
 
+def _own_outside_addresses():
+    """This machine's own addresses other than the loopback. The host name is tried first; when it does not resolve (a
+    sandbox with no name service), each network interface's address is read instead. A machine with only the loopback
+    has no outside address, so there is nothing more to try."""
+    found = set()
+    try:
+        found.add(socket.gethostbyname(socket.gethostname()))
+    except OSError:
+        import fcntl
+        import struct
+        for _index, ifname in socket.if_nameindex():
+            probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                raw = fcntl.ioctl(probe.fileno(), 0x8915, struct.pack("256s", ifname[:15].encode()))  # SIOCGIFADDR
+                found.add(socket.inet_ntoa(raw[20:24]))
+            except OSError:
+                pass
+            finally:
+                probe.close()
+    return sorted(a for a in found if not a.startswith("127."))
+
+
 def test_the_relay_listens_on_the_loopback_alone(tmp_path):
     from oap_host.relay import Relay
     path = str(tmp_path / "relay.json")
@@ -780,8 +802,7 @@ def test_the_relay_listens_on_the_loopback_alone(tmp_path):
         port = server.serve()
         with socket.create_connection(("127.0.0.1", port), timeout=1):
             pass
-        name = socket.gethostbyname(socket.gethostname())
-        if not name.startswith("127."):
+        for name in _own_outside_addresses():
             with pytest.raises(OSError):
                 socket.create_connection((name, port), timeout=1)
     finally:

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 LabLynx, Inc.
 # TARGETS: none (a recording stand-in for the engine command and stand-in drivers; nothing is run on any server)
-"""D.5062 (5.7 step 4.10 on lablynxone-test, 2026-12-11): after a restore onto a reinstall, the Notebook's key was
+"""D.5062 (5.7 step 4.10 on lablynxone-test, 2026-12-11): after a restore onto a reinstall, the Worklog's key was
 "no such key". The backup had named only Core (--app lablynx-one), and an application's key lives in a Swarm secret
 its service mounts (oap-app-<app>-key-<12 hex>, target oap_api_key), which the backup did not keep; the reinstall made
 new keys, and the restored database knows only the backup's.
@@ -29,8 +29,8 @@ RR = _iu.module_from_spec(_spec)
 _spec.loader.exec_module(RR)
 
 ENGINE = "do" + "cker"
-OLD = {"lablynx-one": "oap-app-lablynx-one-key-aaaaaaaaaaaa", "notebook": "oap-app-notebook-key-bbbbbbbbbbbb"}
-NEW = {"lablynx-one": "oap-app-lablynx-one-key-cccccccccccc", "notebook": "oap-app-notebook-key-dddddddddddd"}
+OLD = {"lablynx-one": "oap-app-lablynx-one-key-aaaaaaaaaaaa", "worklog": "oap-app-worklog-key-bbbbbbbbbbbb"}
+NEW = {"lablynx-one": "oap-app-lablynx-one-key-cccccccccccc", "worklog": "oap-app-worklog-key-dddddddddddd"}
 
 
 class _R:
@@ -103,7 +103,7 @@ def driver(tmp, mounted=OLD, secrets=None, apps=None):
 # ------------------------------------------------------------------------------------- every installed application
 def test_the_installed_applications_are_read_from_the_running_services(tmp_path):
     d, _ = driver(tmp_path)
-    assert d.installed_apps() == ["oap-app-lablynx-one", "oap-app-notebook"]
+    assert d.installed_apps() == ["oap-app-lablynx-one", "oap-app-worklog"]
 
 
 class Plain:
@@ -120,7 +120,7 @@ class Plain:
 
 
 def test_planted_fault_an_installed_application_left_out_is_refused_before_anything_is_closed(tmp_path):
-    u = RR.Rehearsal(Plain(["oap-app-lablynx-one", "oap-app-notebook"]), str(tmp_path))
+    u = RR.Rehearsal(Plain(["oap-app-lablynx-one", "oap-app-worklog"]), str(tmp_path))
     code = u.backup_run("rx-1", "t", ["lablynx-one"], {"lablynx-one": "oap-app-lablynx-one-data"},
                         {"lablynx-one": "oap-app-lablynx-one"})
     assert code == 2
@@ -132,43 +132,43 @@ def test_planted_fault_an_installed_application_left_out_is_refused_before_anyth
 def test_each_applications_key_secret_is_kept_under_its_own_name(tmp_path):
     d, eng = driver(tmp_path)
     sums = d.keys_copy("rb1")
-    assert "secrets/app-key--" + OLD["notebook"] in sums and "secrets/app-key--" + OLD["lablynx-one"] in sums
+    assert "secrets/app-key--" + OLD["worklog"] in sums and "secrets/app-key--" + OLD["lablynx-one"] in sums
     create = [c for c in eng.calls if c[:2] == ["service", "create"]][0]
-    assert "source=%s,target=app-key--%s,uid=10001,gid=10001,mode=0400" % (OLD["notebook"], OLD["notebook"]) in create
+    assert "source=%s,target=app-key--%s,uid=10001,gid=10001,mode=0400" % (OLD["worklog"], OLD["worklog"]) in create
     assert d.app_keys() == OLD
 
 
 def test_after_a_reinstall_the_backups_key_secrets_are_read_by_name_and_made_again_when_missing(tmp_path):
     d, eng = driver(tmp_path)
     want = d.keys_copy("rb1")
-    # the reinstall: the services mount new secrets; the backup's notebook secret is gone, Core's is still there
+    # the reinstall: the services mount new secrets; the backup's worklog secret is gone, Core's is still there
     eng.mounted = dict(NEW)
     eng.secrets = set(NEW.values()) | {OLD["lablynx-one"]}
     now = d.keys_now(app_secrets=list(OLD.values()))
-    assert ("secrets/app-key--" + OLD["lablynx-one"]) in now and ("secrets/app-key--" + OLD["notebook"]) not in now
+    assert ("secrets/app-key--" + OLD["lablynx-one"]) in now and ("secrets/app-key--" + OLD["worklog"]) not in now
     got = d.keys_put_back("rb1", want)
-    assert got["created"] == ["secrets/app-key--" + OLD["notebook"]] and not got["refused"]
-    assert OLD["notebook"] in eng.secrets
-    assert ["secret", "create", OLD["notebook"]] == [c[:3] for c in eng.calls if c[:2] == ["secret", "create"]][-1]
+    assert got["created"] == ["secrets/app-key--" + OLD["worklog"]] and not got["refused"]
+    assert OLD["worklog"] in eng.secrets
+    assert ["secret", "create", OLD["worklog"]] == [c[:3] for c in eng.calls if c[:2] == ["secret", "create"]][-1]
 
 
 def test_each_application_is_moved_onto_the_backups_key_and_compare_says_so(tmp_path):
     d, eng = driver(tmp_path, mounted=NEW, secrets=set(NEW.values()) | set(OLD.values()))
     assert d.app_keys() == NEW
     moved = d.use_app_keys(OLD)
-    assert moved == {"lablynx-one": "moved", "notebook": "moved"}
+    assert moved == {"lablynx-one": "moved", "worklog": "moved"}
     up = [c for c in eng.calls if c[:2] == ["service", "update"]]
     assert all("--secret-rm" in c and "--detach=false" in c for c in up)
-    assert "source=%s,target=oap_api_key,uid=10001,gid=10001,mode=0400" % OLD["notebook"] in up[-1]
+    assert "source=%s,target=oap_api_key,uid=10001,gid=10001,mode=0400" % OLD["worklog"] in up[-1]
     assert d.app_keys() == OLD
-    assert d.use_app_keys(OLD) == {"lablynx-one": "already", "notebook": "already"}
+    assert d.use_app_keys(OLD) == {"lablynx-one": "already", "worklog": "already"}
 
 
 def test_an_application_with_no_key_in_the_backup_is_named_not_guessed(tmp_path):
     d, _ = driver(tmp_path, mounted=NEW, secrets=set(NEW.values()))
     got = d.use_app_keys({"lablynx-one": OLD["lablynx-one"]})
     assert got == {"lablynx-one": "the backup's key secret %s is missing" % OLD["lablynx-one"],
-                   "notebook": "not in the backup"}
+                   "worklog": "not in the backup"}
 
 
 class Now:
@@ -217,16 +217,16 @@ def test_use_app_keys_moves_named_applications_onto_named_existing_key_secrets(t
     d, eng = driver(tmp_path, mounted=NEW, secrets=set(NEW.values()) | set(OLD.values()))
     root = str(tmp_path / "state")
     u = RR.Rehearsal(d, root)
-    assert u.use_app_keys(["notebook=" + OLD["notebook"], "lablynx-one=" + OLD["lablynx-one"]], "t", "why") == 0
+    assert u.use_app_keys(["worklog=" + OLD["worklog"], "lablynx-one=" + OLD["lablynx-one"]], "t", "why") == 0
     assert d.app_keys() == OLD
     with open(os.path.join(root, "records.jsonl")) as fh:
         row = json.loads(fh.readlines()[-1])
     assert row["kind"] == "app-keys" and row["result"] == "done" and row["by"] == "t" and row["why"] == "why"
-    assert row["app_keys"] == {"lablynx-one": "moved", "notebook": "moved"}
+    assert row["app_keys"] == {"lablynx-one": "moved", "worklog": "moved"}
 
 
-@pytest.mark.parametrize("arg", ["notebook=oap-app-notebook-key-eeeeeeeeeeee", "notebook=lablynxone_oap_pepper",
-                                 "notebook", "other=" + OLD["notebook"]])
+@pytest.mark.parametrize("arg", ["worklog=oap-app-worklog-key-eeeeeeeeeeee", "worklog=lablynxone_oap_pepper",
+                                 "worklog", "other=" + OLD["worklog"]])
 def test_use_app_keys_refuses_a_missing_or_foreign_secret_or_an_unknown_application(tmp_path, arg):
     d, eng = driver(tmp_path, mounted=NEW, secrets=set(NEW.values()) | set(OLD.values()))
     u = RR.Rehearsal(d, str(tmp_path / "state"))
@@ -241,7 +241,7 @@ def test_use_app_keys_refuses_while_a_run_is_open(tmp_path):
     os.makedirs(root)
     with open(os.path.join(root, "open"), "w") as fh:
         fh.write("rehearsal:r1")
-    assert RR.Rehearsal(d, root).use_app_keys(["notebook=" + OLD["notebook"]], "t", "why") == 2
+    assert RR.Rehearsal(d, root).use_app_keys(["worklog=" + OLD["worklog"]], "t", "why") == 2
     assert d.app_keys() == NEW
 
 
@@ -263,9 +263,9 @@ class HostParts(Plain):
 
 
 def test_a_backup_covers_the_hosts_parts_so_a_restore_brings_back_the_hosts_keys(tmp_path):
-    u = RR.Rehearsal(HostParts(["oap-app-notebook"]), str(tmp_path))
-    plan = u.backup_plan("rx-1", "t", ["notebook"], {"notebook": "oap-app-notebook-data"}, {"notebook": "oap-app-notebook"},
+    u = RR.Rehearsal(HostParts(["oap-app-worklog"]), str(tmp_path))
+    plan = u.backup_plan("rx-1", "t", ["worklog"], {"worklog": "oap-app-worklog-data"}, {"worklog": "oap-app-worklog"},
                          {"api": "img"})
-    assert plan["folders"] == ["notebook", "host-state", "host-app-settings"]
+    assert plan["folders"] == ["worklog", "host-state", "host-app-settings"]
     assert plan["volumes"]["host-state"] == "lablynxone_host-state"
     assert plan["volumes"]["host-app-settings"] == "lablynxone_host-app-settings"

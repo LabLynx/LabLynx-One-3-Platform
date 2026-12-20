@@ -14,7 +14,7 @@ import stack_update_world  # noqa: F401  (puts host/ on the path)
 from oap_host import stack_update as SU
 
 IMAGES = {s: "img-" + s for s in ("api", "worker", "backup", "backup-nightly", "host", "relay", "admin", "alerts", "db",
-                                  "front", "lablynx-one", "notebook")}
+                                  "front", "lablynx-one", "worklog")}
 
 
 class D:
@@ -57,7 +57,7 @@ def test_after_a_backup_the_relay_and_the_host_start_before_any_application(tmp_
     u = SU.Update(D(), str(tmp_path))
     start = u.start_list({"from": {"images": dict(IMAGES)}})
     assert start[:3] == ["api", "relay", "host"], start
-    for app in ("lablynx-one", "notebook"):
+    for app in ("lablynx-one", "worklog"):
         assert start.index("relay") < start.index(app)
 
 
