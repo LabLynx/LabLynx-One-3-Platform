@@ -6,7 +6,8 @@
 """ONE SAFE UPDATE PROCEDURE for the lablynxone stack (#111 R11, R12, R13, R14, R26, R45, R67 (4), R68; #103 R44, R90 (e);
 release change C24: every update has planned downtime, and the first release is put only on new installations).
 
-    python3 -m oap_host.stack_update --state DIR [--driver swarm --stack NAME] --records DIR --publishers FILE run PLAN.json
+    python3 -m oap_host.stack_update --state DIR [--driver swarm --stack NAME] [--host-config FILE] run PLAN.json
+    python3 -m oap_host.stack_update --state DIR [...] --rehearsal --records DIR --publishers FILE run PLAN.json
     python3 -m oap_host.stack_update --state DIR [--driver ...] resume        carry on, or undo, after a restart
     python3 -m oap_host.stack_update --state DIR status                       where it is, and every step so far
     python3 -m oap_host.stack_update --state DIR sets                         the complete backup sets kept (R68 (9), (11))
@@ -1404,6 +1405,45 @@ class SwarmDriver:
         print("ALERT: " + text, file=sys.stderr)
 
 
+HOST_CONFIG = "/etc/oap-host/host.json"
+
+
+def host_records(host_config):
+    """(records folder, publishers file) that the Host itself names in its host.json (D.4784): records_dir (default
+    etc/oap-host/records) and publishers_file, each relative to the root the host.json sits under (<root>/etc/oap-host/)."""
+    with open(host_config, encoding="utf-8") as fh:
+        conf = json.load(fh)
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(host_config))))
+    if not conf.get("publishers_file"):
+        raise Refused("the Host's %s names no publishers_file" % host_config)
+
+    def at(v):
+        return v if os.path.isabs(v) else os.path.join(root, v)
+    return at(conf.get("records_dir") or "etc/oap-host/records"), at(conf["publishers_file"])
+
+
+def choose_records(records, publishers, host_config=HOST_CONFIG, rehearsal=False):
+    """D.4784 (6.2 note on P62-01): the sealed-records check reads the HOST'S OWN records folder and publishers file,
+    from its host.json, so a root operator cannot point an update at another folder by an argument. --records and
+    --publishers may only repeat the Host's own; any other folder is refused unless --rehearsal says the run is a
+    rehearsal (5.6's records folders, D.4762/D.4783), which must then name both."""
+    if rehearsal:
+        if not records or not publishers:
+            raise Refused("a rehearsal names its records folder and publishers file (--records, --publishers)")
+        return records, publishers
+    try:
+        own = host_records(host_config)
+    except (OSError, ValueError) as e:
+        raise Refused("the Host's own sealed records cannot be read from %s (%s); an update reads only those, and another "
+                      "folder is for a rehearsal (--rehearsal)" % (host_config, e))
+    if records is None and publishers is None:
+        return own
+    if (os.path.realpath(records or ""), os.path.realpath(publishers or "")) != tuple(os.path.realpath(p) for p in own):
+        raise Refused("an update reads only the Host's own sealed records folder and publishers file (%s, %s, from %s); "
+                      "another folder is for a rehearsal (--rehearsal)" % (own[0], own[1], host_config))
+    return own
+
+
 def main(argv=None):
     # D.4859: the first line, before anything can wait, on stderr so a command that prints JSON keeps its stdout clean
     print("%s tool start stack_update %s" % (_now(), " ".join((argv if argv is not None else sys.argv[1:])[-3:])),
@@ -1414,6 +1454,10 @@ def main(argv=None):
     ap.add_argument("--stack", default="lablynxone")
     ap.add_argument("--records", help="the Host's sealed records folder (6.2 review P62-01; the Host's records_dir)")
     ap.add_argument("--publishers", help="the Host's publishers file, which names who may seal records")
+    ap.add_argument("--host-config", default=HOST_CONFIG,
+                    help="the Host's host.json, whose records_dir and publishers_file the update reads (D.4784)")
+    ap.add_argument("--rehearsal", action="store_true",
+                    help="a rehearsal: --records and --publishers name a rehearsal folder, not the Host's own (D.4784)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run")
     r.add_argument("plan")
@@ -1450,8 +1494,11 @@ def main(argv=None):
         elif a.cmd in ("goback-preview", "goback"):
             plan = bare.old_set(a.set)["plan"]
         p = plan if isinstance(plan, dict) else {}
-        driver = SwarmDriver(a.stack, volumes=p.get("volumes"), apps=p.get("app_services"), records=a.records,
-                             publishers=a.publishers)
+        records, publishers = (a.records, a.publishers)
+        if a.cmd in ("run", "resume"):
+            records, publishers = choose_records(a.records, a.publishers, a.host_config, a.rehearsal)
+        driver = SwarmDriver(a.stack, volumes=p.get("volumes"), apps=p.get("app_services"), records=records,
+                             publishers=publishers)
     except Refused as e:
         print("refused: %s" % e)
         return 2
