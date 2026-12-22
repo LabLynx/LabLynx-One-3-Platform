@@ -340,7 +340,7 @@ def set_write_policy(tx, p, actor, body):
 def write_policy(tx, p):
     ro = read_only_on(tx)
     can = bool(p.can_write and (not ro or p.write_exempt))
-    banner = ("LabLynx.One 3.x on the LabLynx.One Platform: changes made here stay in 3.x" if can
-              else "LabLynx.One 3.x on the LabLynx.One Platform: read-only preview")
+    # PLT-103-R44 (v48, John Jones 2026-12-16): a banner only where the person cannot write
+    banner = "" if can else "LabLynx.One 3.x on the LabLynx.One Platform: read-only preview"
     note = tx.val("SELECT value FROM oap.site_config WHERE name = 'write_policy_note' AND NOT is_secret") or None
     return {"read_only": 1 if ro else 0, "banner": banner, "caller_can_write": 1 if can else 0, "note": note}
