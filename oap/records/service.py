@@ -326,7 +326,8 @@ def list_records(tx, p, kind, q, as_text=False, saved_metas=None):
         private_links.prime(tx, p, metas, cache)
         if saved_metas is not None:
             saved_metas.extend(metas)
-        rows = [private_links.redact_answer(tx, p, r, cache) if r.get("metadata") is not None else r for r in rows]
+        rows = [private_links.redact_answer(tx, p, r, cache, meta=m if isinstance(m, dict) else None)
+                if r.get("metadata") is not None else r for r, m in zip(rows, metas)]
     return rows
 
 

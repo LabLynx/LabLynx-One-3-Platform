@@ -167,11 +167,13 @@ def redact_history(tx, p, meta, entries, cache=None):
     return out
 
 
-def redact_answer(tx, p, out, cache=None):
-    """A record answer's metadata and metadata_decoded, as this reader may see them, and its history."""
+def redact_answer(tx, p, out, cache=None, meta=None):
+    """A record answer's metadata and metadata_decoded, as this reader may see them, and its history. meta: the answer's
+    metadata already decoded by the caller (a list decodes each row once, D.5696)."""
     if out.get("metadata") is None and out.get("metadata_decoded") is None:
         return out
-    meta = out.get("metadata_decoded")
+    if meta is None:
+        meta = out.get("metadata_decoded")
     if meta is None:
         try:
             meta = json.loads(out["metadata"])
