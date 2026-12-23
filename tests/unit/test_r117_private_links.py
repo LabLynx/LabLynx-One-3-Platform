@@ -403,3 +403,37 @@ def test_a_batch_read_checks_its_linked_records_together_not_one_by_one(client, 
             for rid, _item in opened:
                 assert got[rid]["Strength"]["value"] == "250"
         assert not (set(one_by_one) & linked), (fields, sorted(set(one_by_one) & linked))
+
+
+# ------------------------------------------- a full list is written as text by the database (D.5710)
+def test_a_full_list_as_text_equals_the_list_read_row_by_row_for_every_reader(client, world, pool, monkeypatch):
+    """D.5710: a full list (full=1) is now written as text by the database, as a plain list is. Its answer must equal,
+    row for row and value for value, what the earlier path (each row read and shaped in Python) answers: for every
+    reader, with a value copied from a record one reader can't open (R117), and text outside ASCII and decimals."""
+    from oap.records import service as S
+    secret = _id(client.post("/api/v2/items", json={"title": "R117 d5710 secret", "canread": json.dumps({"base": 10})},
+                             headers=world.h("bea")))
+    mine = _id(client.post("/api/v2/items", json={"title": "R117 d5710 open"}, headers=world.h("alice")))
+    _experiment(client, world, pool, secret)
+    plain = _experiment(client, world, pool, mine)
+    with pool.tx() as tx:
+        tx.run("UPDATE oap.records SET body = :b WHERE kind_id = 1 AND id = :i", b="<p>Résumé 測試 \"q\" 0.10</p>", i=plain)
+    assert client.post("/api/v2/experiments", json={"title": "D5710 no metadata ü"}, headers=world.h("alice")).status_code == 201
+    real = S.list_records
+
+    def as_rows(tx, p, kind, q, as_text=False, **k):
+        return real(tx, p, kind, q, as_text=False, **k)
+    for who in ("alice", "bob", "bea", "sys"):
+        for params in ({"full": 1, "limit": 200}, {"full": 1, "limit": 3, "offset": 1}, {"full": 1, "order": "title"}):
+            text = client.get("/api/v2/experiments", params=params, headers=world.h(who))
+            monkeypatch.setattr(S, "list_records", as_rows)
+            rows = client.get("/api/v2/experiments", params=params, headers=world.h(who))
+            monkeypatch.setattr(S, "list_records", real)
+            assert text.status_code == rows.status_code == 200, (text.text, rows.text)
+            a, b = text.json(), rows.json()
+            assert a or who == "bea", (who, params)
+            for x, y in zip(a, b):
+                for row in (x, y):     # metadata is JSON in a string: compared as its meaning, key order aside
+                    if isinstance(row.get("metadata"), str):
+                        row["metadata"] = json.loads(row["metadata"])
+            assert a == b, (who, params)
