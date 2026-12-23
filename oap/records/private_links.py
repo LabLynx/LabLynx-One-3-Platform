@@ -188,12 +188,17 @@ def shown_links(tx, p, pairs, cache=None):
     return out
 
 
-def hidden_rids(tx, p, kind_id, names=(), like=None):
+def hidden_rids(tx, p, kind_id, names=(), like=None, narrow=None):
     """(rids of this kind where the reader can't see some value, {name: rids where that field's value is hidden}),
     over the records the reader may read that have a link field. For the structured query and the extended search.
     like: only records whose search_text holds this ILIKE pattern, for a search that can find no other (the list
-    search q, #103 R48), so the trigram index narrows the records read here to the ones the search can find."""
+    search q, #103 R48), so the trigram index narrows the records read here to the ones the search can find.
+    narrow: (SQL condition on r, its parameters), the list's own filters (team, scope, state, category, ...): the search
+    can only return rows that pass them, so only those rows are read here (D.5693)."""
     cond, perm = engine.list_filter(p, engine.READ)
+    if narrow and narrow[0]:
+        cond += " AND (" + narrow[0] + ")"
+        perm = dict(narrow[1], **perm)
     if like is not None:
         cond += " AND r.search_text ILIKE :r117_like"
         perm = dict(perm, r117_like=like)

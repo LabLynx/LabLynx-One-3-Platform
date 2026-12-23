@@ -273,3 +273,43 @@ def test_with_the_recording_of_the_view_made_to_fail_the_reader_gets_nothing(cli
     monkeypatch.setattr(access, "write", broken)
     r = client.get("/api/v2/experiments/%d" % rid, headers=world.h("alice"))
     assert r.status_code == 503 and b"250" not in r.content
+
+
+# ----------------------------------------------------------------------- a search looks only at rows it can return (D.5693)
+def test_a_search_works_out_hidden_values_only_for_the_rows_it_can_return(client, world, pool, monkeypatch):
+    from oap.records import private_links
+    secret = _id(client.post("/api/v2/items", json={"title": "R117 d5693", "canread": json.dumps({"base": 10})},
+                             headers=world.h("bea")))
+    mine = _id(client.post("/api/v2/items", json={"title": "R117 d5693 open"}, headers=world.h("alice")))
+    hidden = _experiment(client, world, pool, secret)          # team A, its link is closed to alice
+    shown = _experiment(client, world, pool, mine)             # team A, its link is open to her
+    for rid, item in ((hidden, secret), (shown, mine)):
+        m = _meta(item)
+        m["extra_fields"]["Strength"]["value"] = "5693"
+        _change_as_one_who_can_see(client, world, pool, rid, item, m)
+    decoys = []
+    for _ in range(3):                                         # other team, readable by her, same link field: never in a scope=2 list
+        d = _experiment(client, world, pool, secret)
+        m = _meta(secret)
+        m["extra_fields"]["Decoy"] = {"type": "number", "value": "1"}
+        with pool.tx() as tx:
+            tx.run("UPDATE oap.records SET metadata = CAST(:m AS jsonb), team_id = :t, canread_base = 40 WHERE kind_id = 1 AND id = :i",
+                   m=json.dumps(m), t=world.teams["B"], i=d)
+        decoys.append(d)
+    looked = []
+    real = private_links.hidden_fields
+
+    def counting(tx, p, meta, cache=None):
+        looked.append("Decoy" in (meta or {}).get("extra_fields", {}))
+        return real(tx, p, meta, cache)
+    monkeypatch.setattr(private_links, "hidden_fields", counting)
+
+    def found(**q):
+        r = client.get("/api/v2/experiments", params=dict(q, scope=2, limit=200), headers=world.h("alice"))
+        assert r.status_code == 200, r.text
+        return {x["id"] for x in r.json()}
+    for q in ({"extended": 'extrafield."Strength":5693'}, {"extended": "5693"}, {"q": "5693"}):
+        looked.clear()
+        got = found(**q)
+        assert got & {hidden, shown, *decoys} == {shown}, (q, got)       # R117 holds as before: the hidden value is never matched
+        assert looked and not any(looked), (q, looked)                   # and no row of the other team was worked out
