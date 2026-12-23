@@ -141,7 +141,7 @@ def _bit(col):
     return "CASE WHEN " + ident(col, _FLAGS) + " THEN 1 ELSE 0 END"
 
 
-_TEXT_RENDER = """
+_TEXT_SELECT = """
 ), x_access AS (
 SELECT ra.rid, """ + ", ".join("string_agg(ra.principal_id::text, ', ' ORDER BY ra.principal_id) FILTER "
                                 "(WHERE ra.access_right = '%s' AND ra.principal = '%s') AS %s_%s" % (a, b, a, b) for a, b in _ACCESS) + """
@@ -181,8 +181,16 @@ SELECT left(json_build_object(
        'tags', xt.tags, 'tags_id', xt.tags_id, 'tags_decoded', coalesce(xt.tags_decoded, '[]'::jsonb))::text, -1)
        || CASE WHEN r.canbook_base IS NULL THEN ''
                ELSE ', "canbook_base" : ' || r.canbook_base || ', "canbook" : ' || to_json(""" + _access_text("b", "canbook_base") + """)::text END
-       || '}'
-  FROM page
+"""
+_TEXT_END = """       || '}'
+"""
+_TEXT_FULL_END = """       || ', "body": ' || coalesce(to_json(r.body)::text, 'null')
+       || ', "metadata": ' || CASE WHEN r.metadata IS NULL THEN 'null' ELSE to_json(r.metadata::text)::text END
+       || '}',
+       CASE WHEN jsonb_typeof(r.metadata->'extra_fields') = 'object' AND EXISTS (SELECT 1 FROM jsonb_each(r.metadata->'extra_fields') e
+            WHERE e.value->>'type' IN ('items', 'experiments')) THEN r.metadata END
+"""
+_TEXT_FROM = """  FROM page
   JOIN oap.records r ON r.rid = page.rid
   JOIN oap.users u ON u.id = r.owner_id
   JOIN oap.teams t ON t.id = r.team_id
@@ -193,6 +201,19 @@ SELECT left(json_build_object(
   LEFT JOIN x_step xs ON xs.rid = r.rid
   LEFT JOIN oap.pins pn ON pn.rid = r.rid AND pn.user_id = :p_uid
  ORDER BY page.n"""
+_TEXT_RENDER = _TEXT_SELECT + _TEXT_END + _TEXT_FROM
+
+
+# A full list (full=1) as text too (D.5710): the body and the metadata as shape_row() adds them, the metadata as the
+# text the database stores, and beside each row its metadata as data only when it has a field that links another record,
+# for #103 R117's reader view (list_records). A list of 664 entries with 40 fields each spent most of its time reading
+# every row's values in Python and writing the metadata out again.
+_TEXT_RENDER_FULL = _TEXT_SELECT + _TEXT_FULL_END + _TEXT_FROM
+
+
+class FullText(str):
+    """A full list's row as text (D.5710). meta: its metadata as data when it has a link field, else None."""
+    meta = None
 
 
 @sql_fragment
@@ -311,6 +332,22 @@ def list_records(tx, p, kind, q, as_text=False, saved_metas=None, links_cache=No
     links_cache: a dict that receives what was worked out about the rows' linked records (which this reader can open,
     each row's link fields), so the list's access entry reuses it instead of checking every linked record again (D.5710)."""
     rows = _list_records(tx, p, kind, q, as_text)
+    if rows and isinstance(rows[0], FullText):  # #103 R117 on a full list read as text (D.5710)
+        from . import private_links
+        cache = {} if links_cache is None else links_cache
+        metas = [r.meta for r in rows]          # only rows with a field that links another record carry one
+        private_links.prime(tx, p, [m for m in metas if m is not None], cache)
+        if saved_metas is not None:
+            saved_metas.extend(metas)
+        out = []
+        for r, m in zip(rows, metas):
+            view = private_links.reader_view(tx, p, m, cache) if isinstance(m, dict) else m
+            if view is not m:                   # something is closed to this reader: the row is written again
+                d = json.loads(r)
+                d["metadata"] = json.dumps(view)
+                r = json.dumps(d)
+            out.append(r)
+        return out
     if rows and isinstance(rows[0], dict):     # #103 R117: a row that carries metadata, as this reader may see it
         from . import private_links
         cache = {} if links_cache is None else links_cache
@@ -486,7 +523,7 @@ def _list_records(tx, p, kind, q, as_text=False):
     # them. When they do not, following the index is the slow way, and the answer is worked out from the other indexes
     # instead. Compiling that statement (jit) costs more than it saves. A search asks the front for its page, a list only
     # whether the page is there, and the plain statement then reads it.
-    text = as_text and not full
+    text = as_text and not search          # a full list too (D.5710); a search still reads its rows in full
     if text:
         params["p_tz"] = timefmt.zone().key
 
@@ -497,19 +534,19 @@ def _list_records(tx, p, kind, q, as_text=False):
                 return [shape_row(_norm(r), full=full) for r in rows]
         elif tx.val("SELECT count(*) FROM (SELECT 1 FROM " + _FRONT[(order, sort)] + plain + " LIMIT :l_reach) x", l_walk=_WALK, **params) == offset + limit:
             if text:
-                return _texts(tx, _text_head(in_order) + plain + page, params, limit)
+                return _texts(tx, _text_head(in_order) + plain + page, params, limit, full)
             return [shape_row(_norm(r), full=full) for r in tx.all(_sql(full) + plain + page, **params)]
         tx.run("SET LOCAL enable_indexscan = off")
         tx.run("SET LOCAL jit = off")
         if text:
-            rows = _texts(tx, _text_head(in_order) + tail + page, params, limit)
+            rows = _texts(tx, _text_head(in_order) + tail + page, params, limit, full)
         else:
             rows = [shape_row(_norm(r), full=full) for r in tx.all(_sql(full) + tail + page, **params)]
         tx.run("SET LOCAL enable_indexscan = DEFAULT")
         tx.run("SET LOCAL jit = DEFAULT")
         return rows
     if text:
-        return _texts(tx, _text_head(in_order) + tail + page, params, limit)
+        return _texts(tx, _text_head(in_order) + tail + page, params, limit, full)
     return [shape_row(_norm(r), full=full) for r in tx.all(_sql(full) + tail + page, **params)]
 
 
@@ -545,7 +582,7 @@ def _index_piece(tx, text):
 _LONG = 1000
 
 
-def _texts(tx, head_sql, params, limit):
+def _texts(tx, head_sql, params, limit, full=False):
     """The rows of a list as text: head_sql is _text_head() ended with the list's conditions, order and limit. Compiling
     the statement (jit) took 1.4 s for a list of 5,838 rows that runs in 0.25 s without it, so it is off for this one.
     A long list (no limit, or more than _LONG rows) also never joins row by row: on a database whose statistics were not
@@ -556,7 +593,14 @@ def _texts(tx, head_sql, params, limit):
     if long:
         tx.run("SET LOCAL enable_nestloop = off")
     try:
-        return [r[0] for r in tx.rows(head_sql + _TEXT_RENDER, **params) or []]
+        if not full:
+            return [r[0] for r in tx.rows(head_sql + _TEXT_RENDER, **params) or []]
+        out = []
+        for r in tx.rows(head_sql + _TEXT_RENDER_FULL, **params) or []:
+            t = FullText(r[0])
+            t.meta = r[1]
+            out.append(t)
+        return out
     finally:
         tx.run("SET LOCAL jit = DEFAULT")
         if long:

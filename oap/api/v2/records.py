@@ -51,7 +51,7 @@ def list_records(kind: KindName, request: Request, c: Ctx = Depends(ctx)):
             # a list that shows each record's fields (full=1, or a search) shows values copied from linked records too (R117),
             # and its entry names those records as a view's does
             c.request.state.shows_linked = bool(q.get("q") or q.get("extended") or str(q.get("full") or "") in ("1", "true"))
-            if c.request.state.shows_linked and rows and isinstance(rows[0], dict) and len(saved) == len(rows):
+            if c.request.state.shows_linked and rows and len(saved) == len(rows):
                 # worked out here from the rows already read, so the entry does not read every record again (D.5696)
                 from ...records import private_links
                 c.request.state.shown_linked = private_links.shown_from(tx, c.principal, saved, links_cache)
