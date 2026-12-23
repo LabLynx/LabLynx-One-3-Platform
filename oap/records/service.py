@@ -306,12 +306,14 @@ _ORDER = {"id": "r.id", "date": "r.date", "title": "r.title", "lastchange": "r.m
           "user": "u.lastname"}
 
 
-def list_records(tx, p, kind, q, as_text=False, saved_metas=None):
-    """saved_metas: a list that receives each row's metadata as saved, before the reader's view is made (D.5696)."""
+def list_records(tx, p, kind, q, as_text=False, saved_metas=None, links_cache=None):
+    """saved_metas: a list that receives each row's metadata as saved, before the reader's view is made (D.5696).
+    links_cache: a dict that receives what was worked out about the rows' linked records (which this reader can open,
+    each row's link fields), so the list's access entry reuses it instead of checking every linked record again (D.5710)."""
     rows = _list_records(tx, p, kind, q, as_text)
     if rows and isinstance(rows[0], dict):     # #103 R117: a row that carries metadata, as this reader may see it
         from . import private_links
-        cache = {}
+        cache = {} if links_cache is None else links_cache
         metas = []
         for r in rows:          # the linked records of the whole page are checked together (D.5696)
             m = r.get("metadata_decoded")

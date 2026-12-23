@@ -46,6 +46,19 @@ def _links(fields):
     return out
 
 
+def _links_of(fields, cache):
+    """_links(fields), worked out once per metadata for one answer (D.5710): a full list asks for each row's links in
+    prime(), shown_from() and hidden_fields(), and every answer is the same. cache is the answer's own _opens() cache;
+    the entry keeps the fields it was made from, so a different dict is never answered from it."""
+    if cache is None:
+        return _links(fields)
+    key = ("_links", id(fields))
+    hit = cache.get(key)
+    if hit is None or hit[0] is not fields:
+        hit = cache[key] = (fields, _links(fields))
+    return hit[1]
+
+
 def _formula(f):
     desc = f.get("description") if isinstance(f, dict) else None
     return " ".join(_FX.findall(desc)) if isinstance(desc, str) else ""
@@ -73,7 +86,7 @@ def prime(tx, p, metas, cache):
     from . import service as S
     wanted = {}
     for meta in metas:
-        for code, rid in _links(_fields(meta)).values():
+        for code, rid in _links_of(_fields(meta), cache).values():
             if (code, rid) not in cache:
                 wanted.setdefault(code, set()).add(rid)
     for code, ids in wanted.items():
@@ -95,7 +108,7 @@ def hidden_fields(tx, p, meta, cache=None):
     """(the link fields the reader can't open, the calculated fields whose results depend on them)."""
     fields = _fields(meta)
     cache = {} if cache is None else cache
-    closed = {name for name, (k, i) in _links(fields).items() if not _opens(tx, p, k, i, cache)}
+    closed = {name for name, (k, i) in _links_of(fields, cache).items() if not _opens(tx, p, k, i, cache)}
     if not closed:
         return closed, set()
     formulas = {name: _formula(f) for name, f in fields.items() if _formula(f)}
@@ -220,7 +233,7 @@ def shown_from(tx, p, metas, cache=None):
     out = []
     for meta in metas:
         fields = _fields(meta)
-        links = _links(fields)
+        links = _links_of(fields, cache)
         if not links:
             continue
         text = " ".join(f["description"] for f in fields.values()
