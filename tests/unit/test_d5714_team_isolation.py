@@ -247,3 +247,36 @@ def test_compounds_are_the_team_the_person_works_in(client, world, pool, cfg):
     assert a in {c["id"] for c in client.get("/api/v2/compounds", headers=world.h("sys_site")).json()}
     with sharing(pool):
         assert {a, b} <= {c["id"] for c in client.get("/api/v2/compounds", headers=in_a).json()}
+
+
+def test_old_storage_follows_the_team_that_uses_it_and_the_team_being_worked_in(client, world, pool, cfg):
+    """D.5714 follow-up (coordinator 12-23 12:34 PM): units made before teams were kept apart, used by one team's record, are
+    that team's, path and all; a third team using none sees none of them, nor does a person of both teams working in the
+    other; an old unit nobody uses, with nothing used under it, stays the site's."""
+    from oap.auth import apikeys
+    with pool.tx() as tx:
+        cab = tx.val("INSERT INTO oap.storage_units (name) VALUES ('D5714 old cabinet') RETURNING id")
+        shelf = tx.val("INSERT INTO oap.storage_units (name, parent_id) VALUES ('D5714 old shelf', :p) RETURNING id", p=cab)
+        box = tx.val("INSERT INTO oap.storage_units (name, parent_id) VALUES ('D5714 old box', :p) RETURNING id", p=shelf)
+        spare = tx.val("INSERT INTO oap.storage_units (name) VALUES ('D5714 old spare') RETURNING id")
+        empty = tx.val("INSERT INTO oap.storage_units (name, parent_id) VALUES ('D5714 old empty shelf', :p) RETURNING id",
+                       p=cab)
+    item = _made(client.post("/api/v2/items", json={"title": "D5714 stored"}, headers=world.h("alice")))
+    with pool.tx() as tx:
+        rid = tx.val("SELECT rid FROM oap.records WHERE id = :i AND team_id = :t", i=item, t=world.teams["A"])
+        tx.run("INSERT INTO oap.record_containers (rid, storage_unit_id) VALUES (:r, :u)", r=rid, u=box)
+        tx.run("INSERT INTO oap.memberships (user_id, team_id, is_admin) VALUES (:u, :t, false) ON CONFLICT DO NOTHING",
+               u=world.users["bob"], t=world.teams["B"])
+        _k, bob_b = apikeys.create(tx, apikeys.read_pepper(cfg.api_key_pepper_file), world.users["bob"], world.teams["B"],
+                                   "bob in B (units)", can_write=True)
+
+    def seen(h):
+        return {u["id"] for u in client.get("/api/v2/storage_units", headers=h).json()}
+
+    path = {cab, shelf, box, empty}       # the empty shelf is in the cabinet team A uses: team A's
+    assert path <= seen(world.h("alice")), "team A's own storage is missing"
+    assert not (path & seen(world.h("bea"))), "a team that uses none of it sees team A's storage"
+    assert path <= seen(world.h("bob")), "bob working in team A misses its storage"
+    assert not (path & seen({"Authorization": bob_b})), "bob working in team B sees team A's storage"
+    assert spare in seen(world.h("bea")) and spare in seen(world.h("alice")), "an unused old unit is the site's"
+    assert client.patch("/api/v2/storage_units/%d" % cab, json={"name": "x"}, headers=world.h("bea")).status_code == 404

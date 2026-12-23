@@ -143,22 +143,38 @@ def _held_by(tx, teams, rows, kids, made_map, every=False):
 
 
 def units_owned(tx, p, rows=None):
-    """The storage units a person kept apart may see and use (D.5714): those their teams hold (made by them, with every unit
-    under them, and every unit holding a container of one of their records), and those no team holds (made before teams
-    kept their own, and never used: they are the site's, not a team's). None when the person is not kept apart."""
+    """The storage units a person kept apart may see and use (D.5714): those the team they are working in holds (made by it,
+    with every unit under them, and every unit holding a container of one of its records), and those no team holds (made
+    before teams kept their own, in a location tree nobody uses: they are the site's, not a team's); a tree one of whose
+    units the team uses is the team's whole. None when the person is not kept apart."""
     from ..perms import engine
     if not engine.kept_apart(p):
         return None
-    teams = set(p.member_teams) if p.only_team is None else {p.only_team} & set(p.member_teams)
+    # the team being worked in alone, as compounds (John 12-23 11:59 AM): a person in two teams never sees the units of
+    # the other while working in this one
+    teams = {p.team_id} & set(p.member_teams)
     if rows is None:
         rows = tx.all("SELECT id, parent_id FROM oap.storage_units")
-    kids = {}
+    kids, parent = {}, {}
     for r in rows:
         kids.setdefault(r["parent_id"], []).append(r["id"])
+        parent[r["id"]] = r["parent_id"]
     made_map = unit_teams(tx)
     mine = _held_by(tx, teams, rows, kids, made_map)
     anyone = _held_by(tx, teams, rows, kids, made_map, every=True)
-    return mine | ({r["id"] for r in rows} - anyone)
+    # a location tree is held as a whole: a team using any unit of a tree made before teams kept their own holds that whole
+    # tree (its empty shelves too), and only a tree nobody uses at all is the site's (coordinator 12-23 12:34 PM: a team
+    # that uses none of a cabinet sees none of it)
+    def root(u):
+        seen = set()
+        while parent.get(u) is not None and u not in seen:
+            seen.add(u)
+            u = parent[u]
+        return u
+    mine_roots = {root(u) for u in mine}
+    any_roots = {root(u) for u in anyone}
+    tree = {r["id"] for r in rows if root(r["id"]) in mine_roots and made_map.get(r["id"], next(iter(teams), None)) in teams}
+    return mine | tree | {r["id"] for r in rows if root(r["id"]) not in any_roots}
 
 
 def units_shown(tx, p, rows):
