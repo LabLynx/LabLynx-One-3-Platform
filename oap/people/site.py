@@ -145,8 +145,8 @@ def _held_by(tx, teams, rows, kids, made_map, every=False):
 def units_owned(tx, p, rows=None):
     """The storage units a person kept apart may see and use (D.5714): those the team they are working in holds (made by it,
     with every unit under them, and every unit holding a container of one of its records), and those no team holds (made
-    before teams kept their own, with nothing at or under them used: they are the site's, not a team's). None when the
-    person is not kept apart."""
+    before teams kept their own, in a location tree nobody uses: they are the site's, not a team's); a tree one of whose
+    units the team uses is the team's whole. None when the person is not kept apart."""
     from ..perms import engine
     if not engine.kept_apart(p):
         return None
@@ -162,13 +162,19 @@ def units_owned(tx, p, rows=None):
     made_map = unit_teams(tx)
     mine = _held_by(tx, teams, rows, kids, made_map)
     anyone = _held_by(tx, teams, rows, kids, made_map, every=True)
-    # a unit above a held one is a team's location's path, not the site's: unclaimed only when nothing at or under it is held
-    touched = set()
-    for u in anyone:
-        while u is not None and u not in touched:
-            touched.add(u)
-            u = parent.get(u)
-    return mine | ({r["id"] for r in rows} - touched)
+    # a location tree is held as a whole: a team using any unit of a tree made before teams kept their own holds that whole
+    # tree (its empty shelves too), and only a tree nobody uses at all is the site's (coordinator 12-23 12:34 PM: a team
+    # that uses none of a cabinet sees none of it)
+    def root(u):
+        seen = set()
+        while parent.get(u) is not None and u not in seen:
+            seen.add(u)
+            u = parent[u]
+        return u
+    mine_roots = {root(u) for u in mine}
+    any_roots = {root(u) for u in anyone}
+    tree = {r["id"] for r in rows if root(r["id"]) in mine_roots and made_map.get(r["id"], next(iter(teams), None)) in teams}
+    return mine | tree | {r["id"] for r in rows if root(r["id"]) not in any_roots}
 
 
 def units_shown(tx, p, rows):

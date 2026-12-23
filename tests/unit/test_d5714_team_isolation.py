@@ -259,6 +259,8 @@ def test_old_storage_follows_the_team_that_uses_it_and_the_team_being_worked_in(
         shelf = tx.val("INSERT INTO oap.storage_units (name, parent_id) VALUES ('D5714 old shelf', :p) RETURNING id", p=cab)
         box = tx.val("INSERT INTO oap.storage_units (name, parent_id) VALUES ('D5714 old box', :p) RETURNING id", p=shelf)
         spare = tx.val("INSERT INTO oap.storage_units (name) VALUES ('D5714 old spare') RETURNING id")
+        empty = tx.val("INSERT INTO oap.storage_units (name, parent_id) VALUES ('D5714 old empty shelf', :p) RETURNING id",
+                       p=cab)
     item = _made(client.post("/api/v2/items", json={"title": "D5714 stored"}, headers=world.h("alice")))
     with pool.tx() as tx:
         rid = tx.val("SELECT rid FROM oap.records WHERE id = :i AND team_id = :t", i=item, t=world.teams["A"])
@@ -271,7 +273,7 @@ def test_old_storage_follows_the_team_that_uses_it_and_the_team_being_worked_in(
     def seen(h):
         return {u["id"] for u in client.get("/api/v2/storage_units", headers=h).json()}
 
-    path = {cab, shelf, box}
+    path = {cab, shelf, box, empty}       # the empty shelf is in the cabinet team A uses: team A's
     assert path <= seen(world.h("alice")), "team A's own storage is missing"
     assert not (path & seen(world.h("bea"))), "a team that uses none of it sees team A's storage"
     assert path <= seen(world.h("bob")), "bob working in team A misses its storage"
