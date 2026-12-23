@@ -331,11 +331,13 @@ def list_records(tx, p, kind, q, as_text=False, saved_metas=None):
     return rows
 
 
-def _r117_hidden(tx, p, kind, names, sp, narrow=None):
-    """Fill the extended search's hidden-value parameters (#103 R117; grammar.Compiler with private). narrow: the list's
-    own filters so far (D.5693): a row they leave out is never returned, so its hidden values are not worked out."""
+def _r117_hidden(tx, p, kind, names, sp, narrow_sql=None, narrow_params=None):
+    """Fill the extended search's hidden-value parameters (#103 R117; grammar.Compiler with private). narrow_sql,
+    narrow_params: the list's own filters so far (D.5693): a row they leave out is never returned, so its hidden values
+    are not worked out."""
     from . import private_links
-    every, by_name = private_links.hidden_rids(tx, p, kind.id, [n for n, _k in names], narrow=narrow)
+    every, by_name = private_links.hidden_rids(tx, p, kind.id, [n for n, _k in names],
+                                                 narrow_sql=narrow_sql, narrow_params=narrow_params)
     sp["l_r117_any"] = every
     for name, key in names:
         sp[key] = by_name[name]
@@ -408,7 +410,7 @@ def _list_records(tx, p, kind, q, as_text=False):
         params.update(qp)
         from . import private_links
         params["l_r117_any"] = private_links.hidden_rids(tx, p, kind.id, like=qp["q0"],
-                                                                narrow=(" AND ".join(where), params))[0]
+                                                                narrow_sql=" AND ".join(where), narrow_params=params)[0]
         # The date is not in search_text, so a search that could be a date (digits and dashes) also asks the date itself.
         if re.fullmatch(r"[0-9-]+", text):
             params["l_q"] = "%" + grammar.like_escape(text) + "%"
@@ -425,7 +427,7 @@ def _list_records(tx, p, kind, q, as_text=False):
             sql, sp, names = grammar.compile_extended(str(q["extended"]), private=True)
         except grammar.SearchError as e:
             raise errors.bad(str(e))
-        _r117_hidden(tx, p, kind, names, sp, (" AND ".join(where), params))   # #103 R117: the search never finds a value the reader can't see
+        _r117_hidden(tx, p, kind, names, sp, " AND ".join(where), params)   # #103 R117: the search never finds a value the reader can't see
         where.append(sql)
         params.update(sp)
         search = True
