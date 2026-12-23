@@ -596,12 +596,14 @@ def _timestamp_trust(tx, row):
     return trust.record_label(tx, row["rid"])
 
 
-def full_shape(tx, p, kind, row, base_url, with_changelog=True, only=None, parts=None):
+def full_shape(tx, p, kind, row, base_url, with_changelog=True, only=None, parts=None, links_cache=None):
     """The whole record as GET answers it. `only` (a set of answer fields, or None for all of them) is what a caller
     will keep: a record's parts that each cost their own reads (its history, comments, steps, uploads, links) are read
     only when one of them is asked for, and answer empty otherwise, so a batch read of many records asking for a few
     fields reads only those. `parts` ({field: {rid: list}}, from parts_many) holds parts already read for many records at
-    once; a part it holds is taken from there, not read again."""
+    once; a part it holds is taken from there, not read again. `links_cache` (private_links' cache, primed by the caller
+    for many records at once) is the reader's view of the linked records, so a batch read does not check them one record
+    at a time (D.5702)."""
     from . import subs  # comments, steps, links: one module for a record's parts
     def wanted(field):
         return only is None or field in only
@@ -620,7 +622,7 @@ def full_shape(tx, p, kind, row, base_url, with_changelog=True, only=None, parts
         "page": kind.page, "type": kind.code, "hide_main_text": _b(row["hide_main_text"]),
         "locked_at": timefmt.out(row["locked_at"]), "lockedby": row["locked_by"], "lastchangeby": row["modified_by"],
         "timestamped_at": timefmt.out(row["timestamped_at"]),
-        "timestamp_trust": _timestamp_trust(tx, row),
+        "timestamp_trust": _timestamp_trust(tx, row) if wanted("timestamp_trust") else None,
         "created_from_id": row["created_from_id"],
         "created_from_type": K.BY_ID[row["created_from_kind"]].code if row["created_from_kind"] else None,
         "created_from_type_human": K.BY_ID[row["created_from_kind"]].singular if row["created_from_kind"] else None,
@@ -677,8 +679,10 @@ def full_shape(tx, p, kind, row, base_url, with_changelog=True, only=None, parts
         # oap-vocabulary: end
     if with_changelog and wanted("changelog"):
         out["changelog"] = changelog(tx, row["rid"])
+    if only is not None and not (only & {"metadata", "metadata_decoded", "changelog"}):
+        return out          # D.5702: nothing the caller keeps carries a copied value, so there is nothing to leave out
     from . import private_links             # #103 R117: values copied from records the reader can't open stay out
-    return private_links.redact_answer(tx, p, out)
+    return private_links.redact_answer(tx, p, out, links_cache)
 
 
 # The parts full_shape reads one record at a time, and how each is read for many records in one statement.

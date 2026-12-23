@@ -366,3 +366,40 @@ def test_a_full_lists_entry_names_its_linked_records_without_reading_the_records
     linked = rows[0]["detail"].get("linked") or []
     assert [2, mine] in linked and [2, secret] not in linked
     assert [2, mine] in rows[0]["detail"]["records"] and [2, secret] not in rows[0]["detail"]["records"]
+
+
+# ------------------------------------------- a batch read checks its linked records in one statement (D.5702)
+def test_a_batch_read_checks_its_linked_records_together_not_one_by_one(client, world, pool, monkeypatch):
+    """D.5702 (site acceptance 12-23): POST /oap/entries/batch-read checked each record's linked records with their own
+    read (664 entries of Stability Testing: 4.3 s for their titles, 0.24 s on the old demo). They are now checked together;
+    R117 holds as before: the value copied from a record the reader can't open stays hidden."""
+    from oap.records import service as S
+    secret = _id(client.post("/api/v2/items", json={"title": "R117 d5702 closed", "canread": json.dumps({"base": 10})},
+                             headers=world.h("bea")))
+    hidden = _experiment(client, world, pool, secret)
+    opened = []
+    for n in range(8):
+        item = _id(client.post("/api/v2/items", json={"title": "R117 d5702 open %d" % n}, headers=world.h("alice")))
+        opened.append((_experiment(client, world, pool, item), item))
+    ids = [hidden] + [r for r, _i in opened]
+    one_by_one = []
+    real = S.fetch
+
+    def counting(tx, p, kind, rec_id, *a, **k):
+        one_by_one.append(rec_id)
+        return real(tx, p, kind, rec_id, *a, **k)
+    monkeypatch.setattr(S, "fetch", counting)
+    linked = {secret} | {i for _r, i in opened}
+    for fields in (None, ["id", "metadata"], ["id", "title"]):
+        one_by_one.clear()
+        body = {"ids": ids} if fields is None else {"ids": ids, "fields": fields}
+        r = client.post("/api/v2/oap/entries/batch-read", json=body, headers=world.h("alice"))
+        assert r.status_code == 200, r.text
+        recs = {x["id"]: x for x in r.json()["records"]}
+        assert set(recs) == set(ids), (fields, sorted(recs))
+        if fields != ["id", "title"]:
+            got = {i: json.loads(x["metadata"])["extra_fields"] for i, x in recs.items()}
+            assert got[hidden]["Strength"]["state"] == "unavailable"           # R117 holds as before
+            for rid, _item in opened:
+                assert got[rid]["Strength"]["value"] == "250"
+        assert not (set(one_by_one) & linked), (fields, sorted(set(one_by_one) & linked))

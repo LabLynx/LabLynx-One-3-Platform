@@ -9,6 +9,7 @@ change history, history notes, read many records, and the write policy.
 A record kind on these routes is the platform's own name (entries, items, entries_templates,
 items_types; records/kinds.py OWN_NAMES; Charter 7.1, 7.2), never the stored code; the statuses and
 categories are entries_status, items_status, entries_categories and items_categories."""
+import json
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, Request, Response
@@ -130,8 +131,24 @@ def batch_read(kind: str, c: Ctx = Depends(ctx), body: Any = Body(None)):
                 readable.append(row)
         # The parts asked for (comments, steps, uploads, links) read for every record at once, one statement a part
         parts = S.parts_many(tx, c.principal, list({r["rid"]: r for r in readable}.values()), only)
+        # #103 R117: the linked records of every record asked for are checked together, one statement per kind, not one
+        # record at a time (D.5702: 664 entries of Stability Testing took 4.3 s for their titles, 0.24 s on the old demo)
+        links_cache = {}
+        if only is None or only & {"metadata", "metadata_decoded"}:
+            from ...records import private_links
+            metas = []
+            for row in readable:
+                m = row.get("metadata")
+                if isinstance(m, str):
+                    try:
+                        m = json.loads(m)
+                    except ValueError:
+                        m = None
+                metas.append(m if isinstance(m, dict) else None)
+            private_links.prime(tx, c.principal, metas, links_cache)
         for row in readable:
-            rec = S.full_shape(tx, c.principal, k, row, c.base_url, with_changelog=False, only=only, parts=parts)
+            rec = S.full_shape(tx, c.principal, k, row, c.base_url, with_changelog=False, only=only, parts=parts,
+                               links_cache=links_cache)
             out["records"].append({f: rec.get(f) for f in fields} if isinstance(fields, list) else rec)
         c.disclosed((k, row["id"]) for row in readable)
     return c.counted(out, len(out["records"]))
