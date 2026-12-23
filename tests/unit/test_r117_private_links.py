@@ -277,3 +277,133 @@ def test_with_the_recording_of_the_view_made_to_fail_the_reader_gets_nothing(cli
     monkeypatch.setattr(access, "write", broken)
     r = client.get("/api/v2/experiments/%d" % rid, headers=world.h("alice"))
     assert r.status_code == 503 and b"250" not in r.content
+
+
+# ----------------------------------------------------------------------- a search looks only at rows it can return (D.5693)
+def test_a_search_works_out_hidden_values_only_for_the_rows_it_can_return(client, world, pool, monkeypatch):
+    from oap.records import private_links
+    secret = _id(client.post("/api/v2/items", json={"title": "R117 d5693", "canread": json.dumps({"base": 10})},
+                             headers=world.h("bea")))
+    mine = _id(client.post("/api/v2/items", json={"title": "R117 d5693 open"}, headers=world.h("alice")))
+    hidden = _experiment(client, world, pool, secret)          # team A, its link is closed to alice
+    shown = _experiment(client, world, pool, mine)             # team A, its link is open to her
+    for rid, item in ((hidden, secret), (shown, mine)):
+        m = _meta(item)
+        m["extra_fields"]["Strength"]["value"] = "5693"
+        _change_as_one_who_can_see(client, world, pool, rid, item, m)
+    decoys = []
+    for _ in range(3):                                         # other team, readable by her, same link field: never in a scope=2 list
+        d = _experiment(client, world, pool, secret)
+        m = _meta(secret)
+        m["extra_fields"]["Decoy"] = {"type": "number", "value": "1"}
+        with pool.tx() as tx:
+            tx.run("UPDATE oap.records SET metadata = CAST(:m AS jsonb), team_id = :t, canread_base = 40 WHERE kind_id = 1 AND id = :i",
+                   m=json.dumps(m), t=world.teams["B"], i=d)
+        decoys.append(d)
+    looked = []
+    real = private_links.hidden_fields
+
+    def counting(tx, p, meta, cache=None):
+        looked.append("Decoy" in (meta or {}).get("extra_fields", {}))
+        return real(tx, p, meta, cache)
+    monkeypatch.setattr(private_links, "hidden_fields", counting)
+
+    def found(**q):
+        r = client.get("/api/v2/experiments", params=dict(q, scope=2, limit=200), headers=world.h("alice"))
+        assert r.status_code == 200, r.text
+        return {x["id"] for x in r.json()}
+    for q in ({"extended": 'extrafield."Strength":5693'}, {"extended": "5693"}, {"q": "5693"}):
+        looked.clear()
+        got = found(**q)
+        assert got & {hidden, shown, *decoys} == {shown}, (q, got)       # R117 holds as before: the hidden value is never matched
+        assert looked and not any(looked), (q, looked)                   # and no row of the other team was worked out
+
+
+# ------------------------------------------------- a full list checks its linked records in one statement (D.5696)
+def test_a_full_list_checks_its_linked_records_together_not_one_by_one(client, world, pool, monkeypatch):
+    from oap.records import service as S
+    secret = _id(client.post("/api/v2/items", json={"title": "R117 d5696 closed", "canread": json.dumps({"base": 10})},
+                             headers=world.h("bea")))
+    hidden = _experiment(client, world, pool, secret)
+    opened = []
+    for n in range(8):                                         # eight experiments, each linking an item of its own
+        item = _id(client.post("/api/v2/items", json={"title": "R117 d5696 open %d" % n}, headers=world.h("alice")))
+        opened.append((_experiment(client, world, pool, item), item))
+    one_by_one = []
+    real = S.fetch
+
+    def counting(tx, p, kind, rec_id, *a, **k):
+        one_by_one.append(rec_id)
+        return real(tx, p, kind, rec_id, *a, **k)
+    monkeypatch.setattr(S, "fetch", counting)
+    r = client.get("/api/v2/experiments", params={"full": 1, "limit": 200}, headers=world.h("alice"))
+    assert r.status_code == 200, r.text
+    rows = {x["id"]: json.loads(x["metadata"])["extra_fields"] for x in r.json() if x.get("metadata")}
+    assert rows[hidden]["Strength"]["state"] == "unavailable"           # R117 holds as before
+    for rid, _item in opened:
+        assert rows[rid]["Strength"]["value"] == "250"
+    linked = {secret} | {i for _r, i in opened}
+    assert not (set(one_by_one) & linked), sorted(set(one_by_one) & linked)   # no linked record fetched one at a time
+
+
+def test_a_full_lists_entry_names_its_linked_records_without_reading_the_records_again(client, world, pool, monkeypatch):
+    """D.5696: the entry of a full list names the same linked records as before (#103 R107 (2), R117), worked out from the
+    rows the list already read: shown_links(), which reads every record again, is not called."""
+    from oap.records import private_links
+    mine = _id(client.post("/api/v2/items", json={"title": "R117 d5696 named"}, headers=world.h("alice")))
+    rid = _experiment(client, world, pool, mine)
+    secret = _id(client.post("/api/v2/items", json={"title": "R117 d5696 unnamed", "canread": json.dumps({"base": 10})},
+                             headers=world.h("bea")))
+    other = _experiment(client, world, pool, secret)
+
+    def never(*a, **k):
+        raise AssertionError("shown_links read the records again")
+    monkeypatch.setattr(private_links, "shown_links", never)
+    with pool.tx(readonly=True) as tx:
+        top = tx.val("SELECT max(id) FROM oap.audit_events")
+    r = client.get("/api/v2/experiments", params={"full": 1, "limit": 200}, headers=world.h("alice"))
+    assert r.status_code == 200, r.text
+    got = {x["id"] for x in r.json()}
+    assert {rid, other} <= got
+    rows = _entries_since(pool, top)
+    assert len(rows) == 1
+    linked = rows[0]["detail"].get("linked") or []
+    assert [2, mine] in linked and [2, secret] not in linked
+    assert [2, mine] in rows[0]["detail"]["records"] and [2, secret] not in rows[0]["detail"]["records"]
+
+
+# ------------------------------------------- a batch read checks its linked records in one statement (D.5702)
+def test_a_batch_read_checks_its_linked_records_together_not_one_by_one(client, world, pool, monkeypatch):
+    """D.5702 (site acceptance 12-23): POST /oap/entries/batch-read checked each record's linked records with their own
+    read (664 entries of Stability Testing: 4.3 s for their titles, 0.24 s on the old demo). They are now checked together;
+    R117 holds as before: the value copied from a record the reader can't open stays hidden."""
+    from oap.records import service as S
+    secret = _id(client.post("/api/v2/items", json={"title": "R117 d5702 closed", "canread": json.dumps({"base": 10})},
+                             headers=world.h("bea")))
+    hidden = _experiment(client, world, pool, secret)
+    opened = []
+    for n in range(8):
+        item = _id(client.post("/api/v2/items", json={"title": "R117 d5702 open %d" % n}, headers=world.h("alice")))
+        opened.append((_experiment(client, world, pool, item), item))
+    ids = [hidden] + [r for r, _i in opened]
+    one_by_one = []
+    real = S.fetch
+
+    def counting(tx, p, kind, rec_id, *a, **k):
+        one_by_one.append(rec_id)
+        return real(tx, p, kind, rec_id, *a, **k)
+    monkeypatch.setattr(S, "fetch", counting)
+    linked = {secret} | {i for _r, i in opened}
+    for fields in (None, ["id", "metadata"], ["id", "title"]):
+        one_by_one.clear()
+        body = {"ids": ids} if fields is None else {"ids": ids, "fields": fields}
+        r = client.post("/api/v2/oap/entries/batch-read", json=body, headers=world.h("alice"))
+        assert r.status_code == 200, r.text
+        recs = {x["id"]: x for x in r.json()["records"]}
+        assert set(recs) == set(ids), (fields, sorted(recs))
+        if fields != ["id", "title"]:
+            got = {i: json.loads(x["metadata"])["extra_fields"] for i, x in recs.items()}
+            assert got[hidden]["Strength"]["state"] == "unavailable"           # R117 holds as before
+            for rid, _item in opened:
+                assert got[rid]["Strength"]["value"] == "250"
+        assert not (set(one_by_one) & linked), (fields, sorted(set(one_by_one) & linked))

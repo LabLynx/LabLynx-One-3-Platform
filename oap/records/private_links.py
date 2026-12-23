@@ -65,6 +65,32 @@ def _opens(tx, p, kind_code, rec_id, cache):
     return cache[key]
 
 
+def prime(tx, p, metas, cache):
+    """Fill the cache _opens() keeps with every linked record these metadata name, in one statement per kind, so a list
+    of records checks its linked records together and not one at a time (D.5696). The judgement is _opens()'s own: a
+    record answers True only if it exists, is not deleted, is in reach and the reader may read it."""
+    from . import kinds as K
+    from . import service as S
+    wanted = {}
+    for meta in metas:
+        for code, rid in _links(_fields(meta)).values():
+            if (code, rid) not in cache:
+                wanted.setdefault(code, set()).add(rid)
+    for code, ids in wanted.items():
+        try:
+            rows = S.fetch_many(tx, p, K.get(code), ids, full=False)
+        except Exception:                      # noqa: BLE001 - _opens() then checks each one by itself, as before
+            continue
+        for rid in ids:
+            row = rows.get(rid)
+            try:
+                cache[(code, rid)] = bool(row is not None and row["state"] != 3 and not engine.out_of_reach(p, row)
+                                          and engine.check(p, row, engine.READ))
+            except Exception:                  # noqa: BLE001 - access that can't be checked is unavailable
+                cache[(code, rid)] = False
+    return cache
+
+
 def hidden_fields(tx, p, meta, cache=None):
     """(the link fields the reader can't open, the calculated fields whose results depend on them)."""
     fields = _fields(meta)
@@ -141,11 +167,13 @@ def redact_history(tx, p, meta, entries, cache=None):
     return out
 
 
-def redact_answer(tx, p, out, cache=None):
-    """A record answer's metadata and metadata_decoded, as this reader may see them, and its history."""
+def redact_answer(tx, p, out, cache=None, meta=None):
+    """A record answer's metadata and metadata_decoded, as this reader may see them, and its history. meta: the answer's
+    metadata already decoded by the caller (a list decodes each row once, D.5696)."""
     if out.get("metadata") is None and out.get("metadata_decoded") is None:
         return out
-    meta = out.get("metadata_decoded")
+    if meta is None:
+        meta = out.get("metadata_decoded")
     if meta is None:
         try:
             meta = json.loads(out["metadata"])
@@ -174,26 +202,47 @@ def shown_links(tx, p, pairs, cache=None):
     out = []
     for k in sorted({k for k, _i in pairs}):
         ids = sorted({i for kk, i in pairs if kk == k})
-        for r in tx.all("SELECT metadata FROM oap.records WHERE kind_id = :k AND id = ANY(CAST(:i AS int[])) "
-                        "AND jsonb_typeof(metadata->'extra_fields') = 'object' "
-                        # only a record with a field that links another record can show a copied value (keeps a long list fast)
-                        "AND EXISTS (SELECT 1 FROM jsonb_each(metadata->'extra_fields') e "
-                        "WHERE e.value->>'type' IN ('items', 'experiments'))", k=k, i=ids):
-            fields = _fields(r["metadata"])
-            text = " ".join(f["description"] for f in fields.values()
-                            if isinstance(f, dict) and isinstance(f.get("description"), str))
-            for name, (code, rid) in _links(fields).items():
-                if re.search(r"(^|[^\w])%s\s*>" % re.escape(name), text) and _opens(tx, p, code, rid, cache):
-                    out.append((K.get(code).id, rid))
+        found = tx.all("SELECT metadata FROM oap.records WHERE kind_id = :k AND id = ANY(CAST(:i AS int[])) "
+                       "AND jsonb_typeof(metadata->'extra_fields') = 'object' "
+                       # only a record with a field that links another record can show a copied value (keeps a long list fast)
+                       "AND EXISTS (SELECT 1 FROM jsonb_each(metadata->'extra_fields') e "
+                       "WHERE e.value->>'type' IN ('items', 'experiments'))", k=k, i=ids)
+        out.extend(shown_from(tx, p, [r["metadata"] for r in found], cache))
     return out
 
 
-def hidden_rids(tx, p, kind_id, names=(), like=None):
+def shown_from(tx, p, metas, cache=None):
+    """shown_links() for metadata already read (a list's own rows, as saved, before the reader's view is made), so the
+    access entry of a full list does not read every record a second time (D.5696). Same rule, same answer."""
+    from . import kinds as K
+    cache = {} if cache is None else cache
+    prime(tx, p, metas, cache)
+    out = []
+    for meta in metas:
+        fields = _fields(meta)
+        links = _links(fields)
+        if not links:
+            continue
+        text = " ".join(f["description"] for f in fields.values()
+                        if isinstance(f, dict) and isinstance(f.get("description"), str))
+        for name, (code, rid) in links.items():
+            if re.search(r"(^|[^\w])%s\s*>" % re.escape(name), text) and _opens(tx, p, code, rid, cache):
+                out.append((K.get(code).id, rid))
+    return out
+
+
+def hidden_rids(tx, p, kind_id, names=(), like=None, narrow_sql=None, narrow_params=None):
     """(rids of this kind where the reader can't see some value, {name: rids where that field's value is hidden}),
     over the records the reader may read that have a link field. For the structured query and the extended search.
     like: only records whose search_text holds this ILIKE pattern, for a search that can find no other (the list
-    search q, #103 R48), so the trigram index narrows the records read here to the ones the search can find."""
+    search q, #103 R48), so the trigram index narrows the records read here to the ones the search can find.
+    narrow_sql, narrow_params: an SQL condition on r and its parameters, the list's own filters (team, scope, state,
+    category, ...): the search can only return rows that pass them, so only those rows are read here (D.5693). The
+    condition is a pass-through (_sql), so tests/sqlcheck.py checks it at each caller (D.5704)."""
     cond, perm = engine.list_filter(p, engine.READ)
+    if narrow_sql:
+        cond += " AND (" + narrow_sql + ")"
+        perm = dict(narrow_params or {}, **perm)
     if like is not None:
         cond += " AND r.search_text ILIKE :r117_like"
         perm = dict(perm, r117_like=like)
@@ -202,6 +251,7 @@ def hidden_rids(tx, p, kind_id, names=(), like=None):
                   "THEN r.metadata->'extra_fields' ELSE '{}'::jsonb END) e "
                   "WHERE e.value->>'type' IN ('items', 'experiments'))", r117_k=kind_id, **perm)
     cache, every, by_name = {}, [], {n: [] for n in names}
+    prime(tx, p, [r["metadata"] for r in rows], cache)
     for r in rows:
         closed, hidden = hidden_fields(tx, p, r["metadata"], cache)
         if closed:

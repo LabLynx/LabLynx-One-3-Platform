@@ -306,19 +306,38 @@ _ORDER = {"id": "r.id", "date": "r.date", "title": "r.title", "lastchange": "r.m
           "user": "u.lastname"}
 
 
-def list_records(tx, p, kind, q, as_text=False):
+def list_records(tx, p, kind, q, as_text=False, saved_metas=None):
+    """saved_metas: a list that receives each row's metadata as saved, before the reader's view is made (D.5696)."""
     rows = _list_records(tx, p, kind, q, as_text)
     if rows and isinstance(rows[0], dict):     # #103 R117: a row that carries metadata, as this reader may see it
         from . import private_links
         cache = {}
-        rows = [private_links.redact_answer(tx, p, r, cache) if r.get("metadata") is not None else r for r in rows]
+        metas = []
+        for r in rows:          # the linked records of the whole page are checked together (D.5696)
+            m = r.get("metadata_decoded")
+            if m is None and isinstance(r.get("metadata"), dict):
+                m = r["metadata"]
+            elif m is None and isinstance(r.get("metadata"), str):
+                try:
+                    m = json.loads(r["metadata"])
+                except ValueError:
+                    m = None
+            metas.append(m)
+        private_links.prime(tx, p, metas, cache)
+        if saved_metas is not None:
+            saved_metas.extend(metas)
+        rows = [private_links.redact_answer(tx, p, r, cache, meta=m if isinstance(m, dict) else None)
+                if r.get("metadata") is not None else r for r, m in zip(rows, metas)]
     return rows
 
 
-def _r117_hidden(tx, p, kind, names, sp):
-    """Fill the extended search's hidden-value parameters (#103 R117; grammar.Compiler with private)."""
+def _r117_hidden(tx, p, kind, names, sp, narrow_sql=None, narrow_params=None):
+    """Fill the extended search's hidden-value parameters (#103 R117; grammar.Compiler with private). narrow_sql,
+    narrow_params: the list's own filters so far (D.5693): a row they leave out is never returned, so its hidden values
+    are not worked out."""
     from . import private_links
-    every, by_name = private_links.hidden_rids(tx, p, kind.id, [n for n, _k in names])
+    every, by_name = private_links.hidden_rids(tx, p, kind.id, [n for n, _k in names],
+                                                 narrow_sql=narrow_sql, narrow_params=narrow_params)
     sp["l_r117_any"] = every
     for name, key in names:
         sp[key] = by_name[name]
@@ -390,7 +409,8 @@ def _list_records(tx, p, kind, q, as_text=False):
         match, qp, _names = grammar.compile_extended(text, private=True, whole_word=True)
         params.update(qp)
         from . import private_links
-        params["l_r117_any"] = private_links.hidden_rids(tx, p, kind.id, like=qp["q0"])[0]
+        params["l_r117_any"] = private_links.hidden_rids(tx, p, kind.id, like=qp["q0"],
+                                                                narrow_sql=" AND ".join(where), narrow_params=params)[0]
         # The date is not in search_text, so a search that could be a date (digits and dashes) also asks the date itself.
         if re.fullmatch(r"[0-9-]+", text):
             params["l_q"] = "%" + grammar.like_escape(text) + "%"
@@ -407,7 +427,7 @@ def _list_records(tx, p, kind, q, as_text=False):
             sql, sp, names = grammar.compile_extended(str(q["extended"]), private=True)
         except grammar.SearchError as e:
             raise errors.bad(str(e))
-        _r117_hidden(tx, p, kind, names, sp)   # #103 R117: the search never finds a value the reader can't see
+        _r117_hidden(tx, p, kind, names, sp, " AND ".join(where), params)   # #103 R117: the search never finds a value the reader can't see
         where.append(sql)
         params.update(sp)
         search = True
@@ -578,12 +598,14 @@ def _timestamp_trust(tx, row):
     return trust.record_label(tx, row["rid"])
 
 
-def full_shape(tx, p, kind, row, base_url, with_changelog=True, only=None, parts=None):
+def full_shape(tx, p, kind, row, base_url, with_changelog=True, only=None, parts=None, links_cache=None):
     """The whole record as GET answers it. `only` (a set of answer fields, or None for all of them) is what a caller
     will keep: a record's parts that each cost their own reads (its history, comments, steps, uploads, links) are read
     only when one of them is asked for, and answer empty otherwise, so a batch read of many records asking for a few
     fields reads only those. `parts` ({field: {rid: list}}, from parts_many) holds parts already read for many records at
-    once; a part it holds is taken from there, not read again."""
+    once; a part it holds is taken from there, not read again. `links_cache` (private_links' cache, primed by the caller
+    for many records at once) is the reader's view of the linked records, so a batch read does not check them one record
+    at a time (D.5702)."""
     from . import subs  # comments, steps, links: one module for a record's parts
     def wanted(field):
         return only is None or field in only
@@ -602,7 +624,7 @@ def full_shape(tx, p, kind, row, base_url, with_changelog=True, only=None, parts
         "page": kind.page, "type": kind.code, "hide_main_text": _b(row["hide_main_text"]),
         "locked_at": timefmt.out(row["locked_at"]), "lockedby": row["locked_by"], "lastchangeby": row["modified_by"],
         "timestamped_at": timefmt.out(row["timestamped_at"]),
-        "timestamp_trust": _timestamp_trust(tx, row),
+        "timestamp_trust": _timestamp_trust(tx, row) if wanted("timestamp_trust") else None,
         "created_from_id": row["created_from_id"],
         "created_from_type": K.BY_ID[row["created_from_kind"]].code if row["created_from_kind"] else None,
         "created_from_type_human": K.BY_ID[row["created_from_kind"]].singular if row["created_from_kind"] else None,
@@ -659,8 +681,10 @@ def full_shape(tx, p, kind, row, base_url, with_changelog=True, only=None, parts
         # oap-vocabulary: end
     if with_changelog and wanted("changelog"):
         out["changelog"] = changelog(tx, row["rid"])
+    if only is not None and not (only & {"metadata", "metadata_decoded", "changelog"}):
+        return out          # D.5702: nothing the caller keeps carries a copied value, so there is nothing to leave out
     from . import private_links             # #103 R117: values copied from records the reader can't open stay out
-    return private_links.redact_answer(tx, p, out)
+    return private_links.redact_answer(tx, p, out, links_cache)
 
 
 # The parts full_shape reads one record at a time, and how each is read for many records in one statement.
