@@ -117,4 +117,5 @@ def redirect_default_socket():
         if p.get("unix_sock") and _shared_dir(os.path.dirname(p["unix_sock"])):
             p["unix_sock"] = os.path.join(folder, os.path.basename(p["unix_sock"]))
         return p
+    s.Settings.unredirected_db_params = real        # what the settings themselves answer, for tests of db_params
     s.Settings.db_params = db_params
