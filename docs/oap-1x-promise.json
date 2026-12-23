@@ -1844,6 +1844,28 @@
    "response": "303 to the page the sign-in started on; a refusal is a plain page that sets no session"
   },
   {
+   "body": "",
+   "codes": "200",
+   "covered": true,
+   "id": "WEB-10",
+   "method": "GET",
+   "params": "",
+   "path": "/auth/saml/emergency",
+   "reason": null,
+   "response": "200 page with a Sign in button that posts the token"
+  },
+  {
+   "body": "t (form field)",
+   "codes": "303,403",
+   "covered": true,
+   "id": "WEB-11",
+   "method": "POST",
+   "params": "",
+   "path": "/auth/saml/emergency",
+   "reason": null,
+   "response": "303 to the page the link names, with the session cookie; a refusal is one plain page that sets no session"
+  },
+  {
    "body": "multipart: file",
    "codes": "201,401,403,409,422",
    "covered": true,

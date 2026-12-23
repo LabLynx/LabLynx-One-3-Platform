@@ -167,7 +167,7 @@ ROUTES = {
     "POST /api/v2/oap/teams/{team}/identifier-rule/preview": (NONE, None),
 }
 # Routes outside the API that answer no record and use no credential: the probes and sign-in pages.
-OUTSIDE = {"GET /healthz", "GET /readyz", "GET /metrics", "GET /auth/saml/login", "GET /auth/saml/metadata",
+OUTSIDE = {"GET /healthz", "GET /readyz", "GET /metrics", "GET /auth/saml/login", "GET /auth/saml/metadata", "GET /auth/saml/emergency",
            "GET /auth/saml/sls", "GET /auth/saml/submit.js"}
 
 

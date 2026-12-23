@@ -30,6 +30,11 @@ def browser(client):
     return lambda: TestClient(client.app, base_url="https://testserver", follow_redirects=False)
 
 
+def use(b, token):
+    """What the browser does: the address shows a page with one button, and the button posts the token."""
+    return b.post(emergency.PATH, data={"t": token})
+
+
 def link(pool, pepper, email=SYS, **kw):
     with pool.tx() as tx:
         token, claims = emergency.issue(tx, pepper, email, "test-operator", **kw)
@@ -44,7 +49,7 @@ def events(pool, category):
 def test_the_link_signs_the_site_administrator_in_once(pool, pepper, world, browser):
     token, claims = link(pool, pepper, next_path="/admin/")
     b = browser()
-    r = b.get(emergency.PATH, params={"t": token})
+    r = use(b, token)
     assert r.status_code == 303 and r.headers["location"] == "/admin/", r.text
     cookie = r.cookies.get(sessions.COOKIE)
     assert cookie and "no-store" in r.headers["cache-control"]
@@ -58,12 +63,22 @@ def test_the_link_signs_the_site_administrator_in_once(pool, pepper, world, brow
     assert s["user_agent"].startswith(emergency.MARK)       # the session list and the audit show where it came from
 
 
+def test_opening_the_address_shows_a_button_and_spends_nothing(pool, pepper, browser):
+    token, claims = link(pool, pepper)
+    r = browser().get(emergency.PATH, params={"t": token})
+    assert r.status_code == 200 and "<button" in r.text and token in r.text and not r.cookies
+    with pool.tx(readonly=True) as tx:
+        assert tx.val("SELECT count(*) FROM oap.saml_replay WHERE id_hash = :h",
+                      h=hashlib.sha256(b"emergency sign-in\n" + claims["number"].encode()).digest()) == 0
+    assert use(browser(), token).status_code == 303          # still good: the page used none of it
+
+
 def test_the_second_use_is_refused_and_opens_nothing(pool, pepper, browser):
     token, _ = link(pool, pepper)
-    assert browser().get(emergency.PATH, params={"t": token}).status_code == 303
+    assert use(browser(), token).status_code == 303
     with pool.tx(readonly=True) as tx:
         before = tx.val("SELECT count(*) FROM oap.sessions")
-    r = browser().get(emergency.PATH, params={"t": token})
+    r = use(browser(), token)
     assert r.status_code == 403 and "cannot be used" in r.text and not r.cookies
     with pool.tx(readonly=True) as tx:
         assert tx.val("SELECT count(*) FROM oap.sessions") == before
@@ -72,20 +87,20 @@ def test_the_second_use_is_refused_and_opens_nothing(pool, pepper, browser):
 
 def test_an_expired_link_is_refused(pool, pepper, world, browser):
     token, claims = emergency.make(pepper, world.users["sys"], "test-operator", 1, now=time.time() - 120)
-    r = browser().get(emergency.PATH, params={"t": token})
+    r = use(browser(), token)
     assert r.status_code == 403 and not r.cookies
     assert any(e["detail"]["why"] == "the link has ended" for e in events(pool, "auth.emergency_refused"))
 
 
 @pytest.mark.parametrize("bad", ["", "x", "a.b", "e30.AAAA", "A" * 2000])
 def test_a_token_this_server_did_not_make_is_refused(browser, bad):
-    r = browser().get(emergency.PATH, params={"t": bad})
+    r = use(browser(), bad)
     assert r.status_code == 403 and not r.cookies
 
 
 def test_a_token_signed_with_another_key_is_refused(pool, world, browser):
     token, _ = emergency.make(b"not the server's pepper", world.users["sys"], "x", 10)
-    assert browser().get(emergency.PATH, params={"t": token}).status_code == 403
+    assert use(browser(), token).status_code == 403
 
 
 def test_the_link_is_never_made_for_anyone_but_an_active_site_administrator(pool, pepper):
@@ -96,7 +111,7 @@ def test_the_link_is_never_made_for_anyone_but_an_active_site_administrator(pool
 
 def test_a_token_for_a_person_who_is_not_a_site_administrator_opens_nothing(pool, pepper, world, browser):
     token, _ = emergency.make(pepper, world.users["alice"], "forged", 10)        # signed correctly, but not an administrator
-    r = browser().get(emergency.PATH, params={"t": token})
+    r = use(browser(), token)
     assert r.status_code == 403 and not r.cookies
     with pool.tx(readonly=True) as tx:
         assert tx.val("SELECT count(*) FROM oap.sessions WHERE user_id = :u", u=world.users["alice"]) == 0
@@ -107,7 +122,7 @@ def test_a_site_administrator_made_ordinary_after_the_link_is_refused(pool, pepp
     with pool.tx() as tx:
         tx.run("UPDATE oap.users SET is_sysadmin = false WHERE id = :u", u=world.users["sys"])
     try:
-        assert browser().get(emergency.PATH, params={"t": token}).status_code == 403
+        assert use(browser(), token).status_code == 403
     finally:
         with pool.tx() as tx:
             tx.run("UPDATE oap.users SET is_sysadmin = true WHERE id = :u", u=world.users["sys"])
@@ -126,7 +141,7 @@ def test_the_minutes_are_one_to_thirty(pool, pepper):
 def test_the_audit_log_names_who_made_the_link_and_when_it_was_used(pool, pepper, world, browser):
     token, claims = link(pool, pepper)
     assert any(e["detail"]["by"] == "test-operator" for e in events(pool, "auth.emergency_issued"))
-    browser().get(emergency.PATH, params={"t": token})
+    use(browser(), token)
     used = [e for e in events(pool, "auth.emergency_signin") if e["actor_user_id"] == world.users["sys"]]
     assert used and used[-1]["detail"]["issued_by"] == "test-operator" and used[-1]["detail"]["issued_at"]
     assert len(used[-1]["detail"]["session"]) == 32
@@ -134,7 +149,7 @@ def test_the_audit_log_names_who_made_the_link_and_when_it_was_used(pool, pepper
 
 def test_only_a_hash_is_stored_and_nothing_with_the_token(pool, pepper, world, browser):
     token, claims = link(pool, pepper)
-    browser().get(emergency.PATH, params={"t": token})
+    use(browser(), token)
     want = hashlib.sha256(b"emergency sign-in\n" + claims["number"].encode()).digest()
     with pool.tx(readonly=True) as tx:
         assert tx.val("SELECT count(*) FROM oap.saml_replay WHERE id_hash = :h", h=want) == 1
@@ -163,7 +178,7 @@ def test_it_works_with_no_identity_provider_set_up_at_all(pool, pepper, browser)
     with pool.tx(readonly=True) as tx:
         assert tx.val("SELECT count(*) FROM oap.idps") == 0
     token, _ = link(pool, pepper)
-    assert browser().get(emergency.PATH, params={"t": token}).status_code == 303
+    assert use(browser(), token).status_code == 303
 
 
 def test_the_admin_guide_describes_the_command_as_it_works():

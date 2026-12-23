@@ -2603,6 +2603,38 @@
   "caps": []
  },
  {
+  "id": "WEB-10",
+  "family": "WEB",
+  "method": "GET",
+  "path": "/auth/saml/emergency",
+  "summary": "The emergency sign-in link's page: one Sign in button; opening it changes nothing (D.5707)",
+  "params": "",
+  "body": "",
+  "response": "200 page with a Sign in button that posts the token",
+  "codes": "200",
+  "perm": "anyone holding the link",
+  "probes": [
+   "oap.sso"
+  ],
+  "caps": []
+ },
+ {
+  "id": "WEB-11",
+  "family": "WEB",
+  "method": "POST",
+  "path": "/auth/saml/emergency",
+  "summary": "Use the emergency sign-in link a person at the server console made for an active site administrator (D.5707)",
+  "params": "",
+  "body": "t (form field)",
+  "response": "303 to the page the link names, with the session cookie; a refusal is one plain page that sets no session",
+  "codes": "303,403",
+  "perm": "anyone holding the unspent, unexpired link",
+  "probes": [
+   "oap.sso"
+  ],
+  "caps": []
+ },
+ {
   "id": "PKG-01",
   "family": "PKG",
   "method": "POST",

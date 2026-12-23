@@ -563,8 +563,9 @@ emergency sign-in link is the way back in. A person at the server console runs:
 
     oap emergency-signin --email <site administrator's address> [--minutes N] [--next /path]
 
-It prints one address. Opening it in a browser signs that site administrator in, once, without the sign-in provider,
-and sends the browser to the path given by `--next` (the installation's home page when none is given). Then change the
+It prints one address. Opening it in a browser shows a page with one **Sign in** button (opening the address alone
+signs nobody in and uses none of the link). Pressing the button signs that site administrator in, once, without the
+sign-in provider, and sends the browser to the path given by `--next` (the installation's home page when none is given). Then change the
 provider settings as usual and sign in normally.
 
 - It is made only for an active site administrator: approved, not archived or deleted, not past an end date. The

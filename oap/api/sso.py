@@ -368,10 +368,30 @@ def _emergency_refused(request, why, claims=None):
     return resp
 
 
-@router.get("/emergency", summary="The emergency sign-in link a person at the server console made for a site administrator",
-            response_class=Response, responses={303: {"description": "to the page the link names"},
-                                                403: {"description": "the link ended, was used, or is not this server's"}})
-def emergency_signin(request: Request, t: str = Query("")):
+EMERGENCY_PAGE = ('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Emergency sign-in</title></head>'
+                  '<body><h1>Emergency sign-in</h1><p>This signs you in as a site administrator without the sign-in '
+                  'provider. It works once.</p><form method="post" action="%s"><input type="hidden" name="t" value="%s">'
+                  '<button type="submit">Sign in</button></form></body></html>')
+
+
+@router.get("/emergency", summary="The emergency sign-in link's page: a button that signs in; opening it changes nothing",
+            response_class=Response, responses={200: {"description": "the page with the Sign in button"}})
+def emergency_page(request: Request, t: str = Query("")):
+    """A GET never signs anyone in (a mail scanner or a browser's preview opening the address must not spend it): it shows
+    one button that posts the same token to this address."""
+    cfg = request.app.state.settings
+    action = cfg.base_url.rstrip("/") + (cfg.root_path or "") + "/auth/saml" + "/emergency"
+    resp = HTMLResponse(EMERGENCY_PAGE % (escape(action, quote=True), escape(t[:emergency.MAX_TOKEN], quote=True)),
+                        headers={"Content-Security-Policy": pagepolicy.page_policy(action)})
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    return resp
+
+
+@router.post("/emergency", summary="Use the emergency sign-in link a person at the server console made for a site administrator",
+             response_class=Response, responses={303: {"description": "to the page the link names"},
+                                                 403: {"description": "the link ended, was used, or is not this server's"}})
+def emergency_signin(request: Request, t: str = Form("")):
     """Works once, without the identity provider (oap/auth/emergency.py). It reads no provider setting, so a wrong
     provider registration cannot stop it. Every other rule of a session stands: it ends by the site's idle and total
     limits, and the account must still be an active site administrator."""
@@ -559,3 +579,4 @@ def logout_url(request, tx, cookie, relay_state="/"):
 acs.oap_lock = "open"
 handoff_redeem.oap_lock = "open"
 emergency_signin.oap_lock = "open"
+emergency_page.oap_lock = "open"
