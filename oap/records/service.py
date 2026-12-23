@@ -306,7 +306,8 @@ _ORDER = {"id": "r.id", "date": "r.date", "title": "r.title", "lastchange": "r.m
           "user": "u.lastname"}
 
 
-def list_records(tx, p, kind, q, as_text=False):
+def list_records(tx, p, kind, q, as_text=False, saved_metas=None):
+    """saved_metas: a list that receives each row's metadata as saved, before the reader's view is made (D.5696)."""
     rows = _list_records(tx, p, kind, q, as_text)
     if rows and isinstance(rows[0], dict):     # #103 R117: a row that carries metadata, as this reader may see it
         from . import private_links
@@ -323,6 +324,8 @@ def list_records(tx, p, kind, q, as_text=False):
                     m = None
             metas.append(m)
         private_links.prime(tx, p, metas, cache)
+        if saved_metas is not None:
+            saved_metas.extend(metas)
         rows = [private_links.redact_answer(tx, p, r, cache) if r.get("metadata") is not None else r for r in rows]
     return rows
 

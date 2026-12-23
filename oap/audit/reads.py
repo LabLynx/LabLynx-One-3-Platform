@@ -69,7 +69,8 @@ def entry(tx, request, category, principal, kind, pairs, detail, team=None):
         # #103 R117: values copied from linked records the reader can open are disclosed with the record, in a view, an
         # export, a printable copy, and a list or search that shows each record's fields (full=1, a search), however long
         from ..records import private_links
-        linked = [x for x in private_links.shown_links(tx, principal, pairs) if x not in pairs]
+        known = getattr(request.state, "shown_linked", None)      # the list worked them out from its own rows (D.5696)
+        linked = [x for x in (known if known is not None else private_links.shown_links(tx, principal, pairs)) if x not in pairs]
         if linked:
             pairs = pairs + list(dict.fromkeys(linked))
             detail["linked"] = [list(x) for x in dict.fromkeys(linked)]

@@ -340,3 +340,29 @@ def test_a_full_list_checks_its_linked_records_together_not_one_by_one(client, w
         assert rows[rid]["Strength"]["value"] == "250"
     linked = {secret} | {i for _r, i in opened}
     assert not (set(one_by_one) & linked), sorted(set(one_by_one) & linked)   # no linked record fetched one at a time
+
+
+def test_a_full_lists_entry_names_its_linked_records_without_reading_the_records_again(client, world, pool, monkeypatch):
+    """D.5696: the entry of a full list names the same linked records as before (#103 R107 (2), R117), worked out from the
+    rows the list already read: shown_links(), which reads every record again, is not called."""
+    from oap.records import private_links
+    mine = _id(client.post("/api/v2/items", json={"title": "R117 d5696 named"}, headers=world.h("alice")))
+    rid = _experiment(client, world, pool, mine)
+    secret = _id(client.post("/api/v2/items", json={"title": "R117 d5696 unnamed", "canread": json.dumps({"base": 10})},
+                             headers=world.h("bea")))
+    other = _experiment(client, world, pool, secret)
+
+    def never(*a, **k):
+        raise AssertionError("shown_links read the records again")
+    monkeypatch.setattr(private_links, "shown_links", never)
+    with pool.tx(readonly=True) as tx:
+        top = tx.val("SELECT max(id) FROM oap.audit_events")
+    r = client.get("/api/v2/experiments", params={"full": 1, "limit": 200}, headers=world.h("alice"))
+    assert r.status_code == 200, r.text
+    got = {x["id"] for x in r.json()}
+    assert {rid, other} <= got
+    rows = _entries_since(pool, top)
+    assert len(rows) == 1
+    linked = rows[0]["detail"].get("linked") or []
+    assert [2, mine] in linked and [2, secret] not in linked
+    assert [2, mine] in rows[0]["detail"]["records"] and [2, secret] not in rows[0]["detail"]["records"]

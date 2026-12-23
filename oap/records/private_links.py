@@ -205,14 +205,27 @@ def shown_links(tx, p, pairs, cache=None):
                        # only a record with a field that links another record can show a copied value (keeps a long list fast)
                        "AND EXISTS (SELECT 1 FROM jsonb_each(metadata->'extra_fields') e "
                        "WHERE e.value->>'type' IN ('items', 'experiments'))", k=k, i=ids)
-        prime(tx, p, [r["metadata"] for r in found], cache)
-        for r in found:
-            fields = _fields(r["metadata"])
-            text = " ".join(f["description"] for f in fields.values()
-                            if isinstance(f, dict) and isinstance(f.get("description"), str))
-            for name, (code, rid) in _links(fields).items():
-                if re.search(r"(^|[^\w])%s\s*>" % re.escape(name), text) and _opens(tx, p, code, rid, cache):
-                    out.append((K.get(code).id, rid))
+        out.extend(shown_from(tx, p, [r["metadata"] for r in found], cache))
+    return out
+
+
+def shown_from(tx, p, metas, cache=None):
+    """shown_links() for metadata already read (a list's own rows, as saved, before the reader's view is made), so the
+    access entry of a full list does not read every record a second time (D.5696). Same rule, same answer."""
+    from . import kinds as K
+    cache = {} if cache is None else cache
+    prime(tx, p, metas, cache)
+    out = []
+    for meta in metas:
+        fields = _fields(meta)
+        links = _links(fields)
+        if not links:
+            continue
+        text = " ".join(f["description"] for f in fields.values()
+                        if isinstance(f, dict) and isinstance(f.get("description"), str))
+        for name, (code, rid) in links.items():
+            if re.search(r"(^|[^\w])%s\s*>" % re.escape(name), text) and _opens(tx, p, code, rid, cache):
+                out.append((K.get(code).id, rid))
     return out
 
 

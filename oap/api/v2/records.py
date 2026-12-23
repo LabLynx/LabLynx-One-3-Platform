@@ -44,12 +44,17 @@ def list_records(kind: KindName, request: Request, c: Ctx = Depends(ctx)):
     with c.pool.tx(readonly=True) as tx:
         q["_prefs"] = _prefs(c, tx)
         if not fmt:      # each row arrives as its JSON text, written by the database, and is sent on as it is
-            rows = S.list_records(tx, c.principal, K.get(kind), q, as_text=True)
+            saved = []
+            rows = S.list_records(tx, c.principal, K.get(kind), q, as_text=True, saved_metas=saved)
             c.request.state.read_count = len(rows)
             c.disclosed((K.get(kind), _row_id(r)) for r in rows)        # #103 R107 (2): every record in the list
             # a list that shows each record's fields (full=1, or a search) shows values copied from linked records too (R117),
             # and its entry names those records as a view's does
             c.request.state.shows_linked = bool(q.get("q") or q.get("extended") or str(q.get("full") or "") in ("1", "true"))
+            if c.request.state.shows_linked and rows and isinstance(rows[0], dict) and len(saved) == len(rows):
+                # worked out here from the rows already read, so the entry does not read every record again (D.5696)
+                from ...records import private_links
+                c.request.state.shown_linked = private_links.shown_from(tx, c.principal, saved)
             if rows and isinstance(rows[0], str):
                 return Response(("[" + ",".join(rows) + "]").encode("utf-8"), media_type="application/json")
             return JSONResponse(rows)
