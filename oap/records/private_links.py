@@ -65,6 +65,32 @@ def _opens(tx, p, kind_code, rec_id, cache):
     return cache[key]
 
 
+def prime(tx, p, metas, cache):
+    """Fill the cache _opens() keeps with every linked record these metadata name, in one statement per kind, so a list
+    of records checks its linked records together and not one at a time (D.5696). The judgement is _opens()'s own: a
+    record answers True only if it exists, is not deleted, is in reach and the reader may read it."""
+    from . import kinds as K
+    from . import service as S
+    wanted = {}
+    for meta in metas:
+        for code, rid in _links(_fields(meta)).values():
+            if (code, rid) not in cache:
+                wanted.setdefault(code, set()).add(rid)
+    for code, ids in wanted.items():
+        try:
+            rows = S.fetch_many(tx, p, K.get(code), ids, full=False)
+        except Exception:                      # noqa: BLE001 - _opens() then checks each one by itself, as before
+            continue
+        for rid in ids:
+            row = rows.get(rid)
+            try:
+                cache[(code, rid)] = bool(row is not None and row["state"] != 3 and not engine.out_of_reach(p, row)
+                                          and engine.check(p, row, engine.READ))
+            except Exception:                  # noqa: BLE001 - access that can't be checked is unavailable
+                cache[(code, rid)] = False
+    return cache
+
+
 def hidden_fields(tx, p, meta, cache=None):
     """(the link fields the reader can't open, the calculated fields whose results depend on them)."""
     fields = _fields(meta)
@@ -174,11 +200,13 @@ def shown_links(tx, p, pairs, cache=None):
     out = []
     for k in sorted({k for k, _i in pairs}):
         ids = sorted({i for kk, i in pairs if kk == k})
-        for r in tx.all("SELECT metadata FROM oap.records WHERE kind_id = :k AND id = ANY(CAST(:i AS int[])) "
-                        "AND jsonb_typeof(metadata->'extra_fields') = 'object' "
-                        # only a record with a field that links another record can show a copied value (keeps a long list fast)
-                        "AND EXISTS (SELECT 1 FROM jsonb_each(metadata->'extra_fields') e "
-                        "WHERE e.value->>'type' IN ('items', 'experiments'))", k=k, i=ids):
+        found = tx.all("SELECT metadata FROM oap.records WHERE kind_id = :k AND id = ANY(CAST(:i AS int[])) "
+                       "AND jsonb_typeof(metadata->'extra_fields') = 'object' "
+                       # only a record with a field that links another record can show a copied value (keeps a long list fast)
+                       "AND EXISTS (SELECT 1 FROM jsonb_each(metadata->'extra_fields') e "
+                       "WHERE e.value->>'type' IN ('items', 'experiments'))", k=k, i=ids)
+        prime(tx, p, [r["metadata"] for r in found], cache)
+        for r in found:
             fields = _fields(r["metadata"])
             text = " ".join(f["description"] for f in fields.values()
                             if isinstance(f, dict) and isinstance(f.get("description"), str))
@@ -207,6 +235,7 @@ def hidden_rids(tx, p, kind_id, names=(), like=None, narrow=None):
                   "THEN r.metadata->'extra_fields' ELSE '{}'::jsonb END) e "
                   "WHERE e.value->>'type' IN ('items', 'experiments'))", r117_k=kind_id, **perm)
     cache, every, by_name = {}, [], {n: [] for n in names}
+    prime(tx, p, [r["metadata"] for r in rows], cache)
     for r in rows:
         closed, hidden = hidden_fields(tx, p, r["metadata"], cache)
         if closed:

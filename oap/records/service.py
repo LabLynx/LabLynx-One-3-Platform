@@ -311,6 +311,18 @@ def list_records(tx, p, kind, q, as_text=False):
     if rows and isinstance(rows[0], dict):     # #103 R117: a row that carries metadata, as this reader may see it
         from . import private_links
         cache = {}
+        metas = []
+        for r in rows:          # the linked records of the whole page are checked together (D.5696)
+            m = r.get("metadata_decoded")
+            if m is None and isinstance(r.get("metadata"), dict):
+                m = r["metadata"]
+            elif m is None and isinstance(r.get("metadata"), str):
+                try:
+                    m = json.loads(r["metadata"])
+                except ValueError:
+                    m = None
+            metas.append(m)
+        private_links.prime(tx, p, metas, cache)
         rows = [private_links.redact_answer(tx, p, r, cache) if r.get("metadata") is not None else r for r in rows]
     return rows
 
