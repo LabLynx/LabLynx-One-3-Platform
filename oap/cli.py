@@ -66,6 +66,10 @@
                                    account never seen at one signs in first only there; no --idp
                                    clears it, and such a first sign-in is refused)
 
+    oap emergency-signin --email ADDRESS [--minutes N] [--next PATH]
+                                   the way back in when the sign-in provider cannot be used: prints one address that
+                                   signs that active site administrator in once, without the provider, for N minutes
+                                   (default 10, at most 30); the making and the use are in the audit log
     oap mint-key --grant N --expect-email ADDRESS --key-file PATH
                                    the one key of an approved access grant in force (#103 R92 (5), R114): for the
                                    account the grant names, ending at the grant's end time, working only on its routes
@@ -587,6 +591,31 @@ def sign_in_binding(cfg, args):
         pool.close()
 
 
+def emergency_signin(cfg, args):
+    """`oap emergency-signin`: see oap/auth/emergency.py. Prints the address alone on standard output."""
+    import getpass
+    from .auth import emergency as E, saml
+    try:
+        nxt = saml.safe_next(args.next, cfg.base_url)
+    except saml.SamlError as ex:
+        print(ex.message)
+        return 1
+    operator = getpass.getuser()
+    pool = db.Pool(cfg.db_params(), size=1)
+    try:
+        with pool.tx() as tx:
+            token, claims = E.issue(tx, apikeys.read_pepper(cfg.api_key_pepper_file), args.email, operator, args.minutes, nxt)
+    except E.Refused as ex:
+        print(str(ex))
+        return 1
+    finally:
+        pool.close()
+    print("%s%s%s?t=%s" % (cfg.base_url.rstrip("/"), cfg.root_path or "", E.PATH, token))
+    print("Works once, for %d minutes, for the site administrator %s. Made by %s." % (args.minutes, args.email, operator),
+          file=sys.stderr)
+    return 0
+
+
 def refused_remove(cfg, pool=None, now=None):
     """`oap refused-remove` (#103 R108 (5)): remove refused tries saved before the client's chosen time. With no time
     chosen (refused_hold_days 0, the default) nothing is removed. It connects as the protected account named in
@@ -694,6 +723,10 @@ def main(argv=None):
     wl.add_argument("--approved-by")
     wl.add_argument("--grant", type=int)
     wl.add_argument("--reset-issue-time", action="store_true")
+    es = sub.add_parser("emergency-signin")
+    es.add_argument("--email", required=True)
+    es.add_argument("--minutes", type=int, default=10)
+    es.add_argument("--next", default="/")
     sub.add_parser("write-lock-before-restore")
     sub.add_parser("handover-check")
     sub.add_parser("restore-check")
@@ -841,6 +874,8 @@ def main(argv=None):
                 print(writelock.LOCKED_MESSAGE + " oap sign-in-binding changes nothing while it is on.")
                 return 1
         return sign_in_binding(cfg, args)
+    elif args.cmd == "emergency-signin":
+        return emergency_signin(cfg, args)       # not a route and not under the write lock: it is the way back in
     elif args.cmd == "provider-mfa-values":
         return provider_mfa_values(cfg, args)       # not a route: works with the write lock on, as R95 (6) says
     elif args.cmd == SETUP_COMMAND:
