@@ -4,7 +4,7 @@ import { call } from './api.js';
 import { attempt, button, field, h, say, table } from './ui.js';
 
 const PAGE = 100;
-const CATEGORIES = ['apikey.create', 'apikey.delete', 'auth.signin', 'auth.signout', 'config.update', 'mail.queue',
+const CATEGORIES = ['apikey.create', 'apikey.delete', 'auth.emergency_issued', 'auth.emergency_refused', 'auth.emergency_signin', 'auth.signin', 'auth.signout', 'config.update', 'mail.queue',
   'membership.add', 'membership.remove', 'membership.update', 'team.archive', 'team.create', 'team.delete',
   'team.restore', 'team.update', 'user.create', 'user.delete', 'user.update'];
 const shortText = (v) => { const s = v === null || v === undefined ? '' : String(v); return s.length > 120 ? `${s.slice(0, 120)}...` : s; };

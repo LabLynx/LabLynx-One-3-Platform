@@ -15,6 +15,7 @@ Whether a sign-in used more than one factor is decided at the provider by the cu
 the sign-in's audit entry (detail.authn_class) so the customer can see them. A screen with no live session shows its
 notice with a Sign in button; nothing sends the browser to the provider by itself.
 """
+import datetime as dt
 import logging
 import secrets
 import time
@@ -27,7 +28,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from .. import errors, logs, pagepolicy
 from ..audit import refused as refused_tries
 from ..audit import writer as audit
-from ..auth import binding, handoff, saml, sessions, signup
+from ..auth import binding, emergency, handoff, saml, sessions, signup
 from ..people import standing
 from . import old_names
 
@@ -406,6 +407,94 @@ def handoff_redeem(request: Request, code: str = Form("")):
     return resp
 
 
+EMERGENCY_REFUSED = ('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Link not accepted</title></head>'
+                     '<body><h1>This link cannot be used</h1><p>It has ended, was used already, or is not one this '
+                     'server made. Nothing was signed in.</p></body></html>')
+
+
+def _emergency_refused(request, why, claims=None):
+    """A refused emergency link: no session, the reason kept, and the same plain page whatever the reason. A token this
+    Platform signed earns a row in the audit log; anything else is only a refused try and a log line."""
+    refused_tries.mark(request)          # #103 R108: a refused sign-in is a refused try
+    log.warning("emergency sign-in refused: %s", why)
+    if claims is not None:
+        with request.app.state.pool.tx() as tx:
+            audit.write(tx, audit.Actor(kind="system", request_id=getattr(request.state, "request_id", None)),
+                        "auth.emergency_refused", target="session",
+                        detail={"user": claims.get("user"), "why": why, "issued_by": claims.get("by")})
+    resp = HTMLResponse(EMERGENCY_REFUSED, status_code=403, headers={"Content-Security-Policy": pagepolicy.page_policy()})
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    return resp
+
+
+EMERGENCY_PAGE = ('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Emergency sign-in</title></head>'
+                  '<body><h1>Emergency sign-in</h1><p>This signs you in as a site administrator without the sign-in '
+                  'provider. It works once.</p><form method="post" action="%s"><input type="hidden" name="t" value="%s">'
+                  '<button type="submit">Sign in</button></form></body></html>')
+
+
+@router.get("/emergency", summary="The emergency sign-in link's page: a button that signs in; opening it changes nothing",
+            response_class=Response, responses={200: {"description": "the page with the Sign in button"}})
+def emergency_page(request: Request, t: str = Query("")):
+    """A GET never signs anyone in (a mail scanner or a browser's preview opening the address must not spend it): it shows
+    one button that posts the same token to this address."""
+    cfg = request.app.state.settings
+    action = cfg.base_url.rstrip("/") + (cfg.root_path or "") + "/auth/saml" + "/emergency"
+    resp = HTMLResponse(EMERGENCY_PAGE % (escape(action, quote=True), escape(t[:emergency.MAX_TOKEN], quote=True)),
+                        headers={"Content-Security-Policy": pagepolicy.page_policy(action)})
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    return resp
+
+
+@router.post("/emergency", summary="Use the emergency sign-in link a person at the server console made for a site administrator",
+             response_class=Response, responses={303: {"description": "to the page the link names"},
+                                                 403: {"description": "the link ended, was used, or is not this server's"}})
+def emergency_signin(request: Request, t: str = Form("")):
+    """Works once, without the identity provider (oap/auth/emergency.py). It reads no provider setting, so a wrong
+    provider registration cannot stop it. Every other rule of a session stands: it ends by the site's idle and total
+    limits, and the account must still be an active site administrator."""
+    cfg = request.app.state.settings
+    pepper = _pepper(request)
+    pool = request.app.state.pool
+    claims, why = emergency.read(pepper, t)
+    if claims is None:
+        return _emergency_refused(request, "not a link this server made")
+    if why:
+        return _emergency_refused(request, "the link has ended", claims)
+    rid_ = getattr(request.state, "request_id", None)
+    with pool.tx() as tx:
+        first = emergency.spend(tx, claims)
+    if not first:
+        return _emergency_refused(request, "the link was used already", claims)
+    try:
+        page = saml.safe_next(claims["next"], cfg.base_url)
+    except saml.SamlError:
+        page = "/"
+    with pool.tx() as tx:
+        admin = emergency.site_admin(tx, claims["user"])
+        team = _team_for(tx, claims["user"]) if admin is not None else None
+        if admin is not None and team is not None:
+            tx.run("UPDATE oap.users SET last_login_at = now() WHERE id = :u", u=claims["user"])
+            cookie = sessions.create(tx, pepper, claims["user"], team,
+                                     user_agent=emergency.MARK + (request.headers.get("user-agent") or ""))
+            audit.write(tx, audit.Actor(kind="user", user_id=claims["user"], team_id=team, request_id=rid_),
+                        "auth.emergency_signin", team_id=team, target="session",
+                        detail={"issued_by": claims["by"],
+                                "issued_at": dt.datetime.fromtimestamp(claims["at"], dt.timezone.utc).isoformat(),
+                                "session": sessions.handle(sessions.hash_cookie(cookie))})
+    if admin is None or team is None:
+        return _emergency_refused(request, "the account is not an active site administrator now", claims)
+    resp = RedirectResponse(page, status_code=303)
+    resp.set_cookie(sessions.cookie_name(cfg), cookie, path=sessions.cookie_path(cfg), secure=True, httponly=True,
+                    samesite="lax")
+    old_names.clear_old_cookie(resp)
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    return resp
+
+
 @router.get(saml.SUBMIT_PATH, summary="The one script the page that posts a sign-in message runs", response_class=Response,
             responses={200: {"content": {"text/javascript": {}}}})
 def submit_script():
@@ -585,3 +674,5 @@ def _set_slo(request, resp, waiting):
 # don't use the request context, so the lock never reaches them; the marks say so for the catalog (R115 (9)).
 acs.oap_lock = "open"
 handoff_redeem.oap_lock = "open"
+emergency_signin.oap_lock = "open"
+emergency_page.oap_lock = "open"

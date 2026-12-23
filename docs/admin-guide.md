@@ -594,6 +594,9 @@ grant: making one without a grant, or making a first administrator on the server
 try. Anyone with control of the server can already use these commands, so only authorized people may have that access.
 This procedure doesn't remove that risk.
 
+The one thing that can be used without the provider is the emergency sign-in link, described in the next section; it is
+not a step of this procedure.
+
 **Before anyone is locked out.** At handover, at least two people can sign in as site administrators and each has signed
 in; `oap handover-check` says so. After that, each change to the sign-in settings checks that at least two are still
 active and at least one has no end date, and records the result in the audit log. If fewer than two are, Overview
@@ -648,6 +651,35 @@ the audit events.
 - **There is no active site administrator.** The platform prevents this from 1.0.0 on. If it still happens, stop, keep
   the evidence and report it as a product fault. 1.0.0 has no tested way to fix this case. This procedure doesn't promise
   a fix and gives no steps to change the database.
+
+## The emergency sign-in link
+
+A wrong sign-in provider registration, such as moving the installation from one provider address to another before the
+provider knows the new one, can leave no site administrator able to sign in, and so nobody able to correct it. The
+emergency sign-in link is the way back in. A person at the server console runs:
+
+    oap emergency-signin --email <site administrator's address> [--minutes N] [--next /path]
+
+It prints one address. Opening it in a browser shows a page with one **Sign in** button (opening the address alone
+signs nobody in and uses none of the link). Pressing the button signs that site administrator in, once, without the
+sign-in provider, and sends the browser to the path given by `--next` (the installation's home page when none is given). Then change the
+provider settings as usual and sign in normally.
+
+- It is made only for an active site administrator: approved, not archived or deleted, not past an end date. The
+  command refuses any other address and prints no link.
+- The link works once and for a short time: 10 minutes unless `--minutes` says otherwise, never more than 30. A second
+  try, a late try or an address this server did not make shows a plain refusal page and signs nobody in.
+- It does not read the provider settings, so a wrong provider registration cannot stop it. It still follows the site's
+  session limits (idle time and total time), and the account must still be an active site administrator when the link is
+  opened.
+- Nothing is kept of the link itself: the server stores only a one-way hash of its random number, to know it was used.
+- The audit log records each step: `auth.emergency_issued` (who ran the command at the console, for which account, for how
+  long), `auth.emergency_signin` (the sign-in, with who made the link, when, and which session), and
+  `auth.emergency_refused` (a link that ended, or was used already, or whose account is no longer a site administrator). A
+  session opened this way shows `[emergency sign-in]` at the start of its browser description in the person's session list.
+- It is not a route anyone can ask for: only a person who can run commands on the server, as the platform's account, can
+  make a link. Anyone who holds a link can sign in as that administrator until it ends, so send it only to that
+  administrator, over a channel you trust, and use it at once. It is not covered by the installation write lock.
 
 ## The installation write lock
 
