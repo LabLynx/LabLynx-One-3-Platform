@@ -145,7 +145,7 @@ def _held_by(tx, teams, rows, kids, made_map, every=False):
 def units_owned(tx, p, rows=None):
     """The storage units a person kept apart may see and use (D.5714): those the team they are working in holds (made by it,
     with every unit under them, and every unit holding a container of one of its records), and those no team holds (made
-    before teams kept their own, in a location tree nobody uses: they are the site's, not a team's); a tree one of whose
+    before teams kept their own, in a location tree nobody uses, shown to a site administrator alone); a tree one of whose
     units the team uses is the team's whole. None when the person is not kept apart."""
     from ..perms import engine
     if not engine.kept_apart(p):
@@ -174,7 +174,10 @@ def units_owned(tx, p, rows=None):
     mine_roots = {root(u) for u in mine}
     any_roots = {root(u) for u in anyone}
     tree = {r["id"] for r in rows if root(r["id"]) in mine_roots and made_map.get(r["id"], next(iter(teams), None)) in teams}
-    return mine | tree | {r["id"] for r in rows if root(r["id"]) not in any_roots}
+    # a tree nobody made and nobody uses is no team's: a site administrator sees it, to give it out or remove it; a team
+    # does not (coordinator 12-23 12:40 PM: true isolation)
+    nobodys = {r["id"] for r in rows if root(r["id"]) not in any_roots} if p.is_sysadmin else set()
+    return mine | tree | nobodys
 
 
 def units_shown(tx, p, rows):
