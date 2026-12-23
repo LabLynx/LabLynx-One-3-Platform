@@ -289,8 +289,8 @@ def test_write_policy_switch_and_read_only_refusal(client, world, pool):
         # the sysadmin is not write_exempt in this world and can still turn it off, so read-only mode can never lock everybody out
         r = client.patch("/api/v2/oap/write-policy", json={"read_only": 0}, headers=world.h("sys"))
         assert r.status_code == 200 and r.json()["read_only"] == 0
-    assert client.get("/api/v2/oap/write-policy", headers=world.h("alice")).json()["banner"] == \
-        "LabLynx.One 3.x on the LabLynx.One Platform: changes made here stay in 3.x"
+    # #103 R44 (v48, John Jones 2026-12-16): a banner only where the person cannot write, so none once writes are open
+    assert client.get("/api/v2/oap/write-policy", headers=world.h("alice")).json()["banner"] == ""
     assert [r["new_value"] for r in _audit(pool, "config.update", target="read_only")][-2:] == ["1", "0"]
 
 
