@@ -143,22 +143,32 @@ def _held_by(tx, teams, rows, kids, made_map, every=False):
 
 
 def units_owned(tx, p, rows=None):
-    """The storage units a person kept apart may see and use (D.5714): those their teams hold (made by them, with every unit
-    under them, and every unit holding a container of one of their records), and those no team holds (made before teams
-    kept their own, and never used: they are the site's, not a team's). None when the person is not kept apart."""
+    """The storage units a person kept apart may see and use (D.5714): those the team they are working in holds (made by it,
+    with every unit under them, and every unit holding a container of one of its records), and those no team holds (made
+    before teams kept their own, with nothing at or under them used: they are the site's, not a team's). None when the
+    person is not kept apart."""
     from ..perms import engine
     if not engine.kept_apart(p):
         return None
-    teams = set(p.member_teams) if p.only_team is None else {p.only_team} & set(p.member_teams)
+    # the team being worked in alone, as compounds (John 12-23 11:59 AM): a person in two teams never sees the units of
+    # the other while working in this one
+    teams = {p.team_id} & set(p.member_teams)
     if rows is None:
         rows = tx.all("SELECT id, parent_id FROM oap.storage_units")
-    kids = {}
+    kids, parent = {}, {}
     for r in rows:
         kids.setdefault(r["parent_id"], []).append(r["id"])
+        parent[r["id"]] = r["parent_id"]
     made_map = unit_teams(tx)
     mine = _held_by(tx, teams, rows, kids, made_map)
     anyone = _held_by(tx, teams, rows, kids, made_map, every=True)
-    return mine | ({r["id"] for r in rows} - anyone)
+    # a unit above a held one is a team's location's path, not the site's: unclaimed only when nothing at or under it is held
+    touched = set()
+    for u in anyone:
+        while u is not None and u not in touched:
+            touched.add(u)
+            u = parent.get(u)
+    return mine | ({r["id"] for r in rows} - touched)
 
 
 def units_shown(tx, p, rows):
