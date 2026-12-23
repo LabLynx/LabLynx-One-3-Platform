@@ -32,6 +32,7 @@ class Principal:
     review_teams: frozenset = field(default_factory=frozenset)   # teams whose corrections (and wrong copies) this person reviews as a team administrator, when the lab's setting says so (R104)
     named_sysadmin: bool = False       # acting: the person the request names is a site administrator. It gives no site administrator's power (is_sysadmin stays false); only a route that says so reads it (records/field_names.py)
     grant: object = None               # a key made under an access grant: {id, routes} (auth/grants.py, #103 R114)
+    isolated: bool = False             # the site keeps teams apart (team_isolation, D.5714): nothing of a team the person is not a member of exists for them
 
     def stands_in_for(self, permission):
         """Whether an application's key alone holds this permission where a site administrator is otherwise needed. It is
@@ -60,6 +61,14 @@ def id_or_nobody(text):
     return int(text) if len(text) <= 10 and int(text) <= MOST_ID else 0
 
 
+def isolation_on(value):
+    """team_isolation (D.5714, John 2026-12-23 11:45 AM CST: "teams are truly isolated"): on unless a site administrator set
+    it to 0. On, a person reaches nothing of a team they are not an active member of: no record, whatever its sharing base or
+    list says, no status or category the team's own records do not use, no storage unit, team name or count of it. A
+    site-scope key (a site administrator's service reads) is not a person and still reads every team."""
+    return str(value if value is not None else "1").strip().lower() not in ("0", "false", "no", "off")
+
+
 def load(tx, user_id, team_id, **extra):
     """A Principal for user_id acting in team_id, read from the database."""
     if not fits_a_table(user_id):
@@ -73,7 +82,8 @@ def load(tx, user_id, team_id, **extra):
                "ARRAY(SELECT gm.group_id FROM oap.team_group_members gm JOIN oap.team_groups g ON g.id = gm.group_id "
                "JOIN oap.memberships m ON m.team_id = g.team_id AND m.user_id = gm.user_id AND NOT m.is_archived "
                "WHERE gm.user_id = u.id) AS group_ids, "
-               "(SELECT value FROM oap.site_config WHERE name = 'correction_approvers' AND NOT is_secret) AS correction_approvers "
+               "(SELECT value FROM oap.site_config WHERE name = 'correction_approvers' AND NOT is_secret) AS correction_approvers, "
+               "(SELECT value FROM oap.site_config WHERE name = 'team_isolation' AND NOT is_secret) AS team_isolation "
                "FROM oap.users u WHERE u.id = :id", id=user_id)
     if u is None or u["deleted_at"] is not None or u["archived_at"] is not None:
         return None
@@ -88,4 +98,5 @@ def load(tx, user_id, team_id, **extra):
                      member_teams=frozenset(u["member_teams"] or ()),
                      admin_teams=frozenset(u["admin_teams"] or ()),
                      group_ids=frozenset(u["group_ids"] or ()),
-                     firstname=u["firstname"], lastname=u["lastname"], **extra)
+                     firstname=u["firstname"], lastname=u["lastname"],
+                     isolated=isolation_on(u["team_isolation"]), **extra)

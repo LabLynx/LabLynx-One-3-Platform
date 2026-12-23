@@ -23,6 +23,9 @@ it. Its reach is the team admin's rule alone and nothing more of it: a record wh
 job serves, not deleted. A locked record stays refused, because a job never unlocks. job_reach() and job_filter() are that
 rule's two renderings.
 
+On a site that keeps teams apart (team_isolation, on unless a site administrator turns it off; D.5714) the same holds for
+every team the person is not an active member of: check() and the sql renderings both start from it too.
+
 One thing stands above the rules. A request confined to one team (Principal.only_team) reaches nothing outside it,
 because the owner rule, a base of 40 or 50 and a person on a record's list ask nothing about a team, so narrowing the
 person's memberships does not stop at the team's edge. check() and the sql renderings both start from it.
@@ -95,6 +98,20 @@ def out_of_reach(p, rec):
     return p.only_team is not None and rec["team_id"] != p.only_team
 
 
+def apart(p, rec):
+    """On a site that keeps teams apart (Principal.isolated, D.5714): whether this record is of a team the person is not an
+    active member of. Such a record is refused whatever its sharing base (40 every connected user, 50 anyone with the link)
+    or its lists name, as 2.x refuses another team's record (403); lists leave it out (_any_of)."""
+    return kept_apart(p) and rec["team_id"] not in p.member_teams
+
+
+def kept_apart(p):
+    """Whether this request is held to the person's own teams (D.5714): the site keeps teams apart and the request is a
+    person's (in person or through an application acting for them). A site-scope key and a job (an application's own work,
+    approved by a site administrator for the teams it serves; no person) are not people and keep their reach."""
+    return bool(getattr(p, "isolated", False)) and not p.site_scope and not p.job
+
+
 def reviews(p, rec):
     """Whether this person may open a wrong copy (#103 R104 (2)): a site administrator, or, when the lab's setting
     correction_approvers is team_admin, an administrator of the record's team. Never an application acting for
@@ -107,7 +124,7 @@ def reviews(p, rec):
 def check(p, rec, right=READ):
     """May principal p use `right` on this record? rec needs owner_id, team_id, the base columns,
     state, and access: a collection of (right, principal kind, principal id)."""
-    if out_of_reach(p, rec):
+    if out_of_reach(p, rec) or apart(p, rec):
         return False
     if rec.get("wrong_copy") and not reviews(p, rec):
         return False        # R104 (2): a corrected (wrong) copy is closed to all but the lab's reviewers
@@ -155,6 +172,8 @@ def _any_of(p, rules, alias, right):
     and the right through db.ident."""
     rendered = "(" + " OR ".join(rule.sql(alias, right) for rule in rules) + ")"
     rendered = "(" + _right_copy(p, alias) + " AND " + rendered + ")"
+    if kept_apart(p):      # D.5714: nothing outside the person's own teams
+        rendered = "(" + alias + ".team_id = ANY(CAST(:p_members AS int[])) AND " + rendered + ")"
     if p.only_team is None:
         return rendered
     return "(" + alias + ".team_id = :p_only_team AND " + rendered + ")"

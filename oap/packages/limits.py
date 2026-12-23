@@ -158,6 +158,7 @@ def _alone(request, route, have, site_wide, all_teams):
     out = {"held": frozenset(have), "stands_in": frozenset((needed,)) & STANDS_IN}
     if site_wide and reading:
         out["admin_teams"] = all_teams()       # a team admin's read in every team: a base of 20 or above, and nothing more
+        out["isolated"] = False                # a site administrator approved this key's reads across teams (D.5714 keeps it)
     return out
 
 
