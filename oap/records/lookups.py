@@ -4,13 +4,16 @@
 
 They are keyed (lookup_group, id): entries and items number them separately. A team's
 list also carries the other teams' entries that are not private, flagged is_current_team 0, as
-the 2.x answer does. Writing needs team admin, or membership when the team's users_canwrite_*
+the 2.x answer does, unless the site keeps teams apart (team_isolation, D.5714): then a team's list is its own entries,
+plus, read-only and without the other team's name, any other team's entry that the team's own records already carry
+(records are never re-pointed, so what a record shows stays shown and can be kept on an edit). Writing needs team admin, or membership when the team's users_canwrite_*
 setting allows it. Delete is soft (state 3); records keep their value.
 """
 import re
 
 from .. import errors
 from ..auth.principal import MOST_ID, fits_a_table
+from ..perms.engine import kept_apart
 from ..db import ident, sql_fragment
 from ..audit import writer as audit
 from . import kinds as K
@@ -55,10 +58,23 @@ def _may_write(tx, p, team_id, setting):
     raise errors.forbidden("Only team admins can change this list.")
 
 
-def _shape(r, team_id):
-    return {"id": r["id"], "title": r["title"], "color": r["color"], "ordering": r["ordering"], "state": r["state"],
-            "team": r["team_id"], "is_private": 1 if r["is_private"] else 0, "is_default": 1 if r["is_default"] else 0,
-            "team_name": r["team_name"], "is_current_team": 1 if r["team_id"] == team_id else 0}
+def _shape(r, team_id, apart=False):
+    out = {"id": r["id"], "title": r["title"], "color": r["color"], "ordering": r["ordering"], "state": r["state"],
+           "team": r["team_id"], "is_private": 1 if r["is_private"] else 0, "is_default": 1 if r["is_default"] else 0,
+           "team_name": r["team_name"], "is_current_team": 1 if r["team_id"] == team_id else 0}
+    if apart and r["team_id"] != team_id:      # D.5714: another team's entry the team's records carry; nothing of that team
+        out.update(team=team_id, team_name="", is_default=0, is_current_team=1, read_only=1)
+    return out
+
+
+_USED_COLUMN = {"statuses": "status_id", "categories": "category_id"}
+
+
+@sql_fragment
+def used_by_team(table):
+    """SQL: the entry l is carried by a record of team :t (D.5714). The table is one of the two lookup tables."""
+    return ("EXISTS (SELECT 1 FROM oap.records ur WHERE ur.team_id = :t AND ur.lookup_group = l.lookup_group "
+            "AND ur.%s = l.id)" % _USED_COLUMN[table])
 
 
 def _rows(tx, table_sql, group, where_sql, **params):
@@ -75,16 +91,19 @@ def list_lookup(tx, p, team, lookup, state=None):
     team_id = resolve_team(p, team)
     _member(p, team_id)
     every = str(state or "") == "all"
+    apart = kept_apart(p)
     if p.only_team is not None:              # a request confined to one team is shown no other team's shared entries
         live = "l.state = 1 AND l.team_id = :t"
+    elif apart:                              # D.5714: the team's own, and what its own records already carry
+        live = "l.state = 1 AND (l.team_id = :t OR " + used_by_team(table) + ")"
     else:
         live = "l.state = 1 AND (l.team_id = :t OR NOT l.is_private)"
     if not every:
         rows = _rows(tx, table, group, live + " ORDER BY l.ordering NULLS FIRST, l.id", t=team_id)
-        return [_shape(r, team_id) for r in rows]
+        return [_shape(r, team_id, apart) for r in rows]
     rows = _rows(tx, table, group, "((" + live + ") OR (l.state <> 1 AND l.team_id = :t)) "
                  "ORDER BY l.state <> 1, l.ordering NULLS FIRST, l.id", t=team_id)
-    return [dict(_shape(r, team_id), retired=0 if r["state"] == 1 else 1) for r in rows]
+    return [dict(_shape(r, team_id, apart), retired=0 if r["state"] == 1 else 1) for r in rows]
 
 
 def _one(tx, table_sql, group, lookup_id):
@@ -101,9 +120,15 @@ def get_lookup(tx, p, team, lookup, lookup_id):
     team_id = resolve_team(p, team)
     _member(p, team_id)
     r = _one(tx, table, group, lookup_id)
-    if r["team_id"] != team_id and r["is_private"]:
-        raise errors.not_found()
-    return _shape(r, team_id)
+    apart = kept_apart(p)
+    if r["team_id"] != team_id:
+        if apart or p.only_team is not None:
+            if p.only_team is not None or not tx.val("SELECT 1 FROM oap.%s l WHERE l.lookup_group = :g AND l.id = :id AND %s"
+                                                     % (table, used_by_team(table)), g=group, id=lookup_id, t=team_id):
+                raise errors.not_found()
+        elif r["is_private"]:
+            raise errors.not_found()
+    return _shape(r, team_id, apart)
 
 
 def _color(v):
@@ -262,8 +287,14 @@ def reorder(tx, p, actor, team, lookup, body):
     if len(set(ids)) != len(ids):
         raise errors.bad("ids must name every entry of the list exactly once")
     own = [r["id"] for r in _rows(tx, table, group, "l.team_id = :t AND l.state = 1", t=team_id)]
-    shown = {r["id"] for r in _rows(tx, table, group, "l.team_id <> :t AND l.state = 1 AND NOT l.is_private",
-                                    t=team_id)} if p.only_team is None else set()
+    if p.only_team is not None:
+        shown = set()
+    elif kept_apart(p):
+        shown = {r["id"] for r in _rows(tx, table, group, "l.team_id <> :t AND l.state = 1 AND " + used_by_team(table),
+                                        t=team_id)}
+    else:
+        shown = {r["id"] for r in _rows(tx, table, group, "l.team_id <> :t AND l.state = 1 AND NOT l.is_private",
+                                        t=team_id)}
     retired = {r["id"] for r in _rows(tx, table, group, "l.team_id = :t AND l.state <> 1", t=team_id)}
     mine = set(own)
     if not mine <= set(ids) or not set(ids) <= mine | shown | retired:

@@ -1065,6 +1065,7 @@ def _site(tx, name, default=None):
 
 
 LOOKUP_TABLES = frozenset(("statuses", "categories"))
+LOOKUP_COLUMNS = frozenset(("status_id", "category_id"))
 
 
 def _lookup_ok(tx, p, kind, table, lookup_id, team_id):
@@ -1074,7 +1075,14 @@ def _lookup_ok(tx, p, kind, table, lookup_id, team_id):
                  % ident(table, LOOKUP_TABLES), g=kind.lookup_group, id=lookup_id)
     if row is None or row["state"] == 3:
         return False
-    return row["team_id"] == team_id or not row["is_private"]
+    if row["team_id"] == team_id:
+        return True
+    if engine.kept_apart(p):
+        # D.5714: another team's entry only when the team's own records already carry it (the list shows those)
+        return bool(tx.val("SELECT 1 FROM oap.records ur WHERE ur.team_id = :t AND ur.lookup_group = :g AND ur.%s = :id LIMIT 1"
+                           % ident("status_id" if table == "statuses" else "category_id", LOOKUP_COLUMNS),
+                           t=team_id, g=kind.lookup_group, id=lookup_id))
+    return not row["is_private"]
 
 
 def validate_fields(tx, p, kind, row, body):

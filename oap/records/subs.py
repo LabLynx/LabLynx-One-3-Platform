@@ -447,7 +447,7 @@ def add_link(tx, p, actor, kind, rec_id, target_code, target_id, body):
         rows = tx.all("SELECT lk.to_rid, t.kind_id, t.id, t.team_id FROM oap.record_links lk JOIN oap.records t ON t.rid = lk.to_rid "
                       "WHERE lk.from_rid = :t AND lk.to_rid <> :f", t=trow["rid"], f=row["rid"])
         for r in rows:
-            if engine.out_of_reach(p, r):
+            if engine.out_of_reach(p, r) or engine.apart(p, r):
                 continue
             if tx.run("INSERT INTO oap.record_links (from_rid, to_rid, created_by) VALUES (:f, :t, :u) "
                       "ON CONFLICT DO NOTHING", f=row["rid"], t=r["to_rid"], u=p.user_id):

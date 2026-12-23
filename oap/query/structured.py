@@ -180,6 +180,10 @@ _THEIR_TEAMS = "%s = ANY(CAST(:p_members AS int[]))"
 SOURCE_NARROW = {"memberships": _THEIR_TEAMS % "m.team_id",
                  "teams": "(t.visible OR %s)" % (_THEIR_TEAMS % "t.id"),
                  "events": _THEIR_TEAMS % "e.team_id"}
+# D.5714: on a site that keeps teams apart a person's teams source is their own teams, as the team list route answers
+SOURCE_NARROW_APART = {"memberships": _THEIR_TEAMS % "m.team_id",
+                       "teams": _THEIR_TEAMS % "t.id",
+                       "events": _THEIR_TEAMS % "e.team_id"}
 
 
 # Placeholder names, one per value a query sends (Compiler.param hands them out in order).
@@ -325,7 +329,7 @@ class Compiler:
 
 def sees_every_team(p):
     """A sysadmin or a site-scope key: the wider view GET /teams and GET /users give."""
-    return bool(p.is_sysadmin or p.site_scope)
+    return bool(p.site_scope or (p.is_sysadmin and not engine.kept_apart(p)))
 
 
 def _text(v):
@@ -478,7 +482,10 @@ def compile_query(p, body, with_ids=False):
         conds.append(perm)
         c.params.update(perm_params)
     if source is not None and not sees_every_team(p):
-        conds.append(SOURCE_NARROW[source])
+        if engine.kept_apart(p):
+            conds.append(SOURCE_NARROW_APART[source])
+        else:
+            conds.append(SOURCE_NARROW[source])
         c.params.update(engine.params(p))
     if source == "memberships":
         conds.append("u.deleted_at IS NULL")

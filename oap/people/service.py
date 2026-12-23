@@ -30,6 +30,11 @@ def _team_shape(r):
 
 def list_teams(tx, p):
     rows = tx.all("SELECT * FROM oap.teams ORDER BY id")
+    if engine.kept_apart(p) and not p.reads_teams:
+        # D.5714: a person on a site that keeps teams apart is told of their own teams only; a site administrator too, in
+        # their own working view (their administration screens list every team through GET /api/v2/oap/teams)
+        return [_team_shape(r) if p.is_sysadmin else {"id": r["id"], "name": r["name"], "visible": 1 if r["visible"] else 0}
+                for r in rows if r["id"] in p.member_teams]
     if p.is_sysadmin or p.site_scope or p.reads_teams:
         return [_team_shape(r) for r in rows]
     return [{"id": r["id"], "name": r["name"], "visible": 1 if r["visible"] else 0} for r in rows
@@ -320,16 +325,33 @@ def extra_fields_keys(tx, p, q=None, limit=None):
 
 def info(tx, p, read_only, caller_can_write):
     # oap-vocabulary: begin compatibility-api - the Compatibility API's /info counts, in its own names (Charter Article 8)
-    c = tx.one("""SELECT
-        (SELECT count(*) FROM oap.users WHERE deleted_at IS NULL) AS all_users,
-        (SELECT count(*) FROM oap.users WHERE deleted_at IS NULL AND archived_at IS NULL AND validated) AS active_users,
-        (SELECT count(*) FROM oap.records WHERE kind_id = 2 AND state <> 3) AS items,
-        (SELECT count(*) FROM oap.teams) AS teams,
-        (SELECT count(*) FROM oap.compounds WHERE state <> 3) AS compounds,
-        (SELECT count(*) FROM oap.records WHERE kind_id = 1 AND state <> 3) AS experiments,
-        (SELECT count(*) FROM oap.records WHERE kind_id = 1 AND timestamped) AS exp_ts,
-        (SELECT count(*) FROM oap.records WHERE timestamped AND timestamped_at > now() - interval '30 days') AS ts30,
-        (SELECT coalesce(sum(size), 0) FROM oap.uploads WHERE state <> 3) AS upbytes""")
+    if engine.kept_apart(p):
+        # D.5714: on a site that keeps teams apart a person's counts are of their own teams, never the site's
+        c = tx.one("""SELECT
+        (SELECT count(DISTINCT u.id) FROM oap.users u JOIN oap.memberships m ON m.user_id = u.id
+           WHERE u.deleted_at IS NULL AND m.team_id = ANY(CAST(:mt AS int[]))) AS all_users,
+        (SELECT count(DISTINCT u.id) FROM oap.users u JOIN oap.memberships m ON m.user_id = u.id
+           WHERE u.deleted_at IS NULL AND u.archived_at IS NULL AND u.validated AND m.team_id = ANY(CAST(:mt AS int[]))) AS active_users,
+        (SELECT count(*) FROM oap.records WHERE kind_id = 2 AND state <> 3 AND team_id = ANY(CAST(:mt AS int[]))) AS items,
+        (SELECT count(*) FROM oap.teams WHERE id = ANY(CAST(:mt AS int[]))) AS teams,
+        (SELECT count(*) FROM oap.compounds WHERE state <> 3 AND team_id = ANY(CAST(:mt AS int[]))) AS compounds,
+        (SELECT count(*) FROM oap.records WHERE kind_id = 1 AND state <> 3 AND team_id = ANY(CAST(:mt AS int[]))) AS experiments,
+        (SELECT count(*) FROM oap.records WHERE kind_id = 1 AND timestamped AND team_id = ANY(CAST(:mt AS int[]))) AS exp_ts,
+        (SELECT count(*) FROM oap.records WHERE timestamped AND timestamped_at > now() - interval '30 days'
+           AND team_id = ANY(CAST(:mt AS int[]))) AS ts30,
+        (SELECT coalesce(sum(up.size), 0) FROM oap.uploads up JOIN oap.records r ON r.rid = up.rid
+           WHERE up.state <> 3 AND r.team_id = ANY(CAST(:mt AS int[]))) AS upbytes""", mt=sorted(p.member_teams))
+    else:
+        c = tx.one("""SELECT
+            (SELECT count(*) FROM oap.users WHERE deleted_at IS NULL) AS all_users,
+            (SELECT count(*) FROM oap.users WHERE deleted_at IS NULL AND archived_at IS NULL AND validated) AS active_users,
+            (SELECT count(*) FROM oap.records WHERE kind_id = 2 AND state <> 3) AS items,
+            (SELECT count(*) FROM oap.teams) AS teams,
+            (SELECT count(*) FROM oap.compounds WHERE state <> 3) AS compounds,
+            (SELECT count(*) FROM oap.records WHERE kind_id = 1 AND state <> 3) AS experiments,
+            (SELECT count(*) FROM oap.records WHERE kind_id = 1 AND timestamped) AS exp_ts,
+            (SELECT count(*) FROM oap.records WHERE timestamped AND timestamped_at > now() - interval '30 days') AS ts30,
+            (SELECT coalesce(sum(size), 0) FROM oap.uploads WHERE state <> 3) AS upbytes""")
     return {
         "compatibility_api_version": MIRRORED_API_VERSION, "compatibility_api_version_int": MIRRORED_API_VERSION_INT,
         "ts_balance": int(C.value(tx, "ts_balance", "0") or 0), "ts_limit": int(C.value(tx, "ts_limit", "0") or 0),

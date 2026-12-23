@@ -99,8 +99,80 @@ def list_storage_units(tx, p, hierarchy=None):
         SELECT t.id, t.name, t.parent_id, t.full_path, t.depth,
                (SELECT count(*) FROM oap.storage_units c WHERE c.parent_id = t.id) AS children_count
         FROM tree t ORDER BY t.full_path, t.id""")
-    return [{"id": r["id"], "name": r["name"], "parent_id": r["parent_id"], "full_path": r["full_path"],
-             "level_depth": r["depth"], "children_count": r["children_count"]} for r in rows]
+    shown = units_shown(tx, p, rows)
+    out = []
+    for r in rows:
+        if shown is not None and r["id"] not in shown:
+            continue
+        kids = r["children_count"] if shown is None else sum(1 for x in rows if x["parent_id"] == r["id"] and x["id"] in shown)
+        out.append({"id": r["id"], "name": r["name"], "parent_id": r["parent_id"], "full_path": r["full_path"],
+                    "level_depth": r["depth"], "children_count": kids})
+    return out
+
+
+def unit_teams(tx):
+    """{unit id: team id}: which team made each storage unit (D.5714), as data in site_config."""
+    import json
+    v = tx.val("SELECT value FROM oap.site_config WHERE name = 'storage_unit_teams' AND NOT is_secret")
+    try:
+        return {int(k): int(t) for k, t in (json.loads(v) if v else {}).items()}
+    except (ValueError, TypeError, AttributeError):
+        return {}
+
+
+def _held_by(tx, teams, rows, kids, made_map, every=False):
+    """The units the teams hold: made by them, with every unit under those, and every unit holding a container of one of
+    their records. every=True: held by any team."""
+    made = {u for u, t in made_map.items() if every or t in teams}
+    if every:
+        q, kw = "SELECT DISTINCT storage_unit_id FROM oap.record_containers", {}
+    else:
+        q = ("SELECT DISTINCT rc.storage_unit_id FROM oap.record_containers rc JOIN oap.records r ON r.rid = rc.rid "
+             "WHERE r.team_id = ANY(CAST(:t AS int[]))")
+        kw = {"t": sorted(teams)}
+    owned = {r["storage_unit_id"] for r in tx.all(q, **kw)}
+    seen, stack = set(), list(made)
+    while stack:
+        u = stack.pop()
+        if u in seen:
+            continue
+        seen.add(u)
+        owned.add(u)
+        stack.extend(kids.get(u, ()))
+    return owned
+
+
+def units_owned(tx, p, rows=None):
+    """The storage units a person kept apart may see and use (D.5714): those their teams hold (made by them, with every unit
+    under them, and every unit holding a container of one of their records), and those no team holds (made before teams
+    kept their own, and never used: they are the site's, not a team's). None when the person is not kept apart."""
+    from ..perms import engine
+    if not engine.kept_apart(p):
+        return None
+    teams = set(p.member_teams) if p.only_team is None else {p.only_team} & set(p.member_teams)
+    if rows is None:
+        rows = tx.all("SELECT id, parent_id FROM oap.storage_units")
+    kids = {}
+    for r in rows:
+        kids.setdefault(r["parent_id"], []).append(r["id"])
+    made_map = unit_teams(tx)
+    mine = _held_by(tx, teams, rows, kids, made_map)
+    anyone = _held_by(tx, teams, rows, kids, made_map, every=True)
+    return mine | ({r["id"] for r in rows} - anyone)
+
+
+def units_shown(tx, p, rows):
+    """What a person kept apart is shown: the units their teams hold and the units above them (a location's path)."""
+    owned = units_owned(tx, p, rows)
+    if owned is None:
+        return None
+    parent = {r["id"]: r["parent_id"] for r in rows}
+    shown = set()
+    for u in owned:
+        while u is not None and u not in shown:
+            shown.add(u)
+            u = parent.get(u)
+    return shown
 
 
 def get_storage_unit(tx, p, unit_id):
@@ -150,7 +222,19 @@ def _compound_shape(r):
 def _compound_teams(p):
     if not p.member_teams and not p.site_scope:
         raise errors.forbidden("You are not a member of any team.")
+    from ..perms import engine
+    if engine.kept_apart(p):
+        # D.5714 (John 12-23 11:59 AM): compounds are the team's, so a person sees the compounds of the team they are
+        # working in, as a record list shows that team's records, never those of their other teams
+        return [p.team_id] if p.team_id in p.member_teams else []
     return sorted(p.member_teams)
+
+
+def compound_in_reach(p, team_id):
+    """Whether a compound of this team is one the person may see: kept apart, the current team's alone (D.5714)."""
+    if p.site_scope:
+        return True
+    return team_id in _compound_teams(p)
 
 
 def list_compounds(tx, p, q=None, limit=None, offset=None):
@@ -176,6 +260,9 @@ def get_compound(tx, p, compound_id):
     r = tx.one(_COMPOUND_SELECT + " WHERE c.id = :id", id=compound_id)
     if r is None or (p.only_team is not None and r["team_id"] != p.only_team):
         raise errors.not_found()
+    from ..perms import engine
+    if engine.kept_apart(p) and not compound_in_reach(p, r["team_id"]):
+        raise errors.not_allowed()      # D.5714: a compound outside the team the person works in: refused, as 2.x refuses
     if not p.site_scope and r["team_id"] not in p.member_teams:
         raise errors.not_allowed()      # it exists and the caller may not see it: 403, as 2.x refuses (task 858)
     return _compound_shape(r)

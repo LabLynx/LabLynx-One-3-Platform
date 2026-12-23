@@ -320,6 +320,15 @@ people hold the right. Under
   administrator turns either on deliberately, in these settings, and the change is recorded in the audit log.
   While one is off, a new entry takes the next narrower access even if a person's or a template's default
   names it. Sharing with a named person, team or group is unaffected; it is shown on the entry and recorded.
+* **Teams are kept apart** (`team_isolation`). On unless set to 0. A person sees and uses nothing of a team they
+  are not a member of, on any screen or route of either API: not its records (a record shared with every signed-in
+  person or with anyone with the link stays inside its team, and so does one shared with a person by name), not its
+  statuses or categories, storage locations, team name or counts. Compounds are the team's: a person sees the compounds
+  of the team they are working in. A team keeps seeing another team's status or category that its own records already
+  carry, read-only and without that team's name, so no record has to change. A storage location belongs to the team
+  that made it and to the teams whose records are stored in it; one no team has used is the site's and everyone sees
+  it. A site-scope key, an application approved to read across teams, and the site administration screens keep their
+  reach. Set it to 0 only for an installation whose teams all belong to one organization and should share.
 * **People may change their own first and last name** (`allow_users_change_identity`). Off, a person
   cannot change their own first or last name, and a site administrator still can. An email address is a site
   administrator's change either way. It is off unless set (see *People*).

@@ -57,14 +57,15 @@ ELAB_NAMES = frozenset((
 # master switch and the teams it is off for (#9 R2, R53: on everywhere unless a sysadmin turns it off; records/calculated.py).
 OAP_NAMES = frozenset(("read_only", "allow_purge", "write_policy_note", "s3_access_key", "s3_secret_key",
                        "upload_max_size", "mail_subject_prefix", "api_key_max_days", "calculated_fields",
-                       "calculated_fields_off_teams", "draft_retention_days", "ts_require_trusted", "correction_approvers"))
+                       "calculated_fields_off_teams", "draft_retention_days", "ts_require_trusted", "correction_approvers",
+                       "team_isolation"))
 WHOLE_NUMBERS = frozenset(("api_key_max_days", "draft_retention_days"))
 NAMES = ELAB_NAMES | OAP_NAMES
 SECRETS = frozenset(("smtp_password", "ldap_password", "dspace_password", "ts_password", "saml_privatekey",
                      "s3_access_key", "s3_secret_key"))
 # Not settable through the API: the schema version is LabLynx OAP's own (only migrations change it).
 READ_ONLY_NAMES = frozenset(("schema",))
-DEFAULTS = {"correction_approvers": "sysadmin", "ts_require_trusted": "0", "draft_retention_days": "0", "calculated_fields": "1", "calculated_fields_off_teams": "", "read_only": "0", "autologout_time": "15", "cookie_validity_time": "720", "allow_purge": "0", "api_key_max_days": "365", "min_delta_revisions": "100", "max_revisions": "10",
+DEFAULTS = {"team_isolation": "1", "correction_approvers": "sysadmin", "ts_require_trusted": "0", "draft_retention_days": "0", "calculated_fields": "1", "calculated_fields_off_teams": "", "read_only": "0", "autologout_time": "15", "cookie_validity_time": "720", "allow_purge": "0", "api_key_max_days": "365", "min_delta_revisions": "100", "max_revisions": "10",
             "min_days_revisions": "23", "upload_max_size": str(100 * 1024 * 1024),
             "inventory_require_edit_rights": "0", "compounds_require_edit_rights": "0", "ts_hash": "sha256",  # Compatibility API setting names
             "smtp_port": "25", "min_password_length": "12", "admins_create_users_remote_dir": "0",
@@ -77,6 +78,11 @@ MAX_VALUE = 100000
 # outside directory when creating them): dropped by decision, 2026-11-10; the Platform's own
 # admin screens do not offer it.
 INERT = frozenset(("admins_create_users_remote_dir", "remote_dir_service", "remote_dir_config"))
+
+
+# Which team made each storage unit (D.5714), kept as data because a storage unit has no team of its own: written when a
+# unit is made, read to keep a site that keeps teams apart from showing one team's locations to another. Not a setting.
+UNIT_TEAMS = "storage_unit_teams"
 
 
 class SealKeyMissing(Exception):
@@ -202,7 +208,7 @@ def read_config(tx, p, cfg=None):
     for name in sorted(NAMES | set(stored)):
         if name in BINDING_NAMES or name == PEPPER_CHECK:
             continue      # sign-in binding's own state: changed only through its own acts, never as a site setting
-        if name == CHECKED_LIST:
+        if name == CHECKED_LIST or name == UNIT_TEAMS:
             continue      # the Host's checked list of the sealed records (#111 R67 (1) (c)): only the Host's report changes it
         r = stored.get(name)
         if name in SECRETS or (r is not None and r["is_secret"]):

@@ -212,6 +212,12 @@ class World:
             tx.run("INSERT INTO oap.team_group_members (group_id, user_id) VALUES (:g, :u)", g=self.group,
                    u=self.users["bob"])
             tx.run("INSERT INTO oap.site_config (name, value) VALUES ('read_only', '0'), ('min_delta_revisions', '10')")
+            # D.5714: an installation keeps teams apart unless a site administrator sets team_isolation to 0. This small
+            # world is the setting at 0, because the files that use it prove the rules teams share by (sharing bases 40
+            # and 50, other teams' shared statuses, named shares across teams), which an installation still offers.
+            # Teams kept apart, the default, is proved by tests/unit/test_d5714_team_isolation.py, which removes the
+            # setting.
+            tx.run("INSERT INTO oap.site_config (name, value) VALUES ('team_isolation', '0')")
 
     def h(self, who):
         return {"Authorization": self.keys[who]}

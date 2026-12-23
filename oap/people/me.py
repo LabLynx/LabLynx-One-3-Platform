@@ -192,6 +192,12 @@ def delete_todo(tx, p, actor, todo_id):
 
 # --------------------------------------------------------------------------------- favorite tags
 def list_favtags(tx, p):
+    from ..perms import engine
+    if engine.kept_apart(p):        # D.5714: a favorite kept from a team the person has left names nothing of it
+        rows = tx.all("SELECT f.tag_id, t.tag FROM oap.favorite_tags f JOIN oap.tags t ON t.id = f.tag_id "
+                      "WHERE f.user_id = :u AND t.team_id = ANY(CAST(:mt AS int[])) ORDER BY t.tag", u=p.user_id,
+                      mt=sorted(p.member_teams))
+        return [{"tags_id": r["tag_id"], "tag": r["tag"]} for r in rows]
     rows = tx.all("SELECT f.tag_id, t.tag FROM oap.favorite_tags f JOIN oap.tags t ON t.id = f.tag_id "
                   "WHERE f.user_id = :u ORDER BY t.tag", u=p.user_id)
     return [{"tags_id": r["tag_id"], "tag": r["tag"]} for r in rows]

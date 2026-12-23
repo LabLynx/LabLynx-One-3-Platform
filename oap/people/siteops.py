@@ -67,12 +67,35 @@ def _parent(tx, v, self_id=None):
     return pid
 
 
+def _held(tx, p, unit_id):
+    """D.5714: on a site that keeps teams apart a person changes, or puts a unit under, only a unit their teams hold;
+    any other does not exist for them."""
+    owned = site.units_owned(tx, p)
+    if owned is not None and unit_id not in owned:
+        raise errors.not_found()
+
+
+def _record_maker(tx, uid, team_id):
+    """Keep which team made the unit (D.5714), as data: a storage unit has no team of its own."""
+    import json
+    made = site.unit_teams(tx)
+    made[int(uid)] = int(team_id)
+    text = json.dumps({str(k): v for k, v in sorted(made.items())})
+    if tx.val("SELECT 1 FROM oap.site_config WHERE name = :n", n=config.UNIT_TEAMS):
+        tx.run("UPDATE oap.site_config SET value = :v WHERE name = :n", v=text, n=config.UNIT_TEAMS)
+    else:
+        tx.run("INSERT INTO oap.site_config (name, value) VALUES (:n, :v)", n=config.UNIT_TEAMS, v=text)
+
+
 def create_unit(tx, p, actor, body):
     _right(tx, p, "inventory_require_edit_rights", "can_manage_inventory_locations")
     body = body or {}
     name = _unit_name(body.get("name"))
     parent = _parent(tx, body.get("parent_id"))
+    if parent is not None:
+        _held(tx, p, parent)
     uid = tx.val("INSERT INTO oap.storage_units (name, parent_id) VALUES (:n, :p) RETURNING id", n=name, p=parent)
+    _record_maker(tx, uid, p.team_id)
     audit.write(tx, actor, "storage.create", target="storage_unit", new=name, detail={"unit_id": uid, "parent": parent})
     return uid
 
@@ -88,6 +111,7 @@ def patch_unit(tx, p, actor, unit_id, body):
     _right(tx, p, "inventory_require_edit_rights", "can_manage_inventory_locations")
     body = body or {}
     r = _unit(tx, unit_id)
+    _held(tx, p, unit_id)
     if "name" in body:
         name = _unit_name(body["name"])
         if name != r["name"]:
@@ -95,6 +119,8 @@ def patch_unit(tx, p, actor, unit_id, body):
             audit.write(tx, actor, "storage.update", target="name", old=r["name"], new=name, detail={"unit_id": unit_id})
     if "parent_id" in body:
         parent = _parent(tx, body["parent_id"], self_id=unit_id)
+        if parent is not None:
+            _held(tx, p, parent)
         if parent != r["parent_id"]:
             tx.run("UPDATE oap.storage_units SET parent_id = :p WHERE id = :i", p=parent, i=unit_id)
             audit.write(tx, actor, "storage.update", target="parent_id", old=r["parent_id"], new=parent,
@@ -107,6 +133,7 @@ def patch_unit(tx, p, actor, unit_id, body):
 def delete_unit(tx, p, actor, unit_id):
     _right(tx, p, "inventory_require_edit_rights", "can_manage_inventory_locations")
     r = _unit(tx, unit_id)
+    _held(tx, p, unit_id)
     if tx.val("SELECT 1 FROM oap.storage_units WHERE parent_id = :i LIMIT 1", i=unit_id):
         raise errors.bad("Cannot delete a storage unit with children!")
     if tx.val("SELECT 1 FROM oap.record_containers WHERE storage_unit_id = :i LIMIT 1", i=unit_id):
@@ -186,6 +213,9 @@ def _compound(tx, p, compound_id):
     r = tx.one("SELECT * FROM oap.compounds WHERE id = :i FOR UPDATE", i=compound_id)
     if r is None or r["state"] == 3 or (p.only_team is not None and r["team_id"] != p.only_team):
         raise errors.not_found()
+    from ..perms import engine
+    if engine.kept_apart(p) and not p.is_sysadmin and not site.compound_in_reach(p, r["team_id"]):
+        raise errors.not_allowed()      # D.5714: a compound outside the team the person works in: refused, as 2.x refuses
     if r["team_id"] not in p.member_teams and not p.is_sysadmin:
         raise errors.not_allowed()      # another team's compound exists: 403, as 2.x refuses (task 858)
     return r
