@@ -278,5 +278,6 @@ def test_old_storage_follows_the_team_that_uses_it_and_the_team_being_worked_in(
     assert not (path & seen(world.h("bea"))), "a team that uses none of it sees team A's storage"
     assert path <= seen(world.h("bob")), "bob working in team A misses its storage"
     assert not (path & seen({"Authorization": bob_b})), "bob working in team B sees team A's storage"
-    assert spare in seen(world.h("bea")) and spare in seen(world.h("alice")), "an unused old unit is the site's"
+    assert spare not in seen(world.h("bea")) and spare not in seen(world.h("alice")), "a unit nobody owns or uses is shown to a team"
+    assert spare in seen(world.h("sys")), "a site administrator does not see a unit nobody owns or uses"
     assert client.patch("/api/v2/storage_units/%d" % cab, json={"name": "x"}, headers=world.h("bea")).status_code == 404
