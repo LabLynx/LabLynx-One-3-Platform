@@ -2110,6 +2110,8 @@
   "WEB-02": "Sign-in and application tickets need the local identity provider stand-in (tests/saml_idp_local.py). Covered by tests/unit/test_sso.py and test_application_tickets.py, not yet in this table.",
   "WEB-04": "Sign-in and application tickets need the local identity provider stand-in (tests/saml_idp_local.py). Covered by tests/unit/test_sso.py and test_application_tickets.py, not yet in this table.",
   "WEB-09": "Sign-in and application tickets need the local identity provider stand-in (tests/saml_idp_local.py). Covered by tests/unit/test_sso.py and test_application_tickets.py, not yet in this table.",
+  "WEB-10": "The emergency sign-in link needs a link made by the command for a site administrator. Covered by tests/unit/test_emergency_signin.py, not yet in this table.",
+  "WEB-11": "The emergency sign-in link needs a link made by the command for a site administrator. Covered by tests/unit/test_emergency_signin.py, not yet in this table.",
   "X-05": "Needs a person's browser session (cookie and its token); this table signs in with keys. Covered by tests/unit/test_review_302_f020_sessions.py and test_session_idle.py, not yet in this table.",
   "X-06": "Needs a person's browser session (cookie and its token); this table signs in with keys. Covered by tests/unit/test_review_302_f020_sessions.py and test_session_idle.py, not yet in this table.",
   "X-17": "The catalog lists this route and the Platform serves none: a request answers 400 'Invalid endpoint'. The entry or the route needs a decision (finding, not fixed here).",
