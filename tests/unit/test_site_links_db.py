@@ -169,9 +169,32 @@ def test_contact_sales_goes_to_the_address_in_the_setting(app, client, world, po
     assert b.get(address.CONTACT_SALES_PATH).status_code == 404
 
 
+def test_contact_sales_takes_an_email_address_and_opens_mail(app, client, world, pool, no_contact_setting):
+    """John 12-24: configurable, either a page or an email address. A bare address is kept as mailto:."""
+    b = browser(app)
+    for given, kept in (("sales@example.test", "mailto:sales@example.test"),
+                        ("  Sales.Team+web@mail.example.test ", "mailto:Sales.Team+web@mail.example.test"),
+                        ("mailto:sales@example.test", "mailto:sales@example.test"),
+                        ("MAILTO:sales@example.test", "mailto:sales@example.test")):
+        assert move(client, world, contact_sales_url=given).status_code == 200, given
+        assert client.get("/api/v2/config", headers=world.h("sys")).json()["contact_sales_url"] == kept
+        # the test client cannot build a next request from a mailto: Location (httpx), so the route is called as
+        # the server calls it; a browser hands the address to its email program
+        r = sitelinks.contact_sales(types.SimpleNamespace(app=app))
+        assert r.status_code == 302 and r.headers["location"] == kept, r.headers
+        assert r.headers["cache-control"] == "no-store"
+    closed = b.get(address.SIGNUP_PATH).text
+    assert 'href="mailto:sales@example.test"' in closed
+    # back to a page works too
+    assert move(client, world, contact_sales_url="https://www.example.test/contact/").status_code == 200
+    assert b.get(address.CONTACT_SALES_PATH).headers["location"] == "https://www.example.test/contact/"
+
+
 @pytest.mark.parametrize("bad", ["http://sales.example.test/", "javascript:alert(1)", "//sales.example.test",
-                                 "https://", "https://user:pw@sales.example.test/", "mailto:sales@example.test",
-                                 "https://sales.example.test/a b"])
+                                 "https://", "https://user:pw@sales.example.test/", "mailto:sales@example.test?bcc=x@evil.test",
+                                 "https://sales.example.test/a b", "sales@", "@example.test", "sales@example",
+                                 "sales@example.test\r\nBcc: x@evil.test", "mailto:", "sales example@example.test",
+                                 "sales@exa_mple.test", "mailto:sales@example.test/x"])
 def test_a_bad_contact_sales_address_is_refused_and_stores_nothing(app, client, world, pool, no_contact_setting, bad):
     since = last_audit_id(pool)
     r = move(client, world, contact_sales_url=bad)

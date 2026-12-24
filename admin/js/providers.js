@@ -34,7 +34,7 @@ async function newPeople() {
     { name: 'free_signup_apps', label: 'Apps a new Free team may use', kind: 'text',
       hint: 'App ids separated by commas: the product this site offers free. Empty: Free sign-up is refused as closed, so no team is made with nothing to use.' },
     { name: 'contact_sales_url', label: 'Contact sales goes to', kind: 'text',
-      hint: 'Where the site\'s Contact sales address (/contact-sales) leads: an https:// address. Empty: the address shows "No sales contact is set".' },
+      hint: 'Where the site\'s Contact sales address (/contact-sales) leads: an https:// page or an email address (for example sales@example.com). Empty: the address shows "No sales contact is set".' },
   ]], ['Free team guard rails', [
     { name: 'signup_limit_address_hour', label: 'Sign-ups per network address, per hour', kind: 'number',
       hint: 'Past this, a sign-up from that address is refused with a plain message and nothing is created. 0 means no limit.' },

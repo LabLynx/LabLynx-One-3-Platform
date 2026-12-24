@@ -7,7 +7,8 @@ the site's own settings, at the moment it is opened.
   /signup         Free sign-up off: the closed message (signup.CLOSED_HINT), nothing made. Test only or on: the sign-in
                   page, where the sign-in itself decides (test only admits only the marked test list, auth/signup.py).
   /signin         the sign-in page.
-  /contact-sales  the address in the site setting contact_sales_url (people/config.py). Empty as shipped: then a plain
+  /contact-sales  the address in the site setting contact_sales_url (people/config.py): an https page, or a mailto:
+                  address that opens the visitor's email program. Empty as shipped: then a plain
                   page says no sales contact is set, so a link never leads somewhere the site did not choose.
 
 The full addresses are made in auth/address.py from the one address setting (T1). After signing in a person lands on

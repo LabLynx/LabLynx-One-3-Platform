@@ -63,7 +63,7 @@ ELAB_NAMES = frozenset((
 # domain (per hour and per day; 0: no limit; the domain limits are 0 as shipped, T6b), the storage a new Free team
 # starts with (free_storage_mb, 1024 = 1 GB) and its AI (free_ai, off). Each team's own copy (team_storage_mb_<id>, team_ai_<id>) is changed by its own name.
 # Invitations (#152 R4): the days an invitation link lasts (invite_expiry_days, default 14, people/invitations.py).
-# Contact sales (#152 R10, R20): where the site's /contact-sales address goes (contact_sales_url, an https address;
+# Contact sales (#152 R10, R20): where the site's /contact-sales address goes (contact_sales_url, an https address or an email address, kept as mailto:;
 # api/sitelinks.py; empty as shipped, so no address is written in the code: the site sets its own). Each change is a
 # config.update audit row.
 OAP_NAMES = frozenset(("read_only", "allow_purge", "write_policy_note", "s3_access_key", "s3_secret_key",
@@ -436,17 +436,26 @@ def _free_apps(v):
     return ",".join(out) or None
 
 
+_EMAIL = re.compile(r"[A-Za-z0-9.!#$%&'*+/=^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?"
+                    r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+")
+
+
 def _contact_sales(v):
-    """An https address with a host and no spaces; empty clears it."""
+    """An https address with a host and no spaces, or an email address (kept as mailto:name@domain, with no ?subject
+    or other fields, so nothing can be added to the message); empty clears it."""
     from urllib.parse import urlparse
     w = str(v if v is not None else "").strip()
     if not w:
         return None
+    if any(ch.isspace() or ord(ch) < 32 for ch in w) or len(w) > 2048:
+        raise errors.bad("Incorrect value for contact_sales_url: give an https:// address or an email address")
+    mail = w[7:] if w.lower().startswith("mailto:") else w
+    if "@" in mail and "/" not in mail and len(mail) <= 254 and _EMAIL.fullmatch(mail):
+        return "mailto:" + mail
     u = urlparse(w)
-    if (u.scheme == "https" and u.hostname and not u.username and not u.password and len(w) <= 2048
-            and not any(ch.isspace() or ord(ch) < 32 for ch in w)):
+    if u.scheme == "https" and u.hostname and not u.username and not u.password:
         return w
-    raise errors.bad("Incorrect value for contact_sales_url: give an https:// address")
+    raise errors.bad("Incorrect value for contact_sales_url: give an https:// address or an email address")
 
 
 def patch_config(tx, p, actor, cfg, body):
