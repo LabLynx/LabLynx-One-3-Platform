@@ -332,3 +332,12 @@ def files_sweep(ctx, job):
     """Blobs no file_blobs row names, older than the grace period, go (files/sweep.py)."""
     from ..files import sweep
     return sweep.sweep(ctx.pool, ctx.settings, store=ctx.store)
+
+
+# ------------------------------------------------------------------------ invitations-expire
+@jobs.register("invitations-expire")
+def invitations_expire(ctx, job):
+    """Every pending invitation past its end is marked expired, with an invite.expire audit row each (#152 R4)."""
+    from ..people import invitations
+    with ctx.pool.tx() as tx:
+        return {"expired": invitations.expire_due(tx)}

@@ -60,6 +60,7 @@
                                    restore-clean:NAME, db-sums, read-only-state, update-end:on|off;
                                    backups live in KEEP, the platform account's own folder, and a
                                    restore takes only a backup this step made, unchanged since
+    oap provider-switch ACT [--by EMAIL] [--idp N] [--verified FILE] [--report FILE]   (go-live only: status | plan | switch | rollback)
     oap sign-in-binding ACT --by EMAIL [--attribute NAME] [--user EMAIL] [--identifier ID] [--idp N]
                                    binding sign-in to the identity provider's stable identifier,
                                    done by the site administrator named in --by and audited:
@@ -728,6 +729,44 @@ def refused_remove(cfg, pool=None, now=None):
     finally:
         if own:
             pool.close()
+def provider_switch(cfg, args):
+    """Go-live only: switch the site's sign-in provider (auth/provider_switch.py). Writes the before and after counts
+    and email lists to FILE.before.json and FILE.after.json (--report), and the whole answer to standard output."""
+    from .auth import binding as B, provider_switch as PS
+    pool = db.Pool(cfg.db_params(), size=1)
+    try:
+        with pool.tx(readonly=args.act in ("status", "plan")) as tx:
+            by = tx.val("SELECT id FROM oap.users WHERE email = :e", e=args.by or "")
+            if by is None and args.act not in ("status", "plan"):
+                print("Name the site administrator doing this with --by EMAIL.")
+                return 1
+            try:
+                if args.act == "status":
+                    out = {"recorded": PS.recorded(tx) is not None}
+                elif args.act == "plan":
+                    out = PS.plan(tx, args.idp, PS.read_verified(args.verified))
+                elif args.act == "switch":
+                    if not args.verified or not args.idp:
+                        print("Give --idp N (the new provider) and --verified FILE (its verified emails).")
+                        return 1
+                    verified = PS.read_verified(args.verified)
+                    if args.report:
+                        before = PS.snapshot(tx)
+                        with open(args.report + ".before.json", "w", encoding="utf-8") as fh:
+                            json.dump({k: before[k] for k in ("counts", "emails")}, fh, indent=1)
+                    out = PS.switch(tx, args.idp, verified, by)
+                    if args.report:
+                        with open(args.report + ".after.json", "w", encoding="utf-8") as fh:
+                            json.dump(out["after"], fh, indent=1)
+                else:
+                    out = PS.rollback(tx, by)
+            except (PS.SwitchError, B.BindingError) as e:
+                print(str(e))
+                return 1
+        print(json.dumps(out, indent=1, default=str))
+        return 0
+    finally:
+        pool.close()
 
 
 def main(argv=None):
@@ -831,6 +870,12 @@ def main(argv=None):
     gt = sub.add_parser("grant-test-code")
     gt.add_argument("--approver", required=True)
     gt.add_argument("--enter", action="store_true")
+    ps = sub.add_parser("provider-switch")
+    ps.add_argument("act", choices=("status", "plan", "switch", "rollback"))
+    ps.add_argument("--by")
+    ps.add_argument("--idp", type=int)
+    ps.add_argument("--verified")
+    ps.add_argument("--report")
     args = ap.parse_args(argv)
     cfg = _cfg(args)
     from . import connections
@@ -994,6 +1039,8 @@ def main(argv=None):
             print("--grant needs --expect-email, the address of the account the grant names")
             return 1
         return mint_grant_key(cfg, args.grant, args.expect_email, args.key_file)
+    elif args.cmd == "provider-switch":
+        return provider_switch(cfg, args)
     elif args.cmd == "mint-key":
         if args.user is None or args.team is None or not args.name:
             print("mint-key needs --user, --team and --name (or --grant)")

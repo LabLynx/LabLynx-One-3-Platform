@@ -29,6 +29,7 @@ SCHEDULES = (
     ("blob-verify", "0 3 * * 0", "blob-verify"),
     ("idp-refresh", "0 4 * * *", "idp-refresh"),
     ("files-sweep", "30 3 * * 0", "files-sweep"),         # weekly, after blob-verify has run
+    ("invitations-expire", "5 * * * *", "invitations-expire"),   # hourly: each invitation past its end, audited (#152 R4)
 )
 
 _RANGES = ((0, 59), (0, 23), (1, 31), (1, 12), (0, 7))

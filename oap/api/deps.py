@@ -15,7 +15,7 @@ from . import old_names
 from .. import errors, logs, ratelimit, writelock
 from ..audit import access
 from ..audit import writer as audit
-from ..auth import apikeys, handoff, principal as principal_mod, sessions
+from ..auth import address, apikeys, handoff, principal as principal_mod, sessions
 from ..packages import limits, tickets
 
 WRITE_METHODS = {"POST", "PATCH", "PUT", "DELETE"}
@@ -257,7 +257,7 @@ class Ctx:
     @property
     def base_url(self):
         s = self.settings
-        return s.base_url + s.root_path
+        return address.site_address(s)
 
     def location(self, path):
         return self.base_url + "/api/v2/" + path.lstrip("/")

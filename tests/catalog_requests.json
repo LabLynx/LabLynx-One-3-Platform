@@ -2199,6 +2199,15 @@
   "X-162": "The API reference page and its files, not a JSON record answer; covered by tests/unit/test_api_reference.py, not yet in this table.",
   "PKG-38": "Needs the Host's key and a sent version from a stand-in package store. Covered by tests/unit/test_store_sent.py (#111 R74), not in this table.",
   "PKG-39": "Needs the Host's key and a sent version from a stand-in package store. Covered by tests/unit/test_store_sent.py (#111 R74), not in this table.",
-  "PKG-40": "Needs the Host's key and a sent version from a stand-in package store. Covered by tests/unit/test_store_sent.py (#111 R74), not in this table."
+  "PKG-40": "Needs the Host's key and a sent version from a stand-in package store. Covered by tests/unit/test_store_sent.py (#111 R74), not in this table.",
+  "WEB-12": "A marketing-site link that answers a redirect or a closed page; covered by tests/unit/test_site_links_db.py, not yet in this table.",
+  "WEB-13": "A marketing-site link that answers a redirect; covered by tests/unit/test_site_links_db.py, not yet in this table.",
+  "WEB-14": "A marketing-site link that answers a redirect to a site setting; covered by tests/unit/test_site_links_db.py, not yet in this table.",
+  "WEB-15": "Needs a Free sign-up through the identity provider first; covered by tests/unit/test_team_name_db.py and test_team_name_handoff_db.py, not yet in this table.",
+  "WEB-16": "Needs an invitation link made by a team administrator; covered by tests/unit/test_invitations_db.py, not yet in this table.",
+  "X-165": "Needs Free sign-up teams; covered by tests/unit/test_signup_team_db.py and test_free_limits_db.py, not yet in this table.",
+  "TEAM-06": "Sends mail and makes one-time links; covered by tests/unit/test_invitations_db.py, not yet in this table.",
+  "TEAM-07": "Needs invitations sent first; covered by tests/unit/test_invitations_db.py, not yet in this table.",
+  "TEAM-08": "Needs an invitation not yet accepted; covered by tests/unit/test_invitations_db.py, not yet in this table."
  }
 }

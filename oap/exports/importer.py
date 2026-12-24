@@ -22,6 +22,7 @@ from ..files import store as fstore
 from ..files import uploads as U
 from ..records import kinds as K
 from ..records import service as S
+from ..people import freelimits
 from . import eln
 
 MAX_ROWS = 10000
@@ -75,6 +76,7 @@ def _create(tx, cfg, p, actor, kind, body, owner, files=(), zf=None, budget=None
             budget["left"] -= size
         with zf.open(member) as fh:                  # SE13 (V5.2.2): the type kept comes from the bytes, not the archive's word
             mime = filetype.decide(name, fh.read(filetype.HEAD), strict=False)
+        freelimits.check_storage(tx, row["team_id"], size)      # #152 R8: a Free team's storage limit
         U.attach(tx, cfg, actor, kind, row, name, mime, sha, size, user_id=p.user_id)
     audit.write(tx, actor, "record.update", kind_id=kind.id, record_id=new_id, rid=row["rid"], team_id=row["team_id"],
                 target="import", new="imported", detail={"files": len(files)})

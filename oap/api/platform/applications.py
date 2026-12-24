@@ -22,7 +22,7 @@ from ... import errors
 from ...audit import writer as audit
 from ... import settings as settings_mod
 from ... import writelock
-from ...auth import handoff, sessions
+from ...auth import handoff, sessions, signup
 from ...files import store as store_mod
 from ...packages import manifest as M
 from ...packages import outside as O
@@ -420,8 +420,11 @@ def ticket_start(request: Request, app: str = Query(..., max_length=64), state: 
     host = T.app_address(c.settings, app)
     with c.pool.tx(readonly=True) as tx:
         allowed = host is not None and T.may_ask(tx, app)
+        in_team = signup.may_use(tx, c.principal.team_id, app)
     if not allowed:
         raise errors.forbidden("This application cannot ask who is signed in.")
+    if not in_team:      # #152 R3: a team with an app list (a Free sign-up team: the apps free_signup_apps names) is offered no other app
+        raise errors.forbidden("This application is not switched on for your team.")
     ticket = T.make(request.app.state.pepper(), app, c.principal.user_id, state, request.cookies.get(sessions.cookie_name(c.settings)))
     return _bare_redirect("https://%s%s#%s" % (host, T.app_path(c.settings, app), urlencode({"ticket": ticket, "state": state})))
 

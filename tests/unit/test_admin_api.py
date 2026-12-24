@@ -21,14 +21,16 @@ def _audit(pool, category, **where):
 
 
 # ------------------------------------------------------------------------------------- teams
-def test_team_settings_by_admin_and_name_by_sysadmin_only(client, world, pool):
+def test_team_settings_by_admin_and_name_not_by_a_plain_member(client, world, pool):
     A = world.teams["A"]
     r = client.patch("/api/v2/teams/%d" % A, json={"user_create_tag": 0, "announcement": "Hello"},
                      headers=world.h("admin"))
     assert r.status_code == 200 and r.json()["user_create_tag"] == 0 and r.json()["announcement"] == "Hello"
     assert client.get("/api/v2/teams/%d" % A, headers=world.h("alice")).json()["user_create_tag"] == 0
     assert client.patch("/api/v2/teams/%d" % A, json={"user_create_tag": 1}, headers=world.h("alice")).status_code == 403
-    assert client.patch("/api/v2/teams/%d" % A, json={"name": "Renamed"}, headers=world.h("admin")).status_code == 403
+    # #152 T6b: a team's owner or administrator renames it (tests/unit/test_team_name_db.py); a plain member never does
+    assert client.patch("/api/v2/teams/%d" % A, json={"name": "Renamed"}, headers=world.h("alice")).status_code == 403
+    assert client.patch("/api/v2/teams/%d" % A, json={"visible": 0}, headers=world.h("admin")).status_code == 403
     assert client.patch("/api/v2/teams/%d" % A, json={"no_such": 1}, headers=world.h("admin")).status_code == 400
     # atomic: one bad field changes nothing
     r = client.patch("/api/v2/teams/%d" % A, json={"announcement": "Changed", "newcomer_threshold": "x"},

@@ -268,7 +268,14 @@
     "oap/records/drafts.py",
     "oap/records/evaluator.py",
     "oap/signing/trust.py",
-    "oap/update_set.py"
+    "oap/update_set.py",
+    "oap/api/sitelinks.py",
+    "oap/api/teamname.py",
+    "oap/api/v2/invitations.py",
+    "oap/auth/address.py",
+    "oap/auth/provider_switch.py",
+    "oap/people/freelimits.py",
+    "oap/people/invitations.py"
    ],
    "copies": [
     {
@@ -522,7 +529,14 @@
     "oap/records/drafts.py",
     "oap/records/evaluator.py",
     "oap/signing/trust.py",
-    "oap/update_set.py"
+    "oap/update_set.py",
+    "oap/api/sitelinks.py",
+    "oap/api/teamname.py",
+    "oap/api/v2/invitations.py",
+    "oap/auth/address.py",
+    "oap/auth/provider_switch.py",
+    "oap/people/freelimits.py",
+    "oap/people/invitations.py"
    ],
    "copies": [
     {

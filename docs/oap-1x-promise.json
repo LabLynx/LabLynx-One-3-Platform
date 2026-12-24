@@ -2799,6 +2799,105 @@
    "path": "/api/v2/oap/storage-facts",
    "reason": null,
    "response": "{schema {name, exists, base_tables}, password_columns [table.column], ip_columns [table.column], sealed_settings [{name, plain_value_stored, sealed}], triggers {audit_events [], audit_checkpoints []}, queued_per_dedupe_key, identifiers_per_provider, host_key_stored (true|false|null), latest_application_session ({user_id, app, token_hash_bytes, has_session, has_key, teams, opened_before_last_use}|null), record_uuid ({experiment, uuid, version}, with ?experiment only)}"
+  },
+  {
+   "body": "",
+   "codes": "302,403",
+   "covered": true,
+   "id": "WEB-12",
+   "method": "GET",
+   "params": "",
+   "path": "/signup",
+   "reason": null,
+   "response": "302 to the sign-in, or a 403 page saying sign-up is closed (with Contact sales when set)"
+  },
+  {
+   "body": "",
+   "codes": "302",
+   "covered": true,
+   "id": "WEB-13",
+   "method": "GET",
+   "params": "",
+   "path": "/signin",
+   "reason": null,
+   "response": "302 to the sign-in"
+  },
+  {
+   "body": "",
+   "codes": "302,404",
+   "covered": true,
+   "id": "WEB-14",
+   "method": "GET",
+   "params": "",
+   "path": "/contact-sales",
+   "reason": null,
+   "response": "302 to contact_sales_url, or 404 when none is set"
+  },
+  {
+   "body": "",
+   "codes": "200,302",
+   "covered": true,
+   "id": "WEB-15",
+   "method": "GET",
+   "params": "next (the page to go on to)",
+   "path": "/welcome/team-name",
+   "reason": null,
+   "response": "200 page with the name in an editable box and Keep this name, or 302 straight on to the page"
+  },
+  {
+   "body": "",
+   "codes": "200,403,404,410",
+   "covered": true,
+   "id": "WEB-16",
+   "method": "GET",
+   "params": "",
+   "path": "/invite/{token}",
+   "reason": null,
+   "response": "200 page; 403, 404 or 410 page for a link meant for another address, unknown, used, withdrawn or expired"
+  },
+  {
+   "body": "",
+   "codes": "200,401",
+   "covered": true,
+   "id": "X-165",
+   "method": "GET",
+   "params": "",
+   "path": "/api/v2/oap/team-apps",
+   "reason": null,
+   "response": "{teams: {team id: [apps]}, ai: {team id: 'off'|'on'}}"
+  },
+  {
+   "body": "emails (a list or text of addresses)",
+   "codes": "200,400,401,403",
+   "covered": true,
+   "id": "TEAM-06",
+   "method": "POST",
+   "params": "",
+   "path": "/api/v2/teams/{team}/invitations",
+   "reason": null,
+   "response": "200 {sent: [...], refused: [...]}"
+  },
+  {
+   "body": "",
+   "codes": "200,401,403",
+   "covered": true,
+   "id": "TEAM-07",
+   "method": "GET",
+   "params": "state (pending, accepted, revoked, expired)",
+   "path": "/api/v2/teams/{team}/invitations",
+   "reason": null,
+   "response": "[{id, email, state, sent_at, expires_at, ...}]"
+  },
+  {
+   "body": "",
+   "codes": "200,400,401,403,404",
+   "covered": true,
+   "id": "TEAM-08",
+   "method": "DELETE",
+   "params": "",
+   "path": "/api/v2/teams/{team}/invitations/{inv_id}",
+   "reason": null,
+   "response": "200 {id, state: 'revoked'}"
   }
  ],
  "rule": "Every covered route keeps its documented inputs and answers in every 1.x release. Later 1.x releases may add optional inputs and answer fields; nothing covered is removed, renamed or given another meaning, except for a serious security problem as the Charter sets out. A name with an end date is never covered. Support for a key made by 2.x is not part of the promise (#103 R42)."

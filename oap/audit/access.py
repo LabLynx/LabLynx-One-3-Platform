@@ -164,12 +164,15 @@ ROUTES = {
         "/api/v2/teams", "/api/v2/teams/{team}", "/api/v2/teams/{team}/procurement_requests", "/api/v2/teams/{team}/tags",
         "/api/v2/teams/{team}/teamgroups", "/api/v2/teams/{team}/{lookup}", "/api/v2/teams/{team}/{lookup}/{lookup_id}",
         "/api/v2/todolist", "/api/v2/users", "/api/v2/users/me/notifications", "/api/v2/users/me/sig_keys", "/api/v2/oap/users/{user}/sessions",
-        "/api/v2/users/{user}", "/api/v2/openapi.json")},
+        "/api/v2/users/{user}", "/api/v2/openapi.json",
+        "/api/v2/oap/team-apps", "/api/v2/teams/{team}/invitations")},       # #152 R3, R4: app lists; a team's invitations
     "POST /api/v2/oap/teams/{team}/identifier-rule/preview": (NONE, None),
 }
 # Routes outside the API that answer no record and use no credential: the probes and sign-in pages.
 OUTSIDE = {"GET /healthz", "GET /readyz", "GET /metrics", "GET /auth/saml/login", "GET /auth/saml/metadata", "GET /auth/saml/emergency",
-           "GET /auth/saml/sls", "GET /auth/saml/submit.js"}
+           "GET /auth/saml/sls", "GET /auth/saml/submit.js",
+           # #152: the marketing site's links, the invitation link's page and the new team's name page (no record)
+           "GET /signup", "GET /signin", "GET /contact-sales", "GET /invite/{token}", "GET /welcome/team-name"}
 
 
 def route_key(request):

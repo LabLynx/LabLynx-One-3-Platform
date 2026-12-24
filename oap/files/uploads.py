@@ -10,6 +10,9 @@ failed is left on disk with no file_blobs row; the same bytes uploaded again reu
 
 A file name a person gave is only ever data: it is never part of a path. A download always carries
 Content-Disposition: attachment and X-Content-Type-Options: nosniff, so a browser never renders an upload as a page.
+
+A Free team's storage limit (#152 R8, people/freelimits.py) refuses an upload or replacement that would pass it, and an
+import's attachments; reading is never limited. A signature archive the Platform makes itself is not refused.
 """
 import mimetypes
 import os
@@ -19,6 +22,7 @@ from urllib.parse import quote
 
 from .. import errors
 from ..audit import writer as audit
+from ..people import freelimits
 from ..perms import engine
 from ..records import kinds as K
 from ..records import service as S
@@ -89,6 +93,7 @@ def shape(tx, row, upload_id):
 def add(tx, cfg, p, actor, kind, rec_id, real_name, mime, sha, size, comment=None, immutable=False, state=1,
         replaces=None, version=1):
     row = subs._record(tx, p, kind, rec_id)
+    freelimits.check_storage(tx, row["team_id"], size)          # #152 R8: a Free team's storage limit
     return attach(tx, cfg, actor, kind, row, real_name, mime, sha, size, comment, immutable, state, replaces,
                   version, p.user_id)
 
@@ -96,7 +101,8 @@ def add(tx, cfg, p, actor, kind, rec_id, real_name, mime, sha, size, comment=Non
 def may_add(tx, p, kind, rec_id):
     """Refuses as add() would. A route asks this before it stores anything, so nothing reaches the store for someone who may
     not attach here, and add() still decides, under its lock."""
-    subs._record(tx, p, kind, rec_id, for_update=False)
+    row = subs._record(tx, p, kind, rec_id, for_update=False)
+    freelimits.check_storage(tx, row["team_id"])                # already full: refused before the bytes are stored
 
 
 def may_replace(tx, p, kind, rec_id, upload_id):
@@ -104,6 +110,7 @@ def may_replace(tx, p, kind, rec_id, upload_id):
     row = subs._record(tx, p, kind, rec_id, for_update=False)
     if _upload(tx, row, upload_id, states=(1,))["immutable"]:
         raise errors.forbidden("This attachment is immutable: it cannot be replaced.")
+    freelimits.check_storage(tx, row["team_id"])
 
 
 def attach(tx, cfg, actor, kind, row, real_name, mime, sha, size, comment=None, immutable=False, state=1,
@@ -134,6 +141,7 @@ def replace(tx, cfg, p, actor, kind, rec_id, upload_id, real_name, mime, sha, si
     old = _upload(tx, row, upload_id, states=(1,))
     if old["immutable"]:
         raise errors.forbidden("This attachment is immutable: it cannot be replaced.")
+    freelimits.check_storage(tx, row["team_id"], size)          # the earlier version stays, so it still counts
     tx.run("UPDATE oap.uploads SET state = 2 WHERE id = :id", id=old["id"])
     return attach(tx, cfg, actor, kind, row, real_name or old["real_name"], mime, sha, size, old["comment"], False, 1,
                   old["id"], old["version"] + 1, p.user_id)

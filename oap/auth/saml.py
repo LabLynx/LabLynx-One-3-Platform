@@ -45,7 +45,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 
-from . import xmldsig
+from . import address, xmldsig
 
 SAML = "urn:oasis:names:tc:SAML:2.0:assertion"
 SAMLP = "urn:oasis:names:tc:SAML:2.0:protocol"
@@ -170,7 +170,7 @@ def _read_keypair(key_path, crt_path):
 
 
 def sp_from_settings(cfg):
-    base = cfg.base_url + cfg.root_path + "/auth/saml"
+    base = address.url(cfg, "/auth/saml")
     key, cert = _read_keypair(cfg.saml_sp_key, cfg.saml_sp_crt)
     return SP(entity_id=cfg.saml_sp_entity_id or base + "/metadata", acs_url=base + "/acs", sls_url=base + "/sls",
               metadata_url=base + "/metadata", key=key, cert=cert,
