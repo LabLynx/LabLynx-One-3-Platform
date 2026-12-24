@@ -232,6 +232,20 @@ def test_f015_an_answer_from_another_provider_is_refused(app, idp, idp2):
     assert _answer(b, idp2, idp2.logout_response(SLS, lreq.get("ID"))).status_code == 403
 
 
+def test_d6_an_unsigned_answer_to_this_browsers_own_sign_out_lands_on_its_page(app, idp):
+    """The provider's answer comes unsigned and with this site as Referer (D6 on the demo: sign-out ended on a 403 page).
+    It is believed because it answers a request this browser holds; the same answer in another browser is refused."""
+    a, _ = signed_in(app, idp)
+    lreq = _slo_out(a)
+    q = idp.redirect_query("SAMLResponse", idp.logout_response(SLS, lreq.get("ID")), relay_state="/signed-out", sign=False)
+    other, _ = signed_in(app, idp)
+    r = other.get("/auth/saml/sls?" + q)
+    assert r.status_code == 403 and other.get("/api/v2/oap/session").status_code == 200
+    r = a.get("/auth/saml/sls?" + q, headers={"Referer": BASE + "/"})
+    assert r.status_code == 302 and r.headers["location"] == "/signed-out", r.text
+    assert a.get("/auth/saml/sls?" + q).status_code == 403                    # and only once
+
+
 # --- ASVS V7.2.4 (second check of the 3.0.2 review): signing in ends the session this browser already had ------------
 
 def test_v724_signing_in_again_ends_the_browsers_previous_session(app, cfg, idp):

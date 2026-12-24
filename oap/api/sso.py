@@ -612,10 +612,10 @@ def sls(request: Request):
             root, issuer = saml.read_redirect_message(q["SAMLResponse"], "LogoutResponse")
             with pool.tx(readonly=True) as tx:
                 provider = saml.load_idp(tx, entityid=issuer)
-            vouched = saml.verify_redirect(provider, qs, "SAMLResponse") or _sent_by_provider(request, provider)
-            if not vouched:
-                raise saml.SamlError(403, "This sign-out answer is not signed and did not come from the identity "
-                                          "provider's pages.")
+            # A provider that does not sign its answer (OpenSocial's sign-in service sends it unsigned, and the browser's
+            # Referer is this site after the provider's redirect) is still believed: the answer must carry the id of a
+            # LogoutRequest this browser's own signed sign-out cookie holds, which only the provider and this browser
+            # saw, at this address, fresh and once (check_logout_response). Anything else raises and ends nothing.
             waiting = saml.unpack_pending(_pepper(request), request.cookies.get(saml.slo_cookie_name(cfg)),
                                           saml.SLO_PURPOSE, saml.MAX_SLO)
             with pool.tx() as tx:
