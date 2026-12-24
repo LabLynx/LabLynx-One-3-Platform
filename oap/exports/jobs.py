@@ -8,7 +8,7 @@ format not built) marks the export state 4 with the message and finishes the job
 raises, so the worker retries it.
 """
 from .. import errors
-from ..auth import principal as principal_mod
+from ..auth import address, principal as principal_mod
 from ..files import store as fstore
 from ..records import kinds as K
 from ..worker.jobs import register
@@ -29,7 +29,7 @@ def run_export(ctx, job):
             if p is None:
                 raise errors.forbidden("The person who asked for this export can no longer sign in.")
             recs = []
-            base_url = ctx.settings.base_url + ctx.settings.root_path
+            base_url = address.site_address(ctx.settings)
             params = row["params"] or {}
             for code, ids in (params.get("ids") or {}).items():
                 kind = K.get(code)

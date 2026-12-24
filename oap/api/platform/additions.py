@@ -20,8 +20,9 @@ from ...audit import read as audit_read
 from ...audit import report as audit_report
 from ...audit import writer as audit
 from ...auth import principal as principal_mod
-from ...auth import handoff, saml, sessions
+from ...auth import handoff, saml, sessions, signup
 from .. import old_names, sso
+from ...people import freelimits
 from ...people import me as me_svc
 from ...people import service as people_svc
 from ...people import site as site_svc
@@ -363,7 +364,11 @@ def _session_answer(tx, request, p, cookie):
             "via": p.via, "expires_at": timefmt.out(s["expires_at"]) if s else None,
             "expires_in": sessions.expires_in(s["expires_at"]) if s else None,
             "csrf_token": sessions.csrf_token_for(request.app.state.pepper(), cookie) if s else None,
-            "read_only": 1 if ro else 0, "can_write": 1 if (p.can_write and (not ro or p.write_exempt)) else 0}
+            "read_only": 1 if ro else 0, "can_write": 1 if (p.can_write and (not ro or p.write_exempt)) else 0,
+            # #152 R3: the apps the current team may use, or null for every app the site offers
+            "apps": signup.team_apps(tx, p.team_id),
+            # #152 R8, R9, R18: the current team's storage limit and use, and its AI (off on a Free team)
+            "limits": freelimits.limits(tx, p.team_id)}
 
 
 @router.get("/session", summary="The current session, with its CSRF token")
@@ -410,6 +415,18 @@ def notices_seen(c: Ctx = Depends(ctx), body: Any = Body(None)):
         raise errors.bad("Incorrect value for ids: a list of notice numbers")
     with c.pool.tx() as tx:
         return {"marked": standing.notices_seen(tx, c.principal.user_id, ids)}
+@router.get("/team-apps", summary="The app list of each team that has one (#152 R3); a team with none may use every app")
+def team_apps_read(c: Ctx = Depends(ctx)):
+    """A site administrator or a site-scope key reads every list; anyone else only the lists of their own teams."""
+    p = c.principal
+    with c.pool.tx(readonly=True) as tx:
+        got = signup.all_team_apps(tx)
+        ai = freelimits.all_team_ai(tx)
+    if not (p.is_sysadmin or p.site_scope):
+        got = {t: a for t, a in got.items() if t in p.member_teams}
+        ai = {t: a for t, a in ai.items() if t in p.member_teams}
+    # "ai": each team whose AI is set by its edition (#152 R9: off on a Free team); a team not named follows the site
+    return {"teams": {str(t): a for t, a in sorted(got.items())}, "ai": {str(t): a for t, a in sorted(ai.items())}}
 
 
 @router.patch("/session", summary="Switch the session's current team")

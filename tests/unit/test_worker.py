@@ -154,12 +154,13 @@ def test_cron_subset_parses_and_finds_the_next_run():
             schedules.next_after(bad, t, CHI)
 
 
-def test_the_nine_design_schedules_and_the_audit_copy_are_seeded_once(pool):
+def test_the_design_schedules_the_audit_copy_and_invitation_expiry_are_seeded_once(pool):
     names = {n for n, _c, _k in schedules.SCHEDULES}
     assert names == {"notify-email", "step-deadlines", "outbox", "sessions-cleanup", "revisions-prune",
                      "audit-verify", "blob-verify", "idp-refresh", "files-sweep",
                      "audit-copy",                                       # #103 R88 (1), every 15 minutes
-                     "access-grant-ends"}                                # #103 R114 (4), every 5 minutes
+                     "access-grant-ends",                                # #103 R114 (4), every 5 minutes
+                     "invitations-expire"}                               # #152 R4, every hour
     assert all(k in jobs.HANDLERS for _n, _c, k in schedules.SCHEDULES)
     with pool.tx() as tx:
         schedules.seed(tx)

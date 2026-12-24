@@ -72,6 +72,10 @@ def nothing_for(pool, email):
             "SELECT count(*) FROM oap.audit_events WHERE category = 'user.create' AND new_value = :e", e=email) == 0
 
 
+LIMIT_NAMES = ("signup_limit_address_hour", "signup_limit_address_day", "signup_limit_domain_hour",
+               "signup_limit_domain_day")
+
+
 @pytest.fixture
 def open_site(pool, world):
     with pool.tx() as tx:
@@ -81,7 +85,13 @@ def open_site(pool, world):
     put(pool, "saml_user_default", "1")
     put(pool, "saml_team_default", str(world.teams["B"]))
     put(pool, "read_only", "0")
+    # #152 R7: the sign-up rate limits are off here, so these tests' many sign-ups from one test client never meet
+    # them; tests/unit/test_free_limits_db.py proves the limits.
+    for name in LIMIT_NAMES:
+        put(pool, name, "0")
     yield world
+    for name in LIMIT_NAMES:
+        put(pool, name, None)
     put(pool, "read_only", "0")
     put(pool, "saml_user_default", None)
     put(pool, "saml_team_default", None)

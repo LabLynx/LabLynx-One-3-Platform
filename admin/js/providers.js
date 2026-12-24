@@ -25,9 +25,31 @@ async function newPeople() {
       hint: 'Off, a person with no account is refused.' },
     { name: 'saml_team_default', label: 'Team a new account joins', kind: 'choice', choices,
       hint: 'If this names no team, a person with no account is refused and the message names this setting.' },
+  ]], ['Free sign-up', [
+    { name: 'free_signup', label: 'Free sign-up', kind: 'choice',
+      choices: [['off', 'Off: nobody signs up'], ['test', 'Test only: only the addresses on the test list'], ['on', 'On: anyone signs up']],
+      hint: 'Test only or On gives each new person a team of their own, with only the apps named below, instead of the team above. Off is the shipped state. Every change is in the audit log.' },
+    { name: 'free_signup_test_addresses', label: 'Test list: addresses that may sign up in Test only', kind: 'long',
+      hint: 'One email address per line. Any other address is refused with the closed message.' },
+    { name: 'free_signup_apps', label: 'Apps a new Free team may use', kind: 'text',
+      hint: 'App ids separated by commas: the product this site offers free. Empty: Free sign-up is refused as closed, so no team is made with nothing to use.' },
+    { name: 'contact_sales_url', label: 'Contact sales goes to', kind: 'text',
+      hint: 'Where the site\'s Contact sales address (/contact-sales) leads: an https:// address. Empty: the address shows "No sales contact is set".' },
+  ]], ['Free team guard rails', [
+    { name: 'signup_limit_address_hour', label: 'Sign-ups per network address, per hour', kind: 'number',
+      hint: 'Past this, a sign-up from that address is refused with a plain message and nothing is created. 0 means no limit.' },
+    { name: 'signup_limit_address_day', label: 'Sign-ups per network address, per day', kind: 'number', hint: '0 means no limit.' },
+    { name: 'signup_limit_domain_hour', label: 'Sign-ups per email domain, per hour', kind: 'number',
+      hint: '0 (no limit) as shipped: each email address signs up only once, and a domain limit would refuse ordinary Gmail and Outlook sign-ups.' },
+    { name: 'signup_limit_domain_day', label: 'Sign-ups per email domain, per day', kind: 'number',
+      hint: '0 means no limit. Every refusal is in the audit log. Sign-ups by invitation are not counted.' },
+    { name: 'free_storage_mb', label: 'Storage a new Free team starts with (MB)', kind: 'number',
+      hint: '1024 is 1 GB. Changes only teams made after the change; one team is changed by its own setting team_storage_mb_<team id>.' },
+    { name: 'free_ai', label: 'AI on a new Free team', kind: 'choice', choices: [['off', 'Off']],
+      hint: 'Off is the only choice until a daily dollar cap is available.' },
   ]]];
   return h('section', null, h('h2', null, 'New people'),
-    h('p', { class: 'lead' }, 'A new account is minimal: one team, no admin, no site rights, and no key. The address of an archived or deleted account is always refused.'),
+    h('p', { class: 'lead' }, 'Unless Free sign-up gives the person a team of their own, a new account is minimal: one team, no admin, no site rights, and no key. The address of an archived or deleted account is always refused.'),
     configForm(conf, groups, 'Save sign-up settings', () => 'Sign-up settings saved.'));
 }
 

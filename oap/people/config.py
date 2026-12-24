@@ -19,6 +19,7 @@ from ..auth.apikeys import PEPPER_CHECK
 from ..auth.binding import NAMES as BINDING_NAMES
 from ..packages.sealed_records import LIST_SETTING as CHECKED_LIST
 from . import lastadmin
+from . import freelimits
 
 # 2.x site settings by name (148, read from the answer of GET /api/v2/config on 2026-10-28).
 ELAB_NAMES = frozenset((
@@ -55,17 +56,29 @@ ELAB_NAMES = frozenset((
 # LabLynx OAP's own settings: read-only mode and its note, whether a team's records may be purged, the S3 file
 # store's credentials, and the most days an API key a person makes may last (0: no end; people/me.py). Calculated Fields'
 # master switch and the teams it is off for (#9 R2, R53: on everywhere unless a sysadmin turns it off; records/calculated.py).
+# Free sign-up (#152 R13): the switch (off, test or on; off is the shipped state) and the marked test list of addresses
+# that may sign up while it is at test (auth/signup.py), and the app ids a new Free team may use (free_signup_apps,
+# empty as shipped: the site names the product it offers free). Each change is a config.update audit row naming who made it.
+# Guard rails (#152 R7, R8, R9, R18; people/freelimits.py): the sign-up rate limits per network address and per email
+# domain (per hour and per day; 0: no limit; the domain limits are 0 as shipped, T6b), the storage a new Free team
+# starts with (free_storage_mb, 1024 = 1 GB) and its AI (free_ai, off). Each team's own copy (team_storage_mb_<id>, team_ai_<id>) is changed by its own name.
+# Invitations (#152 R4): the days an invitation link lasts (invite_expiry_days, default 14, people/invitations.py).
+# Contact sales (#152 R10, R20): where the site's /contact-sales address goes (contact_sales_url, an https address;
+# api/sitelinks.py; empty as shipped, so no address is written in the code: the site sets its own). Each change is a
+# config.update audit row.
 OAP_NAMES = frozenset(("read_only", "allow_purge", "write_policy_note", "s3_access_key", "s3_secret_key",
                        "upload_max_size", "mail_subject_prefix", "api_key_max_days", "calculated_fields",
                        "calculated_fields_off_teams", "draft_retention_days", "ts_require_trusted", "correction_approvers",
-                       "team_isolation"))
-WHOLE_NUMBERS = frozenset(("api_key_max_days", "draft_retention_days"))
+                       "team_isolation", "free_signup", "free_signup_test_addresses", "free_signup_apps", "invite_expiry_days",
+                       "contact_sales_url") + freelimits.NAMES)
+FREE_SIGNUP_POSITIONS = ("off", "test", "on")
+WHOLE_NUMBERS = frozenset(("api_key_max_days", "draft_retention_days", "invite_expiry_days"))
 NAMES = ELAB_NAMES | OAP_NAMES
 SECRETS = frozenset(("smtp_password", "ldap_password", "dspace_password", "ts_password", "saml_privatekey",
                      "s3_access_key", "s3_secret_key"))
 # Not settable through the API: the schema version is LabLynx OAP's own (only migrations change it).
 READ_ONLY_NAMES = frozenset(("schema",))
-DEFAULTS = {"team_isolation": "1", "correction_approvers": "sysadmin", "ts_require_trusted": "0", "draft_retention_days": "0", "calculated_fields": "1", "calculated_fields_off_teams": "", "read_only": "0", "autologout_time": "15", "cookie_validity_time": "720", "allow_purge": "0", "api_key_max_days": "365", "min_delta_revisions": "100", "max_revisions": "10",
+DEFAULTS = {**freelimits.DEFAULTS, "invite_expiry_days": "14", "contact_sales_url": "", "free_signup": "off", "free_signup_test_addresses": "", "free_signup_apps": "", "team_isolation": "1", "correction_approvers": "sysadmin", "ts_require_trusted": "0", "draft_retention_days": "0", "calculated_fields": "1", "calculated_fields_off_teams": "", "read_only": "0", "autologout_time": "15", "cookie_validity_time": "720", "allow_purge": "0", "api_key_max_days": "365", "min_delta_revisions": "100", "max_revisions": "10",
             "min_days_revisions": "23", "upload_max_size": str(100 * 1024 * 1024),
             "inventory_require_edit_rights": "0", "compounds_require_edit_rights": "0", "ts_hash": "sha256",  # Compatibility API setting names
             "smtp_port": "25", "min_password_length": "12", "admins_create_users_remote_dir": "0",
@@ -206,7 +219,7 @@ def read_config(tx, p, cfg=None):
     stored = {r["name"]: r for r in tx.all("SELECT name, value, is_secret, value_enc FROM oap.site_config")}
     out = {}
     for name in sorted(NAMES | set(stored)):
-        if name in BINDING_NAMES or name == PEPPER_CHECK:
+        if name in BINDING_NAMES or name == PEPPER_CHECK or name.startswith("team_invite_"):
             continue      # sign-in binding's own state: changed only through its own acts, never as a site setting
         if name == CHECKED_LIST or name == UNIT_TEAMS:
             continue      # the Host's checked list of the sealed records (#111 R67 (1) (c)): only the Host's report changes it
@@ -383,6 +396,57 @@ def _check_required(cfg, values):
 
 
 LOCKED_SETTINGS = frozenset(("inventory_require_edit_rights", "compounds_require_edit_rights"))
+_ADDRESS = re.compile(r"^[^@\s,]+@[^@\s,]+\.[^@\s,]+$")
+
+
+def _free_position(v):
+    """The free sign-up switch: off, test or on. "test only" is taken as test; anything else is refused, never stored."""
+    w = " ".join(str(v if v is not None else "off").strip().lower().split())
+    w = {"test only": "test"}.get(w, w)
+    if w not in FREE_SIGNUP_POSITIONS:
+        raise errors.bad("Incorrect value for free_signup: give off, test or on")
+    return w
+
+
+def _test_addresses(v):
+    """The marked test list: email addresses, one per line (commas or spaces also separate), lower case, each once."""
+    out = []
+    for a in str(v or "").replace(",", " ").split():
+        a = a.strip().lower()
+        if not _ADDRESS.match(a):
+            raise errors.bad("Incorrect value for free_signup_test_addresses: %s is not an email address" % a[:200])
+        if a not in out:
+            out.append(a)
+    return "\n".join(out)
+
+
+_APP_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+
+
+def _free_apps(v):
+    """The apps a new Free team may use: app ids (lower case letters, digits, dot, dash, underscore), separated by commas
+    or spaces, written back with commas, each once. Empty clears the list (a Free sign-up is then refused as closed)."""
+    out = []
+    for a in str(v or "").replace(",", " ").split():
+        a = a.strip().lower()
+        if not _APP_ID.match(a):
+            raise errors.bad("Incorrect value for free_signup_apps: %s is not an app id" % a[:64])
+        if a not in out:
+            out.append(a)
+    return ",".join(out) or None
+
+
+def _contact_sales(v):
+    """An https address with a host and no spaces; empty clears it."""
+    from urllib.parse import urlparse
+    w = str(v if v is not None else "").strip()
+    if not w:
+        return None
+    u = urlparse(w)
+    if (u.scheme == "https" and u.hostname and not u.username and not u.password and len(w) <= 2048
+            and not any(ch.isspace() or ord(ch) < 32 for ch in w)):
+        return w
+    raise errors.bad("Incorrect value for contact_sales_url: give an https:// address")
 
 
 def patch_config(tx, p, actor, cfg, body):
@@ -392,7 +456,7 @@ def patch_config(tx, p, actor, cfg, body):
         raise errors.bad("Send the settings to change as {name: value}")
     body = dict(body)
     confirmed = body.pop(CONFIRM, None)
-    unknown = sorted(k for k in body if k not in NAMES)
+    unknown = sorted(k for k in body if k not in NAMES and not freelimits.is_per_team(k))
     if unknown:
         raise errors.bad("Unknown setting: %s" % ", ".join(unknown[:20]))
     fixed = sorted(k for k in body if k in READ_ONLY_NAMES)
@@ -411,6 +475,20 @@ def patch_config(tx, p, actor, cfg, body):
     _check_correction_approvers(values)
     _check_session_limits(tx, values)
     _confirm_session_limits(tx, values, confirmed)
+    if values.get("invite_expiry_days") is not None and int(values["invite_expiry_days"]) < 1:
+        raise errors.bad("Incorrect value for invite_expiry_days: give a whole number of days, 1 or more")
+    for k in [k for k in values if k in freelimits.NAMES or freelimits.is_per_team(k)]:
+        values[k] = freelimits.check_value(k, values[k])
+        if freelimits.is_per_team(k) and tx.val("SELECT 1 FROM oap.teams WHERE id = :t", t=int(k.rsplit("_", 1)[1])) is None:
+            raise errors.bad("Unknown setting: %s names no team" % k)
+    if "free_signup" in values:
+        values["free_signup"] = _free_position(values["free_signup"])
+    if "free_signup_test_addresses" in values:
+        values["free_signup_test_addresses"] = _test_addresses(values["free_signup_test_addresses"])
+    if "free_signup_apps" in values:
+        values["free_signup_apps"] = _free_apps(values["free_signup_apps"])
+    if "contact_sales_url" in values:
+        values["contact_sales_url"] = _contact_sales(values["contact_sales_url"])
     sealed = {}
     for k, v in values.items():
         if k in SECRETS and v not in (None, ""):

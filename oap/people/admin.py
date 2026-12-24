@@ -4,8 +4,10 @@
 groups, renaming and deleting a team's tags, changing and deleting users.
 
 Who may do what (catalog): a team admin changes their team's settings, groups, tags and the
-membership of their team; a sysadmin does everything, and alone renames a team, hides it, deletes
-it and deletes users. A person changes their own name, ORCID and preferences. Every change is
+membership of their team; a sysadmin does everything, and alone hides a team, deletes it and deletes
+users. Renaming a team (#152 R3, plan line T6b): a sysadmin, or the team's owner or an administrator of it; never a plain
+member. The name is trimmed, 1 to 120 characters (TEAM_NAME_MAX), and unique among all teams ignoring case; each rename
+is one team.rename audit row with the old and new name. A person changes their own name, ORCID and preferences. Every change is
 validated first and applied in one transaction, one audit row per field, so the audit log says exactly what changed.
 """
 import json
@@ -18,7 +20,7 @@ from . import lastadmin as LA
 from . import service as P
 from . import standing
 
-# Team fields and who may write them: a team admin changes settings; only a sysadmin changes name,
+# Team fields and who may write them: a team admin changes settings (and the name, as the owner can); only a sysadmin changes
 # visible and orgid.
 # oap-vocabulary: begin compatibility-api - the Compatibility API's team fields, written through the Compatibility API (Charter Article 8)
 TEAM_BOOL = frozenset(("visible", "user_create_tag", "force_exp_tpl", "force_res_tpl", "users_canwrite_experiments",
@@ -30,7 +32,13 @@ TEAM_BOOL = frozenset(("visible", "user_create_tag", "force_exp_tpl", "force_res
 TEAM_TEXT = frozenset(("name", "orgid", "announcement", "onboarding_email_subject", "onboarding_email_body",
                        "newcomer_banner"))
 TEAM_INT = frozenset(("newcomer_threshold",))
-TEAM_SYSADMIN_ONLY = frozenset(("name", "visible", "orgid"))
+TEAM_SYSADMIN_ONLY = frozenset(("visible", "orgid"))
+TEAM_NAME_MAX = 120
+NAME_BLANK = "The team name is blank. Type a name of 1 to %d characters." % TEAM_NAME_MAX
+NAME_LONG = "The team name is %%d characters long. A team name can be at most %d characters." % TEAM_NAME_MAX
+NAME_TAKEN = ("Another team is already named \"%s\" (capital letters do not count). Choose a different name.")
+NAME_NOT_YOURS = "Only the team's owner or an administrator of the team can rename it."
+NAME_LOCK = "SELECT pg_advisory_xact_lock(hashtext('oap.team.name'))"     # held to COMMIT: two renames never both win
 TEAM_COLUMNS = TEAM_BOOL | TEAM_TEXT | TEAM_INT
 DEFAULT_PERM_COLUMNS = frozenset(("default_read", "default_write", "default_read_base", "default_write_base"))
 
@@ -111,15 +119,41 @@ def _team_id(p, team):
 
 
 # ----------------------------------------------------------------------------------------- teams
+def may_rename(tx, p, team_id):
+    """A sysadmin, or an active owner or administrator of the team."""
+    if p.is_sysadmin:
+        return True
+    return bool(tx.val("SELECT 1 FROM oap.memberships WHERE user_id = :u AND team_id = :t AND NOT is_archived "
+                       "AND (is_admin OR is_owner)", u=p.user_id, t=int(team_id)))
+
+
+def check_team_name(tx, name, team_id=None):
+    """The trimmed name, or errors.bad with a plain message: blank, longer than TEAM_NAME_MAX, or another team's
+    name ignoring case. Takes the team-name lock, so call it in the transaction that writes the name."""
+    nv = ("" if name is None else str(name)).strip()
+    if not nv:
+        raise errors.bad(NAME_BLANK)
+    if len(nv) > TEAM_NAME_MAX:
+        raise errors.bad(NAME_LONG % len(nv))
+    tx.val(NAME_LOCK)
+    if tx.val("SELECT 1 FROM oap.teams WHERE lower(name) = lower(:n) AND id IS DISTINCT FROM :t", n=nv, t=team_id):
+        raise errors.bad(NAME_TAKEN % nv)
+    return nv
+
+
 def patch_team(tx, p, actor, team, body):
     _writer(p)
     team_id = _team_id(p, team)
     row = tx.one("SELECT * FROM oap.teams WHERE id = :t FOR UPDATE", t=team_id)
     if row is None:
         raise errors.not_found()
-    if not p.is_sysadmin and team_id not in p.admin_teams:
-        raise errors.forbidden("Only an admin of that team can change its settings.")
     body = body or {}
+    if not p.is_sysadmin and team_id not in p.admin_teams:
+        if "name" in body and set(body) <= {"name", "id"}:
+            if not may_rename(tx, p, team_id):      # an owner who is not an administrator may still rename
+                raise errors.forbidden(NAME_NOT_YOURS)
+        else:
+            raise errors.forbidden("Only an admin of that team can change its settings.")
     _locked_refused(tx, body, LOCKED_TEAM_FIELDS)
     changes = []
     for k, v in body.items():
@@ -138,16 +172,15 @@ def patch_team(tx, p, actor, team, body):
         else:
             nv = None if v is None else str(v)
             if k == "name":
-                nv = (nv or "").strip()
-                if not nv:
-                    raise errors.bad("Incorrect value for name: it is empty")
-                if tx.val("SELECT 1 FROM oap.teams WHERE lower(name) = lower(:n) AND id <> :t", n=nv, t=team_id):
-                    raise errors.bad("A team with that name exists already.")
+                nv = check_team_name(tx, nv, team_id)
         if nv != row[k]:
             changes.append((k, row[k], nv))
     for col, old, new in changes:
         tx.run("UPDATE oap.teams SET %s = :v WHERE id = :t" % ident(col, TEAM_COLUMNS), v=new, t=team_id)
-        audit.write(tx, actor, "team.update", team_id=team_id, target=col, old=old, new=new)
+        if col == "name":           # #152 R3: a rename is its own audit category, old and new name
+            audit.write(tx, actor, "team.rename", team_id=team_id, target="name", old=old, new=new)
+        else:
+            audit.write(tx, actor, "team.update", team_id=team_id, target=col, old=old, new=new)
     return P._team_shape(tx.one("SELECT * FROM oap.teams WHERE id = :t", t=team_id))
 
 

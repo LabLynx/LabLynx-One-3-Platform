@@ -185,6 +185,8 @@ def open_session(tx, key, claims):
     teams = [r["team_id"] for r in tx.all("SELECT team_id FROM oap.memberships WHERE user_id = :u AND NOT is_archived ORDER BY team_id", u=claims["user"])]
     if key.limit["act_for_scope"] == "team":
         teams = [t for t in teams if t == key.team_id]
+    from ..auth import signup      # #152 R3: a team whose app list leaves this application out is not in its reach
+    teams = [t for t in teams if signup.may_use(tx, t, key.limit["app"])]
     token = secrets.token_urlsafe(SESSION_TOKEN_BYTES)
     return tx.val("INSERT INTO oap.application_sessions (token_hash, user_id, app, api_key_id, session_hash, teams) "
                   "VALUES (:t, :u, :a, :k, :s, CAST(:r AS int[])) RETURNING id", t=_token_hash(token), u=claims["user"], a=key.limit["app"],

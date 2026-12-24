@@ -25,12 +25,12 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Form, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from .. import errors, logs, pagepolicy
+from .. import errors, logs, pagepolicy, ratelimit
 from ..audit import refused as refused_tries
 from ..audit import writer as audit
-from ..auth import binding, emergency, handoff, saml, sessions, signup
-from ..people import standing
-from . import old_names
+from ..auth import address, binding, emergency, handoff, saml, sessions, signup
+from ..people import invitations, standing
+from . import old_names, teamname
 
 router = APIRouter(prefix="/auth/saml", tags=["single sign-on"])
 log = logging.getLogger("oap.sso")
@@ -146,7 +146,7 @@ def _to_platform(request, cfg, idp, next, passive, team):
         q["team"] = int(team)
     if idp is not None:
         q["idp"] = int(idp)
-    resp = RedirectResponse(cfg.base_url + cfg.root_path + "/auth/saml/login?" + urlencode(q), status_code=302)
+    resp = RedirectResponse(address.url(cfg, "/auth/saml/login") + "?" + urlencode(q), status_code=302)
     handoff.set_bind(resp, cfg, value)
     resp.headers["Cache-Control"] = "no-store"
     resp.headers["Referrer-Policy"] = "no-referrer"
@@ -260,15 +260,32 @@ def _acs(request, SAMLResponse, RelayState):
     from .. import writelock
     locked = writelock.is_locked(pool, request.app.state.settings)       # #103 R115 (3a): R78 makes no account
     waiting = False
+    fresh = None
+    # A sign-in started from an invitation link (#152 R4): the link's page is where it returns. The sign-in accepts the
+    # invitation in the same transaction, and for a person with no account makes one with no team of its own. A
+    # refused acceptance does not refuse the sign-in: it is recorded (invite.refused) and the invitation's page says why.
+    invite = None if p.get("passive") else invitations.token_in(p.get("next"), request.app.state.settings.root_path)
     try:
         with pool.tx() as tx:
-            user_id = binding.admit(tx, login_, rid_, locked)
+            existed = tx.val("SELECT id FROM oap.users WHERE email = :e", e=login_.email)
+            user_id = binding.admit(tx, login_, rid_, locked, invite=invite, source=ratelimit.client_host(request))
             # #103 R93 (4a), R113 (2): an account waiting for approval or past its end date gets no session, and the
             # person is told only that they can't sign in. An account this sign-in made stays, waiting (R113 (8)).
             u = tx.one("SELECT validated, valid_until FROM oap.users WHERE id = :u", u=user_id)
             waiting = not standing.in_standing(u["validated"], u["valid_until"])
             if not waiting:
-                team = _team_for(tx, user_id, p.get("team"))
+                joined = None
+                if invite:
+                    try:
+                        joined = invitations.accept(tx, invite, user_id, login_.email, rid_)
+                    except invitations.Refused:
+                        pass
+                team = joined or _team_for(tx, user_id, p.get("team"))
+                # #152 T6b: an account made just now in its own new Free sign-up team: its first stop is the page
+                # that offers to rename the team (api/teamname.py).
+                fresh = None if existed is not None or joined else signup.made_team(tx, user_id)
+                if fresh is not None and team != fresh:
+                    team = fresh
                 if team is None:
                     refused_tries.mark(request)
                     logs.security_event(request, "auth.signin.refused",
@@ -295,6 +312,16 @@ def _acs(request, SAMLResponse, RelayState):
         refused_tries.mark(request)
         logs.security_event(request, "auth.signin.refused", "no account made: %s%s"                # D.4161
                             % (refusal.message, (" " + refusal.hint) if refusal.hint else ""))
+        if getattr(refusal, "audit", None):    # a refusal by the sign-up rate limit is kept (#152 R7)
+            with pool.tx() as tx:
+                audit.write(tx, audit.Actor(kind="system", request_id=rid_), "signup.refused", target="email",
+                            new=refusal.audit.get("email"), detail=refusal.audit)
+            logs.security_event(request, "auth.signup.limited", refusal.audit.get("limit"))
+        if invite:
+            with pool.tx(readonly=True) as tx:
+                why = invitations.why_not(tx, invite, login_.email)
+            if why:     # the person came with an invitation: its own reason is the one that helps them
+                raise errors.forbidden(why, refusal.message)
         raise errors.forbidden(refusal.message, refusal.hint or "")
     except binding.Refused as refusal:
         refused_tries.mark(request)
@@ -307,6 +334,14 @@ def _acs(request, SAMLResponse, RelayState):
         refused_tries.mark(request)      # #103 R95 (3), R108: a refused sign-in is a refused try
         logs.security_event(request, "auth.signin.refused", "account not approved or past its end date")
         raise errors.forbidden(standing.CANT_SIGN_IN)
+    if fresh is not None:          # #152 T6b: the new team's name, to keep or change, then on to the page
+        p = dict(p)
+        if p.get("handoff"):
+            on = handoff.site_page(request.app.state.settings, p["next"])
+            if on is not None:
+                p["next"] = teamname.page_url(request.app.state.settings, on, on_site=True)
+        else:
+            p["next"] = teamname.page_url(request.app.state.settings, p["next"])
     if p.get("handoff"):
         resp = _handoff_page(request, pepper, p, user_id, team, cookie)
     else:
