@@ -1,0 +1,596 @@
+{
+ "about": "Every table the Platform's migrations create, with the shared concept that justifies it. Platform tables are only for what every app shares: people, teams, labs, licenses, files, audit trail (John, 2026-12-25). An app's own records belong in app storage, never in a new Platform table. A new table needs an entry here with a named approver; status 'existing, review' marks tables that predate the rule and need a decision. Names are the final schema (oap).",
+ "tables": {
+  "oap.access_grant_codes": {
+   "concept": "people (accounts, sign-in, keys, access grants)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.access_grants": {
+   "concept": "people (accounts, sign-in, keys, access grants)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.access_index": {
+   "concept": "records (the shared record substrate every app reads and writes through the API)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.api_keys": {
+   "concept": "people (accounts, sign-in, keys, access grants)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.app_permissions": {
+   "concept": "applications (packages, approvals, units, host reports)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.application_sessions": {
+   "concept": "people (accounts, sign-in, keys, access grants)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.audit_checkpoints": {
+   "concept": "audit trail and signing",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.audit_events": {
+   "concept": "audit trail and signing",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.categories": {
+   "concept": "records (the shared record substrate every app reads and writes through the API)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.comments": {
+   "concept": "records (the shared record substrate every app reads and writes through the API)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.compounds": {
+   "concept": "Notebook feature (not shared by every app)",
+   "status": "existing, review",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; Notebook-feature table inherited from the upstream notebook schema; John decides whether it stays in the Platform",
+   "date": "2026-12-25"
+  },
+  "oap.corrections": {
+   "concept": "records (the shared record substrate every app reads and writes through the API)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.drafts": {
+   "concept": "records (the shared record substrate every app reads and writes through the API)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.edit_locks": {
+   "concept": "records (the shared record substrate every app reads and writes through the API)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.email_outbox": {
+   "concept": "platform services used by every app (notices, exports, mail, jobs)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.end_date_warnings": {
+   "concept": "people (accounts, sign-in, keys, access grants)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.events": {
+   "concept": "Notebook feature (not shared by every app)",
+   "status": "existing, review",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; Notebook-feature table inherited from the upstream notebook schema; John decides whether it stays in the Platform",
+   "date": "2026-12-25"
+  },
+  "oap.exports": {
+   "concept": "platform services used by every app (notices, exports, mail, jobs)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.favorite_tags": {
+   "concept": "Notebook feature (not shared by every app)",
+   "status": "existing, review",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; Notebook-feature table inherited from the upstream notebook schema; John decides whether it stays in the Platform",
+   "date": "2026-12-25"
+  },
+  "oap.file_blobs": {
+   "concept": "files",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.host_reports": {
+   "concept": "applications (packages, approvals, units, host reports)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.id_map": {
+   "concept": "platform machinery (migrations, settings, sync, write lock)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.identifier_rules": {
+   "concept": "records (the shared record substrate every app reads and writes through the API)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.idp_certs": {
+   "concept": "people (accounts, sign-in, keys, access grants)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.idp_endpoints": {
+   "concept": "people (accounts, sign-in, keys, access grants)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.idp_sources": {
+   "concept": "people (accounts, sign-in, keys, access grants)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.idps": {
+   "concept": "people (accounts, sign-in, keys, access grants)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.job_schedules": {
+   "concept": "platform services used by every app (notices, exports, mail, jobs)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.jobs": {
+   "concept": "platform services used by every app (notices, exports, mail, jobs)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.key_limits": {
+   "concept": "people (accounts, sign-in, keys, access grants)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.lab_admins": {
+   "concept": "labs",
+   "status": "shared",
+   "approved_by": "John, agreed 2026-12-25 2:41 PM (rule: Platform tables only for what every app shares)",
+   "date": "2026-12-25"
+  },
+  "oap.lab_entitlements": {
+   "concept": "licenses",
+   "status": "shared",
+   "approved_by": "John, agreed 2026-12-25 2:41 PM (rule: Platform tables only for what every app shares)",
+   "date": "2026-12-25",
+   "note": "The one entitlement lookup: which add-ons a lab holds."
+  },
+  "oap.lab_staff": {
+   "concept": "LabPortal's own records (#157 step 3, migration 0048)",
+   "status": "existing, review",
+   "approved_by": "#157 step 3, built 2026-12-25 before the rule; to move to app storage when a store exists (D.5803)",
+   "date": "2026-12-25"
+  },
+  "oap.lab_teams": {
+   "concept": "labs",
+   "status": "shared",
+   "approved_by": "John, agreed 2026-12-25 2:41 PM (rule: Platform tables only for what every app shares)",
+   "date": "2026-12-25"
+  },
+  "oap.lab_web_names": {
+   "concept": "labs",
+   "status": "shared",
+   "approved_by": "John, agreed 2026-12-25 2:41 PM (rule: Platform tables only for what every app shares)",
+   "date": "2026-12-25"
+  },
+  "oap.lab_welcome": {
+   "concept": "labs",
+   "status": "shared",
+   "approved_by": "John, agreed 2026-12-25 2:41 PM (rule: Platform tables only for what every app shares)",
+   "date": "2026-12-25",
+   "note": "A lab's public Welcome page and its files: the lab's own identity page, served by the Platform before sign-in; a lab, not an app's records. Files are counted against lab storage."
+  },
+  "oap.lab_welcome_files": {
+   "concept": "labs",
+   "status": "shared",
+   "approved_by": "John, agreed 2026-12-25 2:41 PM (rule: Platform tables only for what every app shares)",
+   "date": "2026-12-25",
+   "note": "A lab's public Welcome page and its files: the lab's own identity page, served by the Platform before sign-in; a lab, not an app's records. Files are counted against lab storage."
+  },
+  "oap.labportal_messages": {
+   "concept": "LabPortal's own records (#157 step 3, migration 0048)",
+   "status": "existing, review",
+   "approved_by": "#157 step 3, built 2026-12-25 before the rule; to move to app storage when a store exists (D.5803)",
+   "date": "2026-12-25"
+  },
+  "oap.labportal_requests": {
+   "concept": "LabPortal's own records (#157 step 3, migration 0048)",
+   "status": "existing, review",
+   "approved_by": "#157 step 3, built 2026-12-25 before the rule; to move to app storage when a store exists (D.5803)",
+   "date": "2026-12-25"
+  },
+  "oap.labs": {
+   "concept": "labs",
+   "status": "shared",
+   "approved_by": "John, agreed 2026-12-25 2:41 PM (rule: Platform tables only for what every app shares)",
+   "date": "2026-12-25"
+  },
+  "oap.memberships": {
+   "concept": "people (accounts, sign-in, keys, access grants)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.notifications": {
+   "concept": "platform services used by every app (notices, exports, mail, jobs)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.outside_addresses": {
+   "concept": "people (accounts, sign-in, keys, access grants)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.package_approvals": {
+   "concept": "applications (packages, approvals, units, host reports)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.packages": {
+   "concept": "applications (packages, approvals, units, host reports)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.pins": {
+   "concept": "Notebook feature (not shared by every app)",
+   "status": "existing, review",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; Notebook-feature table inherited from the upstream notebook schema; John decides whether it stays in the Platform",
+   "date": "2026-12-25"
+  },
+  "oap.procurement_requests": {
+   "concept": "Notebook feature (not shared by every app)",
+   "status": "existing, review",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; Notebook-feature table inherited from the upstream notebook schema; John decides whether it stays in the Platform",
+   "date": "2026-12-25"
+  },
+  "oap.provider_mfa_entries": {
+   "concept": "people (accounts, sign-in, keys, access grants)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.record_access": {
+   "concept": "records (the shared record substrate every app reads and writes through the API)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.record_compounds": {
+   "concept": "Notebook feature (not shared by every app)",
+   "status": "existing, review",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; Notebook-feature table inherited from the upstream notebook schema; John decides whether it stays in the Platform",
+   "date": "2026-12-25"
+  },
+  "oap.record_containers": {
+   "concept": "Notebook feature (not shared by every app)",
+   "status": "existing, review",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; Notebook-feature table inherited from the upstream notebook schema; John decides whether it stays in the Platform",
+   "date": "2026-12-25"
+  },
+  "oap.record_identifiers": {
+   "concept": "records (the shared record substrate every app reads and writes through the API)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.record_kinds": {
+   "concept": "records (the shared record substrate every app reads and writes through the API)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.record_links": {
+   "concept": "records (the shared record substrate every app reads and writes through the API)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.record_tags": {
+   "concept": "records (the shared record substrate every app reads and writes through the API)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.records": {
+   "concept": "records (the shared record substrate every app reads and writes through the API)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.refused_tries": {
+   "concept": "people (accounts, sign-in, keys, access grants)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.request_actions": {
+   "concept": "Notebook feature (not shared by every app)",
+   "status": "existing, review",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; Notebook-feature table inherited from the upstream notebook schema; John decides whether it stays in the Platform",
+   "date": "2026-12-25"
+  },
+  "oap.request_numbers": {
+   "concept": "records (the shared record substrate every app reads and writes through the API)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.resource_booking": {
+   "concept": "Notebook feature (not shared by every app)",
+   "status": "existing, review",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; Notebook-feature table inherited from the upstream notebook schema; John decides whether it stays in the Platform",
+   "date": "2026-12-25"
+  },
+  "oap.revisions": {
+   "concept": "records (the shared record substrate every app reads and writes through the API)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.saml_replay": {
+   "concept": "people (accounts, sign-in, keys, access grants)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.schema_migrations": {
+   "concept": "platform machinery (migrations, settings, sync, write lock)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.sealed_records": {
+   "concept": "records (the shared record substrate every app reads and writes through the API)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.sequences": {
+   "concept": "records (the shared record substrate every app reads and writes through the API)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.sessions": {
+   "concept": "people (accounts, sign-in, keys, access grants)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.sig_keys": {
+   "concept": "people (accounts, sign-in, keys, access grants)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.signatures": {
+   "concept": "audit trail and signing",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.site_assets": {
+   "concept": "files",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.site_config": {
+   "concept": "platform machinery (migrations, settings, sync, write lock)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.statuses": {
+   "concept": "records (the shared record substrate every app reads and writes through the API)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.steps": {
+   "concept": "records (the shared record substrate every app reads and writes through the API)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.storage_units": {
+   "concept": "Notebook feature (not shared by every app)",
+   "status": "existing, review",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; Notebook-feature table inherited from the upstream notebook schema; John decides whether it stays in the Platform",
+   "date": "2026-12-25"
+  },
+  "oap.store_requests": {
+   "concept": "applications (packages, approvals, units, host reports)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.store_sent": {
+   "concept": "applications (packages, approvals, units, host reports)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.sync_fingerprints": {
+   "concept": "platform machinery (migrations, settings, sync, write lock)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.sync_lag": {
+   "concept": "platform machinery (migrations, settings, sync, write lock)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.sync_runs": {
+   "concept": "platform machinery (migrations, settings, sync, write lock)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.sync_settings": {
+   "concept": "platform machinery (migrations, settings, sync, write lock)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.sync_stops": {
+   "concept": "platform machinery (migrations, settings, sync, write lock)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.tags": {
+   "concept": "records (the shared record substrate every app reads and writes through the API)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.team_archive_memberships": {
+   "concept": "teams",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.team_archive_records": {
+   "concept": "teams",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.team_archives": {
+   "concept": "teams",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.team_group_members": {
+   "concept": "teams",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.team_groups": {
+   "concept": "teams",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.teams": {
+   "concept": "teams",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.timestamps": {
+   "concept": "audit trail and signing",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.todo_items": {
+   "concept": "Notebook feature (not shared by every app)",
+   "status": "existing, review",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; Notebook-feature table inherited from the upstream notebook schema; John decides whether it stays in the Platform",
+   "date": "2026-12-25"
+  },
+  "oap.unit_ceilings": {
+   "concept": "applications (packages, approvals, units, host reports)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.unit_sharing": {
+   "concept": "applications (packages, approvals, units, host reports)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.units": {
+   "concept": "applications (packages, approvals, units, host reports)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.uploads": {
+   "concept": "files",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.user_identities": {
+   "concept": "people (accounts, sign-in, keys, access grants)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.users": {
+   "concept": "people (accounts, sign-in, keys, access grants)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.wanted": {
+   "concept": "applications (packages, approvals, units, host reports)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.write_lock": {
+   "concept": "platform machinery (migrations, settings, sync, write lock)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.write_lock_credentials": {
+   "concept": "platform machinery (migrations, settings, sync, write lock)",
+   "status": "shared",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  }
+ }
+}
