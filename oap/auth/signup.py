@@ -203,7 +203,7 @@ def may_use(tx, team_id, app):
     if apps is None or canon(app) in apps:
         return True
     # #157 R15: LabPortal is not an application of its own to sign in to: the product's application draws it. A lab client's team
-    # lists LabPortal alone (no Notebook), and must still be let into the application that shows it, or the client's sign-in is
+    # lists LabPortal alone (no other app), and must still be let into the application that shows it, or the client's sign-in is
     # refused ("not switched on for your team") and never reaches LabPortal. Found by the scratch install of 12-25.
     from ..people import labportal
     return labportal.APP in apps and canon(app) == labportal.HOST_APP

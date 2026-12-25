@@ -62,9 +62,9 @@
    "date": "2026-12-25"
   },
   "oap.compounds": {
-   "concept": "Notebook feature (not shared by every app)",
+   "concept": "single-app feature (not shared by every app)",
    "status": "existing, review",
-   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; Notebook-feature table inherited from the upstream notebook schema; John decides whether it stays in the Platform",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; single-app table inherited from the upstream schema; John decides whether it stays in the Platform",
    "date": "2026-12-25"
   },
   "oap.corrections": {
@@ -98,9 +98,9 @@
    "date": "2026-12-25"
   },
   "oap.events": {
-   "concept": "Notebook feature (not shared by every app)",
+   "concept": "single-app feature (not shared by every app)",
    "status": "existing, review",
-   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; Notebook-feature table inherited from the upstream notebook schema; John decides whether it stays in the Platform",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; single-app table inherited from the upstream schema; John decides whether it stays in the Platform",
    "date": "2026-12-25"
   },
   "oap.exports": {
@@ -110,9 +110,9 @@
    "date": "2026-12-25"
   },
   "oap.favorite_tags": {
-   "concept": "Notebook feature (not shared by every app)",
+   "concept": "single-app feature (not shared by every app)",
    "status": "existing, review",
-   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; Notebook-feature table inherited from the upstream notebook schema; John decides whether it stays in the Platform",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; single-app table inherited from the upstream schema; John decides whether it stays in the Platform",
    "date": "2026-12-25"
   },
   "oap.file_blobs": {
@@ -275,15 +275,15 @@
    "date": "2026-12-25"
   },
   "oap.pins": {
-   "concept": "Notebook feature (not shared by every app)",
+   "concept": "single-app feature (not shared by every app)",
    "status": "existing, review",
-   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; Notebook-feature table inherited from the upstream notebook schema; John decides whether it stays in the Platform",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; single-app table inherited from the upstream schema; John decides whether it stays in the Platform",
    "date": "2026-12-25"
   },
   "oap.procurement_requests": {
-   "concept": "Notebook feature (not shared by every app)",
+   "concept": "single-app feature (not shared by every app)",
    "status": "existing, review",
-   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; Notebook-feature table inherited from the upstream notebook schema; John decides whether it stays in the Platform",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; single-app table inherited from the upstream schema; John decides whether it stays in the Platform",
    "date": "2026-12-25"
   },
   "oap.provider_mfa_entries": {
@@ -299,15 +299,15 @@
    "date": "2026-12-25"
   },
   "oap.record_compounds": {
-   "concept": "Notebook feature (not shared by every app)",
+   "concept": "single-app feature (not shared by every app)",
    "status": "existing, review",
-   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; Notebook-feature table inherited from the upstream notebook schema; John decides whether it stays in the Platform",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; single-app table inherited from the upstream schema; John decides whether it stays in the Platform",
    "date": "2026-12-25"
   },
   "oap.record_containers": {
-   "concept": "Notebook feature (not shared by every app)",
+   "concept": "single-app feature (not shared by every app)",
    "status": "existing, review",
-   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; Notebook-feature table inherited from the upstream notebook schema; John decides whether it stays in the Platform",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; single-app table inherited from the upstream schema; John decides whether it stays in the Platform",
    "date": "2026-12-25"
   },
   "oap.record_identifiers": {
@@ -347,9 +347,9 @@
    "date": "2026-12-25"
   },
   "oap.request_actions": {
-   "concept": "Notebook feature (not shared by every app)",
+   "concept": "single-app feature (not shared by every app)",
    "status": "existing, review",
-   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; Notebook-feature table inherited from the upstream notebook schema; John decides whether it stays in the Platform",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; single-app table inherited from the upstream schema; John decides whether it stays in the Platform",
    "date": "2026-12-25"
   },
   "oap.request_numbers": {
@@ -359,9 +359,9 @@
    "date": "2026-12-25"
   },
   "oap.resource_booking": {
-   "concept": "Notebook feature (not shared by every app)",
+   "concept": "single-app feature (not shared by every app)",
    "status": "existing, review",
-   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; Notebook-feature table inherited from the upstream notebook schema; John decides whether it stays in the Platform",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; single-app table inherited from the upstream schema; John decides whether it stays in the Platform",
    "date": "2026-12-25"
   },
   "oap.revisions": {
@@ -437,9 +437,9 @@
    "date": "2026-12-25"
   },
   "oap.storage_units": {
-   "concept": "Notebook feature (not shared by every app)",
+   "concept": "single-app feature (not shared by every app)",
    "status": "existing, review",
-   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; Notebook-feature table inherited from the upstream notebook schema; John decides whether it stays in the Platform",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; single-app table inherited from the upstream schema; John decides whether it stays in the Platform",
    "date": "2026-12-25"
   },
   "oap.store_requests": {
@@ -533,9 +533,9 @@
    "date": "2026-12-25"
   },
   "oap.todo_items": {
-   "concept": "Notebook feature (not shared by every app)",
+   "concept": "single-app feature (not shared by every app)",
    "status": "existing, review",
-   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; Notebook-feature table inherited from the upstream notebook schema; John decides whether it stays in the Platform",
+   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; single-app table inherited from the upstream schema; John decides whether it stays in the Platform",
    "date": "2026-12-25"
   },
   "oap.unit_ceilings": {
