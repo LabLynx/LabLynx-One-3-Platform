@@ -40,6 +40,7 @@ from . import freelimits
 from . import labs as L
 
 APP = "labportal"
+HOST_APP = "lablynx-one"      # the application that draws LabPortal for a lab's client team (see auth/signup.py may_use)
 SOURCES_API = ("sales", "site_admin")           # who may write a grant through the API; the App Store writes 'app_store'
 STATUSES = ("submitted", "in_progress", "awaiting_client", "completed", "cancelled")
 OPEN = ("submitted", "in_progress", "awaiting_client")

@@ -200,7 +200,13 @@ def free_apps(tx):
 def may_use(tx, team_id, app):
     """Whether the team may use this application: always when the site sets no list for the team."""
     apps = team_apps(tx, team_id)
-    return apps is None or canon(app) in apps
+    if apps is None or canon(app) in apps:
+        return True
+    # #157 R15: LabPortal is not an application of its own to sign in to: the product's application draws it. A lab client's team
+    # lists LabPortal alone (no Notebook), and must still be let into the application that shows it, or the client's sign-in is
+    # refused ("not switched on for your team") and never reaches LabPortal. Found by the scratch install of 12-25.
+    from ..people import labportal
+    return labportal.APP in apps and canon(app) == labportal.HOST_APP
 
 
 def team(tx):

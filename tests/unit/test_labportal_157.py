@@ -371,3 +371,18 @@ def test_staff_and_client_teams_are_managed_only_by_the_lab(client, make, sysadm
     assert api(client, "get", "/labportal/requests", helper).status_code == 200
     assert api(client, "delete", "/labs/%d/labportal/staff/%d" % (lab_id, helper.id), owner).status_code == 200
     assert api(client, "get", "/labportal/requests", helper).status_code == 403
+
+def test_a_client_team_is_let_into_the_application_that_draws_labportal(client, make, sysadmin, pool):
+    """R15: a client team lists LabPortal alone, and the site's sign-in for the application (the ticket start) still lets it in;
+    a team whose list names neither gets no ticket. Found on the scratch install of 12-25: the ticket start answered 403 'not
+    switched on for your team' and a client never reached LabPortal."""
+    from oap.auth import signup
+    owner, staff, lab_id = make_lab(client, make, sysadmin, "host")
+    team, _members = client_team(client, make, owner, lab_id, "Host client")
+    with pool.tx(readonly=True) as tx:
+        assert signup.team_apps(tx, team) == ["labportal"]
+        assert signup.may_use(tx, team, "lablynx-one") is True
+        assert signup.may_use(tx, team, "some-other-app") is False
+    api(client, "delete", "/labs/%d/labportal" % lab_id, sysadmin)                 # a lapsed lab: LabPortal is out of the list, and so is the way in
+    with pool.tx(readonly=True) as tx:
+        assert signup.may_use(tx, team, "lablynx-one") is False
