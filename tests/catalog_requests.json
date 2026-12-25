@@ -2230,6 +2230,8 @@
   "X-184": "LabPortal is made, changed and read by clients and staff of a lab; covered by tests/unit/test_labportal_157.py, not yet in this table.",
   "X-185": "LabPortal is made, changed and read by clients and staff of a lab; covered by tests/unit/test_labportal_157.py, not yet in this table.",
   "X-186": "LabPortal is made, changed and read by clients and staff of a lab; covered by tests/unit/test_labportal_157.py, not yet in this table.",
-  "X-187": "LabPortal is made, changed and read by clients and staff of a lab; covered by tests/unit/test_labportal_157.py, not yet in this table."
+  "X-187": "LabPortal is made, changed and read by clients and staff of a lab; covered by tests/unit/test_labportal_157.py, not yet in this table.",
+  "X-188": "Files on a LabPortal request; covered by tests/unit/test_labportal_gaps_157.py, not yet in this table.",
+  "X-189": "Files on a LabPortal request; covered by tests/unit/test_labportal_gaps_157.py, not yet in this table."
  }
 }

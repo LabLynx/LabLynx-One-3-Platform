@@ -14,13 +14,20 @@
   PATCH  /api/v2/oap/labportal/requests/{id}                      staff: status, assignee, due date; a client: cancel
   POST   /api/v2/oap/labportal/requests/{id}/messages             a message on the request
   POST   /api/v2/oap/labportal/requests/{id}/release              staff release results to the client
+  POST   /api/v2/oap/labportal/requests/{id}/files                attach a file (multipart, field "file", optional "comment")
+  GET    /api/v2/oap/labportal/requests/{id}/files/{file}         download a file of the request
+
+Reading a request, the list of requests or a file names the request's record in the access log (#103 R107), for clients and staff alike.
 """
 from typing import Any
 
-from fastapi import APIRouter, Body, Depends, Request
+from typing import Optional
+
+from fastapi import APIRouter, Body, Depends, File, Form, Request, Response, UploadFile
 
 from ...people import labportal as LP
 from ..deps import Ctx, ctx, query_dict
+from .files import _kept_type, _stream, _stored
 
 router = APIRouter(prefix="/api/v2/oap", tags=["labportal"])
 
@@ -70,21 +77,27 @@ def labportal_staff_remove(lab: str, user: str, c: Ctx = Depends(ctx)):
 
 @router.get("/labportal/requests", summary="The requests you may see")
 def requests_list(request: Request, c: Ctx = Depends(ctx)):
+    seen = []
     with c.pool.tx(readonly=True) as tx:
-        return LP.list_requests(tx, c.principal, query_dict(request))
+        out = LP.list_requests(tx, c.principal, query_dict(request), seen)
+        c.disclosed(LP.record_pairs(tx, seen))
+    return out
 
 
 @router.post("/labportal/requests", status_code=201, summary="Place a request in your client team")
 def requests_create(c: Ctx = Depends(ctx), body: Any = Body(None)):
     from fastapi.responses import JSONResponse
     with c.pool.tx() as tx:
-        return JSONResponse(LP.create_request(tx, c.principal, c.actor, body), status_code=201)
+        return JSONResponse(LP.create_request(tx, c.principal, c.actor, body, c.settings), status_code=201)
 
 
 @router.get("/labportal/requests/{req}", summary="One request")
 def requests_read(req: str, request: Request, c: Ctx = Depends(ctx)):
+    seen = []
     with c.pool.tx(readonly=True) as tx:
-        return LP.read_request(tx, c.principal, req, query_dict(request))
+        out = LP.read_request(tx, c.principal, req, query_dict(request), seen)
+        c.disclosed(LP.record_pairs(tx, seen))
+    return out
 
 
 @router.patch("/labportal/requests/{req}", summary="Change a request's status, assignee or due date")
@@ -96,10 +109,32 @@ def requests_update(req: str, c: Ctx = Depends(ctx), body: Any = Body(None)):
 @router.post("/labportal/requests/{req}/messages", summary="Add a message to a request")
 def requests_message(req: str, c: Ctx = Depends(ctx), body: Any = Body(None)):
     with c.pool.tx() as tx:
-        return LP.post_message(tx, c.principal, c.actor, req, body)
+        return LP.post_message(tx, c.principal, c.actor, req, body, c.settings)
 
 
 @router.post("/labportal/requests/{req}/release", summary="Release results to the client")
 def requests_release(req: str, c: Ctx = Depends(ctx), body: Any = Body(None)):
     with c.pool.tx() as tx:
-        return LP.release(tx, c.principal, c.actor, req, body)
+        return LP.release(tx, c.principal, c.actor, req, body, c.settings)
+
+
+@router.post("/labportal/requests/{req}/files", status_code=201, summary="Attach a file to a request")
+def requests_file_add(req: str, request: Request, c: Ctx = Depends(ctx), file: UploadFile = File(...),
+                      comment: Optional[str] = Form(None)):
+    q = query_dict(request)
+    with c.pool.tx(readonly=True) as tx:
+        LP.may_attach(tx, c.principal, req, q)
+    mime = _kept_type(file)
+    sha, size = _stored(c, file)
+    with c.pool.tx() as tx:
+        uid = LP.attach_file(tx, c.settings, c.principal, c.actor, req, file.filename, mime, sha, size, comment or None, q)
+    return Response(status_code=201, headers={"Location": c.location("oap/labportal/requests/%s/files/%d" % (req, uid))})
+
+
+@router.get("/labportal/requests/{req}/files/{file_id}", summary="Download a file of a request")
+def requests_file_get(req: str, file_id: str, request: Request, c: Ctx = Depends(ctx)):
+    seen = []
+    with c.pool.tx(readonly=True) as tx:
+        up = LP.file_for_download(tx, c.principal, req, file_id, query_dict(request), seen)
+        c.disclosed(LP.record_pairs(tx, seen))
+    return _stream(c, up)

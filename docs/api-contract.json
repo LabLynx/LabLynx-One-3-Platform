@@ -4351,5 +4351,33 @@
   "perm": "the lab's staff; the request must be completed",
   "probes": [],
   "caps": []
+ },
+ {
+  "id": "X-188",
+  "family": "X",
+  "method": "POST",
+  "path": "/api/v2/oap/labportal/requests/{req}/files",
+  "summary": "Attach a file to a request",
+  "params": "",
+  "body": "multipart: file, comment",
+  "response": "201 with Location of the file",
+  "codes": "201,400,401,403,404,409,413,415",
+  "perm": "a client of the request's team; the lab's staff; anyone else gets 404",
+  "probes": [],
+  "caps": []
+ },
+ {
+  "id": "X-189",
+  "family": "X",
+  "method": "GET",
+  "path": "/api/v2/oap/labportal/requests/{req}/files/{file_id}",
+  "summary": "Download a file of a request",
+  "params": "",
+  "body": "",
+  "response": "the file's bytes, always as an attachment",
+  "codes": "200,401,404",
+  "perm": "a client of the request's team; the lab's staff; anyone else gets 404",
+  "probes": [],
+  "caps": []
  }
 ]

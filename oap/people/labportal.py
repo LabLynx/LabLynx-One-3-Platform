@@ -29,12 +29,14 @@ import datetime as dt
 import html
 import re
 
-from .. import errors
+from .. import errors, mail
 from ..audit import writer as audit
-from ..auth import signup
+from ..auth import address, signup
+from ..files import uploads as U
 from ..db import jsonb
 from ..records import kinds as K
 from ..records import service as RS
+from . import freelimits
 from . import labs as L
 
 APP = "labportal"
@@ -332,9 +334,12 @@ def _page(q):
 
 
 # ------------------------------------------------------------------------------------------------ requests
-NEEDS = ("(r.status = 'submitted' OR (r.status = 'in_progress' AND (r.due_on IS NULL OR r.due_on <= current_date)) OR "
-         "(r.status IN ('in_progress','awaiting_client','submitted') AND COALESCE((SELECT NOT m.from_staff FROM oap.labportal_messages m "
-         "WHERE m.request_id = r.id ORDER BY m.id DESC LIMIT 1), false)))")
+# A request needs action when it is open and the ball is with the lab: the client wrote last, or nobody has written and it is new
+# (submitted) or in progress and due today or undated. A staff reply hands the ball to the client, so it leaves the count until
+# the client writes again (D.5796 item 3).
+_LAST = "(SELECT m.from_staff FROM oap.labportal_messages m WHERE m.request_id = r.id ORDER BY m.id DESC LIMIT 1)"
+NEEDS = ("(r.status IN ('submitted','in_progress','awaiting_client') AND CASE " + _LAST + " WHEN true THEN false WHEN false THEN true "
+         "ELSE (r.status = 'submitted' OR (r.status = 'in_progress' AND (r.due_on IS NULL OR r.due_on <= current_date))) END)")
 COLS = ("SELECT r.id, r.lab_id, r.team_id, t.name AS team_name, r.title, r.order_type, r.status, r.assignee_id, "
         "NULLIF(btrim(COALESCE(a.firstname,'') || ' ' || COALESCE(a.lastname,'')), '') AS assignee_name, a.email AS assignee_email, "
         "r.created_by, r.created_at, r.updated_at, r.due_on, r.released_at, " + NEEDS + " AS needs_action, r.rid "
@@ -352,7 +357,7 @@ def _shape(r, staff):
     return out
 
 
-def list_requests(tx, p, q):
+def list_requests(tx, p, q, seen=None):
     """The requests this person may see. A client: those of their own client teams. Staff: every request of the lab's client
     teams, with filters client, status, date (from, to), assignee (me, none or a person), needs_action, q; a page at a time
     (limit, offset) and a summary that never depends on the page: how many need action today and how many are in each status."""
@@ -396,6 +401,8 @@ def list_requests(tx, p, q):
     w = " WHERE " + " AND ".join(where)
     total = tx.val("SELECT count(*) FROM oap.labportal_requests r" + w, **prm)
     rows = tx.all(COLS + w + " ORDER BY r.created_at DESC, r.id DESC LIMIT :limit OFFSET :offset", limit=limit, offset=offset, **prm)
+    if seen is not None:
+        seen.extend(r["rid"] for r in rows if r["rid"] is not None)
     out = {"role": s["role"], "total": total, "limit": limit, "offset": offset, "requests": [_shape(r, staff) for r in rows]}
     if staff:
         out["summary"] = summary(tx, s["lab"], p.user_id)
@@ -440,9 +447,14 @@ def _request(tx, p, req_id, q=None):
     return row, False
 
 
-def read_request(tx, p, req_id, q=None):
+def read_request(tx, p, req_id, q=None, seen=None):
+    """One request with its form, messages, files and (released) results. seen, when given, collects the request's record id
+    (rid) so the route can name the record in the access log (#103 R107; D.5796 item 4)."""
     row, staff = _request(tx, p, req_id, q)
+    if seen is not None and row["rid"] is not None:
+        seen.append(row["rid"])
     out = _shape(row, staff)
+    out["files"] = _files(tx, row)
     full = tx.one("SELECT form, results FROM oap.labportal_requests WHERE id = :i", i=row["id"])
     out["form"] = full["form"] or {}
     out["messages"] = [{"id": m["id"], "from_staff": bool(m["from_staff"]), "author": m["author"], "body": m["body"],
@@ -461,7 +473,7 @@ def _form_html(title, form):
     return "<p>%s</p><table>%s</table>" % (html.escape(title), rows)
 
 
-def create_request(tx, p, actor, body):
+def create_request(tx, p, actor, body, cfg=None):
     """R15: a client places a request in the client team they are in now. Its content is a record in that team, made through
     the Platform's records code with the client's own rights; the lab's index row follows in the same transaction."""
     _writer(p)
@@ -491,6 +503,9 @@ def create_request(tx, p, actor, body):
                     l=tl["lab_id"], t=p.team_id, r=rid, ti=title, o=otype, f=jsonb(form), u=p.user_id, d=due)
     audit.write(tx, actor, "labportal.request_create", team_id=p.team_id, target="request", new=req_id,
                 detail={"lab": tl["lab_id"], "record": rec_id})
+    team_name = tx.val("SELECT name FROM oap.teams WHERE id = :t", t=p.team_id)
+    _notify(tx, cfg, _staff_people(tx, tl["lab_id"]), p.user_id, "New request from %s: %s" % (team_name, title),
+            ["%s placed a new request in LabPortal: \"%s\"." % (team_name, title)])
     return read_request(tx, p, req_id)
 
 
@@ -532,7 +547,7 @@ def update_request(tx, p, actor, req_id, body):
     return read_request(tx, p, row["id"], b)
 
 
-def post_message(tx, p, actor, req_id, body):
+def post_message(tx, p, actor, req_id, body, cfg=None):
     _writer(p)
     b = body if isinstance(body, dict) else {}
     row, staff = _request(tx, p, req_id, b)
@@ -541,13 +556,20 @@ def post_message(tx, p, actor, req_id, body):
         raise errors.bad("Incorrect value for body: 1 to 20000 characters")
     tx.run("INSERT INTO oap.labportal_messages (request_id, author_id, from_staff, body) VALUES (:r, :u, :s, :b)",
            r=row["id"], u=p.user_id, s=staff, b=text)
-    tx.run("UPDATE oap.labportal_requests SET updated_at = clock_timestamp() WHERE id = :i", i=row["id"])
+    tx.run("UPDATE oap.labportal_requests SET updated_at = clock_timestamp(), "
+           "status = CASE WHEN :s AND status = 'submitted' THEN 'in_progress' ELSE status END WHERE id = :i", i=row["id"], s=staff)
     audit.write(tx, actor, "labportal.message", team_id=row["team_id"], target="request", new=row["id"],
                 detail={"lab": row["lab_id"], "from_staff": staff})
+    if staff:
+        _notify(tx, cfg, _client_people(tx, row["team_id"]), p.user_id, "New message on your request: %s" % row["title"],
+                ["%s sent you a message about your request \"%s\"." % (_lab_name(tx, row["lab_id"]), row["title"])])
+    else:
+        _notify(tx, cfg, _lab_people_for(tx, row), p.user_id, "New message from %s: %s" % (row["team_name"], row["title"]),
+                ["%s sent a message about the request \"%s\"." % (row["team_name"], row["title"])])
     return read_request(tx, p, row["id"], b)
 
 
-def release(tx, p, actor, req_id, body):
+def release(tx, p, actor, req_id, body, cfg=None):
     """Staff release results to the client: a snapshot, taken now, of {results: [{name, value, unit?}]}. Needs the request
     completed. Releasing again replaces it (an amended result)."""
     _writer(p)
@@ -570,4 +592,130 @@ def release(tx, p, actor, req_id, body):
            "updated_at = clock_timestamp() WHERE id = :i", r=jsonb(snap), u=p.user_id, i=row["id"])
     audit.write(tx, actor, "labportal.release", team_id=row["team_id"], target="request", new=row["id"],
                 detail={"lab": row["lab_id"], "results": len(snap)})
+    _notify(tx, cfg, _client_people(tx, row["team_id"]), p.user_id, "Results are ready: %s" % row["title"],
+            ["%s has released the results for your request \"%s\"." % (_lab_name(tx, row["lab_id"]), row["title"])])
     return read_request(tx, p, row["id"], b)
+
+
+# ------------------------------------------------------------------------------------------------ the access log (D.5796 item 4)
+def record_pairs(tx, rids):
+    """(kind id, record id) of each request record, for Ctx.disclosed: a read of a request or its form is a read of that
+    record, whoever reads it (a lab's staff are not members of the client team, and the log names them all the same)."""
+    rids = sorted({int(r) for r in rids if r is not None})
+    if not rids:
+        return []
+    return [(r["kind_id"], r["id"]) for r in
+            tx.all("SELECT kind_id, id FROM oap.records WHERE rid = ANY(CAST(:r AS bigint[])) ORDER BY rid", r=rids)]
+
+
+# ------------------------------------------------------------------------------------------------ files on a request (D.5796 item 1)
+FILES_MAX = 50
+EXPERIMENTS = K.KINDS["experiments"]
+
+
+def _files(tx, row):
+    """The request's attachments. They are uploads on the request's record in the client team (the Platform's file store, one
+    blob per SHA-256), so the client team's storage and its isolation apply as for any record."""
+    if row["rid"] is None:
+        return []
+    return [{"id": u["id"], "name": u["real_name"], "size": u["size"], "type": u["mime"], "comment": u["comment"],
+             "from_staff": is_staff(tx, row["lab_id"], u["user_id"]), "uploaded_by": u["who"],
+             "uploaded_at": u["uploaded_at"].isoformat() if u["uploaded_at"] else None}
+            for u in tx.all("SELECT u.id, u.real_name, u.size, u.mime, u.comment, u.user_id, u.created_at AS uploaded_at, "
+                            "NULLIF(btrim(COALESCE(x.firstname,'') || ' ' || COALESCE(x.lastname,'')), '') AS who "
+                            "FROM oap.uploads u LEFT JOIN oap.users x ON x.id = u.user_id "
+                            "WHERE u.rid = :r AND u.state = 1 ORDER BY u.id", r=row["rid"])]
+
+
+def _record_of(tx, row):
+    rec = tx.one("SELECT id, rid, team_id FROM oap.records WHERE rid = :r", r=row["rid"]) if row["rid"] is not None else None
+    if rec is None:
+        raise errors.conflict("This request has no record to attach files to.")
+    return rec
+
+
+def may_attach(tx, p, req_id, q=None):
+    """Refuses as attach_file() would, before any byte reaches the store: who may see the request, the file count and a full
+    team (a Free team's storage limit applies to a client team as to any)."""
+    _writer(p)
+    row, _staff = _request(tx, p, req_id, q)
+    _may_attach_row(tx, row)
+    return row
+
+
+def _may_attach_row(tx, row, adding=0):
+    rec = _record_of(tx, row)
+    if row["status"] == "cancelled":
+        raise errors.conflict("This request is cancelled.")
+    if tx.val("SELECT count(*) FROM oap.uploads WHERE rid = :r AND state = 1", r=rec["rid"]) >= FILES_MAX:
+        raise errors.bad("A request holds at most %d files." % FILES_MAX)
+    freelimits.check_storage(tx, rec["team_id"], adding)
+
+
+def attach_file(tx, cfg, p, actor, req_id, name, mime, sha, size, comment=None, q=None):
+    _writer(p)
+    row, staff = _request(tx, p, req_id, q)
+    _may_attach_row(tx, row, size)
+    rec = _record_of(tx, row)
+    uid = U.attach(tx, cfg, actor, EXPERIMENTS, rec, name, mime, sha, size, comment, user_id=p.user_id)
+    tx.run("UPDATE oap.labportal_requests SET updated_at = clock_timestamp() WHERE id = :i", i=row["id"])
+    audit.write(tx, actor, "labportal.file_add", team_id=row["team_id"], target="request", new=row["id"],
+                detail={"lab": row["lab_id"], "upload_id": uid, "from_staff": staff, "size": size})
+    return uid
+
+
+def file_for_download(tx, p, req_id, file_id, q=None, seen=None):
+    """A file of a request the person may see; anything else is not found. Names the request's record for the access log."""
+    row, _staff = _request(tx, p, req_id, q)
+    if seen is not None and row["rid"] is not None:
+        seen.append(row["rid"])
+    up = None
+    if row["rid"] is not None:
+        up = tx.one("SELECT * FROM oap.uploads WHERE id = :f AND rid = :r AND state = 1", f=_int(file_id, "file"), r=row["rid"])
+    if up is None:
+        raise errors.not_found("No file with that id on this request")
+    return up
+
+
+# ------------------------------------------------------------------------------------------------ email notices (D.5796 item 2)
+def _staff_people(tx, lab_id):
+    """Everyone who works the lab's requests: the owner, the lab administrators and named staff."""
+    return tx.all("SELECT u.id, u.email FROM oap.users u WHERE u.id IN ("
+                  "SELECT owner_id FROM oap.labs WHERE id = :l UNION SELECT user_id FROM oap.lab_admins WHERE lab_id = :l "
+                  "UNION SELECT user_id FROM oap.lab_staff WHERE lab_id = :l) ORDER BY u.id", l=lab_id)
+
+
+def _client_people(tx, team_id):
+    """The members of a client team, except the lab's owner who holds the team for the lab."""
+    return tx.all("SELECT u.id, u.email FROM oap.memberships m JOIN oap.users u ON u.id = m.user_id "
+                  "WHERE m.team_id = :t AND NOT m.is_archived "
+                  "AND NOT EXISTS (SELECT 1 FROM oap.lab_teams lt JOIN oap.labs l ON l.id = lt.lab_id "
+                  "WHERE lt.team_id = m.team_id AND l.owner_id = m.user_id) ORDER BY u.id", t=team_id)
+
+
+def _lab_people_for(tx, row):
+    """Who hears of new client work: the assignee when there is one, else all of the lab's staff."""
+    if row["assignee_id"] is not None:
+        return tx.all("SELECT id, email FROM oap.users WHERE id = :u", u=row["assignee_id"])
+    return _staff_people(tx, row["lab_id"])
+
+
+def _notify(tx, cfg, people, skip_user, subject, lines):
+    """One plain email to each person with a valid address, never to the person who did it. The email names the request and the
+    site's address and holds no result, no message text and no file name: the reader signs in to read them (lab data stays in
+    the product). The Reply-To is the site's mail_reply_to, applied when the outbox sends. Returns how many were queued."""
+    n, seen = 0, set()
+    link = address.url(cfg, "/") if cfg is not None else ""
+    body = "\n\n".join(lines + (["Sign in to read it: %s" % link] if link else []))
+    for u in people:
+        e = str(u["email"] or "").strip().lower()
+        if u["id"] == skip_user or not mail.valid_address(e) or e in seen:
+            continue
+        seen.add(e)
+        mail.queue(tx, e, subject[:200], body)
+        n += 1
+    return n
+
+
+def _lab_name(tx, lab_id):
+    return tx.val("SELECT name FROM oap.labs WHERE id = :l", l=lab_id) or "Your lab"

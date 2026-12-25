@@ -5018,12 +5018,12 @@
   "codes": "200,400,401,403",
   "perm": "a client: the requests of their own client teams; the lab's staff: every request of the lab's client teams (never another lab's)",
   "probes": [],
-  "notes": "#157 step 3, R17. Query: lab, client, status, from, to, assignee (me, none or a person), needs_action, q, limit, offset. Returns the lab's own index of requests, not records, so no access is recorded.",
+  "notes": "#157 step 3, R17. Query: lab, client, status, from, to, assignee (me, none or a person), needs_action, q, limit, offset. Each request's record is named in the access log (R107).",
   "caps": [],
   "family": "X",
   "act_for": false,
   "lock": "open",
-  "access": "none"
+  "access": "list"
  },
  {
   "id": "X-183",
@@ -5054,12 +5054,12 @@
   "codes": "200,401,403,404",
   "perm": "a client of the request's team; the lab's staff; anyone else gets 404",
   "probes": [],
-  "notes": "#157 step 3, R17. Returns the lab's index of a request, not a record, so no access is recorded.",
+  "notes": "#157 step 3, R17. The request's record is named in the access log (R107), for a client and for staff.",
   "caps": [],
   "family": "X",
   "act_for": false,
   "lock": "open",
-  "access": "none"
+  "access": "view"
  },
  {
   "id": "X-185",
@@ -5114,5 +5114,41 @@
   "act_for": false,
   "lock": "locked",
   "access": "none"
+ },
+ {
+  "id": "X-188",
+  "method": "POST",
+  "path": "/api/v2/oap/labportal/requests/{req}/files",
+  "summary": "Attach a file to a request",
+  "params": "",
+  "body": "multipart: file, comment",
+  "response": "201 with Location of the file",
+  "codes": "201,400,401,403,404,409,413,415",
+  "perm": "a client of the request's team; the lab's staff; anyone else gets 404",
+  "probes": [],
+  "notes": "#157 step 3b, D.5796 item 1. The file is an upload on the request's record in the client team (the Platform's file store; a Free team's storage limit applies). Audit entries: upload.add, labportal.file_add.",
+  "caps": [],
+  "family": "X",
+  "act_for": false,
+  "lock": "locked",
+  "access": "none"
+ },
+ {
+  "id": "X-189",
+  "method": "GET",
+  "path": "/api/v2/oap/labportal/requests/{req}/files/{file_id}",
+  "summary": "Download a file of a request",
+  "params": "",
+  "body": "",
+  "response": "the file's bytes, always as an attachment",
+  "codes": "200,401,404",
+  "perm": "a client of the request's team; the lab's staff; anyone else gets 404",
+  "probes": [],
+  "notes": "#157 step 3b, D.5796 item 1. The request's record is named in the access log as a download (R107).",
+  "caps": [],
+  "family": "X",
+  "act_for": false,
+  "lock": "open",
+  "access": "download"
  }
 ]

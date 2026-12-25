@@ -4114,10 +4114,8 @@
   "summary": "The LabPortal requests you may see",
   "who": "a client: the requests of their own client teams; the lab's staff: every request of the lab's client teams (never another lab's)",
   "lock": "open",
-  "access": "none",
-  "audited": [
-   "Returns the lab's own index of requests, not records, so no access is recorded."
-  ],
+  "access": "list",
+  "audited": [],
   "params": "",
   "body": "",
   "response": "{role, total, limit, offset, requests: [{id, title, order_type, status, team, assignee, created_at, updated_at, due_on, released, needs_action}], summary: {needs_action_today, mine, open, by_status}}",
@@ -4146,10 +4144,8 @@
   "summary": "One LabPortal request",
   "who": "a client of the request's team; the lab's staff; anyone else gets 404",
   "lock": "open",
-  "access": "none",
-  "audited": [
-   "Returns the lab's index of a request, not a record, so no access is recorded."
-  ],
+  "access": "view",
+  "audited": [],
   "params": "",
   "body": "",
   "response": "{id, title, status, team, assignee, form, messages: [{id, from_staff, author, body, created_at}], results (staff always; a client once released), released_at}",
@@ -4199,5 +4195,35 @@
   "body": "results: [{name, value, unit}]",
   "response": "the request, as the read returns it",
   "codes": "200,400,401,403,404,409"
+ },
+ {
+  "id": "X-188",
+  "family": "X",
+  "method": "POST",
+  "path": "/api/v2/oap/labportal/requests/{req}/files",
+  "summary": "Attach a file to a request",
+  "who": "a client of the request's team; the lab's staff; anyone else gets 404",
+  "lock": "locked",
+  "access": "none",
+  "audited": [],
+  "params": "",
+  "body": "multipart: file, comment",
+  "response": "201 with Location of the file",
+  "codes": "201,400,401,403,404,409,413,415"
+ },
+ {
+  "id": "X-189",
+  "family": "X",
+  "method": "GET",
+  "path": "/api/v2/oap/labportal/requests/{req}/files/{file_id}",
+  "summary": "Download a file of a request",
+  "who": "a client of the request's team; the lab's staff; anyone else gets 404",
+  "lock": "open",
+  "access": "download",
+  "audited": [],
+  "params": "",
+  "body": "",
+  "response": "the file's bytes, always as an attachment",
+  "codes": "200,401,404"
  }
 ]
