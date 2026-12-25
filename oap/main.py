@@ -364,11 +364,11 @@ def create_app(cfg=None):
             text += "# oap_jobs unavailable: %s\n" % type(e).__name__
         return PlainTextResponse(text)
 
-    from .api import sitelinks, sso, teamname
+    from .api import lab_public, sitelinks, sso, teamname
     from .api.platform import additions, applications, ops, store, write_lock
     from .api.platform import apidocs as api_reference_page
     from .api.platform import identifiers   # lxnum-123: Entry Numbering's record identifiers (held from a Platform release)
-    from .api.v2 import events, files, grants, invitations, labs, labportal, people, records, site_admin, teams
+    from .api.v2 import events, files, grants, invitations, labs, labportal, people, records, site_admin, teams, welcome
     app.include_router(sso.router)
     app.include_router(sitelinks.router)     # #152 R20: Sign up, Sign in, Contact sales
     app.include_router(teamname.router)      # #152 T6b: the new team's name right after sign-up
@@ -380,6 +380,8 @@ def create_app(cfg=None):
     app.include_router(invitations.router)   # #152 R4
     app.include_router(labs.router)          # #157 R8: labs, owned by the account owner
     app.include_router(labportal.router)     # #157 step 3: LabPortal, a lab's clients and staff
+    app.include_router(welcome.router)       # #157 step 4: the owner's Welcome page, its editor and files
+    app.include_router(lab_public.router)    # #157 step 4: a lab's public Welcome page (no sign-in; every refusal is one answer)
     app.include_router(teams.router)
     app.include_router(people.router)
     app.include_router(events.router)

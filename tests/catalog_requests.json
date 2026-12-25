@@ -2230,6 +2230,19 @@
   "X-184": "LabPortal is made, changed and read by clients and staff of a lab; covered by tests/unit/test_labportal_157.py, not yet in this table.",
   "X-185": "LabPortal is made, changed and read by clients and staff of a lab; covered by tests/unit/test_labportal_157.py, not yet in this table.",
   "X-186": "LabPortal is made, changed and read by clients and staff of a lab; covered by tests/unit/test_labportal_157.py, not yet in this table.",
-  "X-187": "LabPortal is made, changed and read by clients and staff of a lab; covered by tests/unit/test_labportal_157.py, not yet in this table."
+  "X-187": "LabPortal is made, changed and read by clients and staff of a lab; covered by tests/unit/test_labportal_157.py, not yet in this table.",
+  "X-188": "A lab's Welcome page is built and read by the account owner; covered by tests/unit/test_welcome_157.py, not yet in this table.",
+  "X-189": "A lab's Welcome page is built and read by the account owner; covered by tests/unit/test_welcome_157.py, not yet in this table.",
+  "X-190": "A lab's Welcome page is built and read by the account owner; covered by tests/unit/test_welcome_157.py, not yet in this table.",
+  "X-191": "A lab's Welcome page is built and read by the account owner; covered by tests/unit/test_welcome_157.py, not yet in this table.",
+  "X-192": "A lab's Welcome page is built and read by the account owner; covered by tests/unit/test_welcome_157.py, not yet in this table.",
+  "X-193": "A lab's Welcome page is built and read by the account owner; covered by tests/unit/test_welcome_157.py, not yet in this table.",
+  "X-194": "A lab's Welcome page is built and read by the account owner; covered by tests/unit/test_welcome_157.py, not yet in this table.",
+  "X-195": "A lab's Welcome page is built and read by the account owner; covered by tests/unit/test_welcome_157.py, not yet in this table.",
+  "X-196": "A lab's Welcome page is built and read by the account owner; covered by tests/unit/test_welcome_157.py, not yet in this table.",
+  "X-197": "A lab's Welcome page is built and read by the account owner; covered by tests/unit/test_welcome_157.py, not yet in this table.",
+  "WEB-17": "A lab's public Welcome page; covered by tests/unit/test_welcome_157.py, not yet in this table.",
+  "WEB-18": "A lab's public Welcome page; covered by tests/unit/test_welcome_157.py, not yet in this table.",
+  "WEB-19": "A lab's public Welcome page; covered by tests/unit/test_welcome_157.py, not yet in this table."
  }
 }

@@ -40,7 +40,8 @@ RESERVED = frozenset((
     "one", "admin", "api", "static", "assets", "docs", "login", "logout", "help", "sign-in", "signin", "sign-up", "signup",
     "oap", "occ", "platform", "welcome", "dashboard", "app", "invite", "contact-sales", "healthz", "readyz", "metrics",
     "favicon", "index", "manifest", "uot-portal", "labportal", "labs", "lab", "teams", "team", "auth", "www", "mail",
-    "sso", "saml", "oauth", "public", "support", "billing", "root", "system", "test", "demo", "studio"))
+    "sso", "saml", "oauth", "public", "support", "billing", "root", "system", "test", "demo", "studio",
+    "app-api", "fonts", "front-healthz", "lablynxone-maintenance"))     # #157 step 4: the Teams stack front serves these too
 
 TAKEN_NAME = "A lab with that name already exists. Choose a different name."
 TAKEN_WEB = "That web name is not available. Choose a different one."
@@ -207,8 +208,12 @@ def _view(tx, lab, full=True):
         limit = freelimits.storage(tx, free[0])[0] if free else None
         out["storage"] = {"used_bytes": used, "limit_bytes": limit}     # R10: storage per lab
         out["billing"] = BILLING
-        out["administrators"] = [r["user_id"] for r in
-                                 tx.all("SELECT user_id FROM oap.lab_admins WHERE lab_id = :l ORDER BY user_id", l=lab["id"])]
+        admins = tx.all("SELECT a.user_id, u.email, u.firstname, u.lastname FROM oap.lab_admins a JOIN oap.users u ON u.id = a.user_id "
+                        "WHERE a.lab_id = :l ORDER BY a.user_id", l=lab["id"])
+        out["administrators"] = [r["user_id"] for r in admins]
+        # the screen names a person by email (it has no use for a number); only the lab's own people read this view
+        out["administrator_people"] = [{"id": r["user_id"], "email": r["email"],
+                                       "name": " ".join(x for x in (r["firstname"], r["lastname"]) if x)} for r in admins]
         out["former_web_names"] = [r["web_name"] for r in
                                    tx.all("SELECT web_name FROM oap.lab_web_names WHERE lab_id = :l AND NOT is_current "
                                           "ORDER BY since", l=lab["id"])]
@@ -377,14 +382,25 @@ def remove_team(tx, p, actor, lab_id, team):
     return _view(tx, lab)
 
 
+def user_id_of(tx, token):
+    """A person named by id or by email address (the owner's screen names people by email). 0 when nobody has it. Only a person
+    the Platform already holds is found, so this tells the caller nothing about anyone who has no account here beyond that."""
+    t = str(token or "").strip()
+    if t.isdigit() and int(t) < 2 ** 31:
+        return int(t) if tx.val("SELECT 1 FROM oap.users WHERE id = :u", u=int(t)) else 0
+    if "@" in t and len(t) <= 254:
+        return tx.val("SELECT id FROM oap.users WHERE lower(email) = lower(:e) ORDER BY id LIMIT 1", e=t) or 0
+    return 0
+
+
 def set_admin(tx, p, actor, lab_id, user, on):
     lab = _lab(tx, lab_id)
     if not _can_see(tx, p, lab):
         raise errors.not_found("No lab with that id")
     _manager(tx, p, lab)
-    u = int(user) if str(user).isdigit() and int(user) < 2 ** 31 else 0
-    if not tx.val("SELECT 1 FROM oap.users WHERE id = :u", u=u):
-        raise errors.not_found("No person with that id")
+    u = user_id_of(tx, user)
+    if not u:
+        raise errors.not_found("No person with that id or email")
     if on:
         tx.run("INSERT INTO oap.lab_admins (lab_id, user_id) VALUES (:l, :u) ON CONFLICT DO NOTHING", l=lab["id"], u=u)
         audit.write(tx, actor, "lab.admin_add", target="user", new=u, detail={"lab": lab["id"]})

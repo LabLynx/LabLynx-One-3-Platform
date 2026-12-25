@@ -167,14 +167,18 @@ ROUTES = {
         "/api/v2/users/{user}", "/api/v2/openapi.json",
         "/api/v2/oap/team-apps", "/api/v2/teams/{team}/invitations",
         "/api/v2/oap/labs", "/api/v2/oap/labs/{lab}",
-        "/api/v2/oap/labs/{lab}/labportal/clients", "/api/v2/oap/labportal/requests", "/api/v2/oap/labportal/requests/{req}")},   # #157 step 3: LabPortal's index of requests holds no record       # #152 R3, R4: app lists; a team's invitations; #157 R8: labs
+        "/api/v2/oap/labs/{lab}/labportal/clients", "/api/v2/oap/labportal/requests", "/api/v2/oap/labportal/requests/{req}",
+        "/api/v2/oap/labs/{lab}/welcome", "/api/v2/oap/labs/{lab}/welcome/preview", "/api/v2/oap/labs/{lab}/welcome/files/{file}",
+        "/api/v2/oap/welcome-reviews")},   # #157 step 4: a lab's Welcome page holds no record (its files are the lab's own, not a team's)   # #157 step 3: LabPortal's index of requests holds no record       # #152 R3, R4: app lists; a team's invitations; #157 R8: labs
     "POST /api/v2/oap/teams/{team}/identifier-rule/preview": (NONE, None),
 }
 # Routes outside the API that answer no record and use no credential: the probes and sign-in pages.
 OUTSIDE = {"GET /healthz", "GET /readyz", "GET /metrics", "GET /auth/saml/login", "GET /auth/saml/metadata", "GET /auth/saml/emergency",
            "GET /auth/saml/sls", "GET /auth/saml/submit.js",
            # #152: the marketing site's links, the invitation link's page and the new team's name page (no record)
-           "GET /signup", "GET /signin", "GET /contact-sales", "GET /invite/{token}", "GET /welcome/team-name"}
+           "GET /signup", "GET /signin", "GET /contact-sales", "GET /invite/{token}", "GET /welcome/team-name",
+           # #157 step 4: a lab's public Welcome page, its sign-in screen and its files: no credential, no record
+           "GET /lab/{web}", "GET /lab/{web}/sign-in", "GET /lab/{web}/file/{file_id}"}
 
 
 def route_key(request):

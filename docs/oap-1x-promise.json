@@ -3140,6 +3140,149 @@
    "path": "/api/v2/oap/labportal/requests/{req}/release",
    "reason": null,
    "response": "the request, as the read returns it"
+  },
+  {
+   "body": "",
+   "codes": "200,401,404",
+   "covered": true,
+   "id": "X-188",
+   "method": "GET",
+   "params": "",
+   "path": "/api/v2/oap/labs/{lab}/welcome",
+   "reason": null,
+   "response": "{lab, web_name, state, live, draft, files, held_until, public_path}"
+  },
+  {
+   "body": "title, tagline, blocks",
+   "codes": "200,400,401,403,404",
+   "covered": true,
+   "id": "X-189",
+   "method": "PUT",
+   "params": "",
+   "path": "/api/v2/oap/labs/{lab}/welcome",
+   "reason": null,
+   "response": "the editor's view"
+  },
+  {
+   "body": "",
+   "codes": "200,400,401,403,404",
+   "covered": true,
+   "id": "X-190",
+   "method": "POST",
+   "params": "",
+   "path": "/api/v2/oap/labs/{lab}/welcome/publish",
+   "reason": null,
+   "response": "the editor's view"
+  },
+  {
+   "body": "",
+   "codes": "200,401,403,404",
+   "covered": true,
+   "id": "X-191",
+   "method": "DELETE",
+   "params": "",
+   "path": "/api/v2/oap/labs/{lab}/welcome/published",
+   "reason": null,
+   "response": "the editor's view"
+  },
+  {
+   "body": "",
+   "codes": "200,401,404",
+   "covered": true,
+   "id": "X-192",
+   "method": "GET",
+   "params": "",
+   "path": "/api/v2/oap/labs/{lab}/welcome/preview",
+   "reason": null,
+   "response": "HTML"
+  },
+  {
+   "body": "file (a multipart upload)",
+   "codes": "201,401,403,404,409,413,415",
+   "covered": true,
+   "id": "X-193",
+   "method": "POST",
+   "params": "",
+   "path": "/api/v2/oap/labs/{lab}/welcome/files",
+   "reason": null,
+   "response": "{id, name, kind, mime, size}"
+  },
+  {
+   "body": "",
+   "codes": "200,401,404",
+   "covered": true,
+   "id": "X-194",
+   "method": "GET",
+   "params": "",
+   "path": "/api/v2/oap/labs/{lab}/welcome/files/{file}",
+   "reason": null,
+   "response": "the file"
+  },
+  {
+   "body": "",
+   "codes": "200,401,403,404",
+   "covered": true,
+   "id": "X-195",
+   "method": "DELETE",
+   "params": "",
+   "path": "/api/v2/oap/labs/{lab}/welcome/files/{file}",
+   "reason": null,
+   "response": "{removed}"
+  },
+  {
+   "body": "",
+   "codes": "200,401,403,404",
+   "covered": true,
+   "id": "X-196",
+   "method": "POST",
+   "params": "",
+   "path": "/api/v2/oap/labs/{lab}/welcome/approve",
+   "reason": null,
+   "response": "{lab, web_name, review}"
+  },
+  {
+   "body": "",
+   "codes": "200,401,403",
+   "covered": true,
+   "id": "X-197",
+   "method": "GET",
+   "params": "",
+   "path": "/api/v2/oap/welcome-reviews",
+   "reason": null,
+   "response": "[{lab, name, web_name, close_to, asked_at}]"
+  },
+  {
+   "body": "",
+   "codes": "200,308,404",
+   "covered": true,
+   "id": "WEB-17",
+   "method": "GET",
+   "params": "",
+   "path": "/lab/{web}",
+   "reason": null,
+   "response": "HTML: the page; 308 to the current web name for a former one; 404 (one fixed body) for anything else"
+  },
+  {
+   "body": "",
+   "codes": "200,308,404",
+   "covered": true,
+   "id": "WEB-18",
+   "method": "GET",
+   "params": "",
+   "path": "/lab/{web}/sign-in",
+   "reason": null,
+   "response": "HTML: the lab's branding and a button on to the site's sign-in; 404 as the page"
+  },
+  {
+   "body": "",
+   "codes": "200,404",
+   "covered": true,
+   "id": "WEB-19",
+   "method": "GET",
+   "params": "",
+   "path": "/lab/{web}/file/{file_id}",
+   "reason": null,
+   "response": "the file; 404 (one fixed body) when the published page does not name it"
   }
  ],
  "rule": "Every covered route keeps its documented inputs and answers in every 1.x release. Later 1.x releases may add optional inputs and answer fields; nothing covered is removed, renamed or given another meaning, except for a serious security problem as the Charter sets out. A name with an end date is never covered. Support for a key made by 2.x is not part of the promise (#103 R42)."

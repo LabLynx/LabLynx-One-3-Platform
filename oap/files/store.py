@@ -24,7 +24,7 @@ import tempfile
 from ..db import ident
 
 CHUNK = 1024 * 1024
-_REFERENCING = frozenset(("uploads", "exports", "site_assets", "packages"))     # tables whose sha256 column points at a blob
+_REFERENCING = frozenset(("uploads", "exports", "site_assets", "packages", "lab_welcome_files"))     # tables whose sha256 column points at a blob
 
 
 class TooLarge(Exception):
