@@ -4114,10 +4114,8 @@
   "summary": "The LabPortal requests you may see",
   "who": "a client: the requests of their own client teams; the lab's staff: every request of the lab's client teams (never another lab's)",
   "lock": "open",
-  "access": "none",
-  "audited": [
-   "Returns the lab's own index of requests, not records, so no access is recorded."
-  ],
+  "access": "list",
+  "audited": [],
   "params": "",
   "body": "",
   "response": "{role, total, limit, offset, requests: [{id, title, order_type, status, team, assignee, created_at, updated_at, due_on, released, needs_action}], summary: {needs_action_today, mine, open, by_status}}",
@@ -4146,10 +4144,8 @@
   "summary": "One LabPortal request",
   "who": "a client of the request's team; the lab's staff; anyone else gets 404",
   "lock": "open",
-  "access": "none",
-  "audited": [
-   "Returns the lab's index of a request, not a record, so no access is recorded."
-  ],
+  "access": "view",
+  "audited": [],
   "params": "",
   "body": "",
   "response": "{id, title, status, team, assignee, form, messages: [{id, from_staff, author, body, created_at}], results (staff always; a client once released), released_at}",

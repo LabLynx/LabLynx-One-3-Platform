@@ -5018,12 +5018,12 @@
   "codes": "200,400,401,403",
   "perm": "a client: the requests of their own client teams; the lab's staff: every request of the lab's client teams (never another lab's)",
   "probes": [],
-  "notes": "#157 step 3, R17. Query: lab, client, status, from, to, assignee (me, none or a person), needs_action, q, limit, offset. Returns the lab's own index of requests, not records, so no access is recorded.",
+  "notes": "#157 step 3, R17. Query: lab, client, status, from, to, assignee (me, none or a person), needs_action, q, limit, offset. Each request's record is named in the access log (R107).",
   "caps": [],
   "family": "X",
   "act_for": false,
   "lock": "open",
-  "access": "none"
+  "access": "list"
  },
  {
   "id": "X-183",
@@ -5054,12 +5054,12 @@
   "codes": "200,401,403,404",
   "perm": "a client of the request's team; the lab's staff; anyone else gets 404",
   "probes": [],
-  "notes": "#157 step 3, R17. Returns the lab's index of a request, not a record, so no access is recorded.",
+  "notes": "#157 step 3, R17. The request's record is named in the access log (R107), for a client and for staff.",
   "caps": [],
   "family": "X",
   "act_for": false,
   "lock": "open",
-  "access": "none"
+  "access": "view"
  },
  {
   "id": "X-185",
