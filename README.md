@@ -76,6 +76,7 @@ from the environment. The main ones:
 | `OAP_FILES_BACKEND` | Where uploaded files go: `disk` (the default) or `s3` |
 | `OAP_FILES_ROOT` | The folder for files on disk, e.g. `/var/lib/oap/files` |
 | `OAP_S3_ENDPOINT`, `OAP_S3_BUCKET`, `OAP_S3_REGION`, `OAP_S3_CREDENTIALS_FILE` | S3-compatible storage, when `OAP_FILES_BACKEND=s3` |
+| `OAP_S3_CREDENTIALS` | `instance` to use the server's AWS instance role (temporary keys from the instance metadata service, refreshed before they expire) instead of a key file. This is also the behavior when `OAP_S3_CREDENTIALS_FILE` is not set |
 | `OAP_API_KEY_PEPPER_FILE` | The pepper file API keys are hashed with (made by `init-pepper`) |
 | `OAP_SECRET_KEY_FILE` | The key stored secrets are sealed with (made by `init-secret-key`) |
 | `OAP_LOG_LEVEL` | `INFO` by default |

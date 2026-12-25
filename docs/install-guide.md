@@ -70,6 +70,21 @@ installation set up by hand is never changed, and the environment wins over the 
 
 Every change is in the audit log, made by the system and naming the setting.
 
+### Keeping uploaded files in S3
+
+Set `OAP_FILES_BACKEND=s3`, `OAP_S3_ENDPOINT` (for example `https://s3.us-east-2.amazonaws.com`, path-style), `OAP_S3_BUCKET`
+and `OAP_S3_REGION`. There are two ways to give the platform its credentials:
+
+* **A key file.** `OAP_S3_CREDENTIALS_FILE` names a file of two lines (access key id, secret; mode 0600).
+* **The server's AWS instance role, with no key at all.** Leave `OAP_S3_CREDENTIALS_FILE` unset, or set
+  `OAP_S3_CREDENTIALS=instance`. The platform asks the EC2 instance metadata service (IMDSv2) for the role's temporary
+  keys, signs each request with them and sends `X-Amz-Security-Token` as a signed header, and fetches fresh keys five
+  minutes before the old ones expire. If the metadata service can't be reached or the server has no role, file storage
+  stops with a message saying so (the message never holds a key). `OAP_S3_METADATA_ENDPOINT` changes the metadata address
+  and exists for tests only.
+
+Keys and tokens are never written to a log.
+
 ### The outside copy of the audit log
 
 Whoever owns the database can change it and its own checkpoints, so every audit checkpoint is also copied, once, to

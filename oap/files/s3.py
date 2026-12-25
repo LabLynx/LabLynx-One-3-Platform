@@ -13,20 +13,27 @@ location the disk store uses. Settings (process settings, read at start):
     OAP_S3_REGION=us-east-1
     OAP_S3_PREFIX=                     optional, e.g. "lablynx-one/"
     OAP_S3_CREDENTIALS_FILE=/etc/oap/s3.credentials    two lines: access key id, secret (mode 0600)
+    OAP_S3_CREDENTIALS=instance        use the server's AWS instance role instead of a key file (also the
+                                       behavior when OAP_S3_CREDENTIALS_FILE is not set). Temporary keys come
+                                       from the EC2 instance metadata service (IMDSv2), are sent with
+                                       X-Amz-Security-Token, and are fetched again 5 minutes before they expire.
+    OAP_S3_METADATA_ENDPOINT=http://169.254.169.254    optional; where the metadata service is (tests only)
     OAP_S3_VERIFY_TLS=1
 
 put() hashes while it spools the bytes to a temporary file, then sends them in one PUT whose
 x-amz-content-sha256 is that hash, so the store itself checks the bytes it received. An object is
 always written again, even when it exists, so its LastModified moves on and the orphan sweep's grace
-period protects bytes an upload is about to register. The keys are never logged.
+period protects bytes an upload is about to register. Keys and tokens are never logged.
 """
 import datetime as dt
 import hashlib
 import hmac
 import http.client
+import json
 import os
 import ssl
 import tempfile
+import threading
 from urllib.parse import quote, urlparse
 
 from .. import xmlsafe
@@ -36,13 +43,16 @@ _NS = "{http://s3.amazonaws.com/doc/2006-03-01/}"
 EMPTY_SHA = hashlib.sha256(b"").hexdigest()
 
 
-def sign_v4(access_key, secret_key, region, host_header, method, path, query, headers, payload_sha, now=None):
+def sign_v4(access_key, secret_key, region, host_header, method, path, query, headers, payload_sha, now=None,
+            session_token=None):
     """The headers of one request signed with AWS Signature Version 4 (the Authorization header added). Shared by the
     file store and the outside audit copy (oap/audit/outside.py), which keep their own keys and their own requests."""
     now = now or dt.datetime.now(dt.timezone.utc)
     amz, day = now.strftime("%Y%m%dT%H%M%SZ"), now.strftime("%Y%m%d")
     headers = dict(headers)
     headers.update({"host": host_header, "x-amz-date": amz, "x-amz-content-sha256": payload_sha})
+    if session_token:                       # temporary (instance role) keys: the token is a signed header
+        headers["x-amz-security-token"] = session_token
     names = sorted(k.lower() for k in headers)
     lower = {k.lower(): str(v).strip() for k, v in headers.items()}
     cq = "&".join("%s=%s" % (quote(k, safe="-_.~"), quote(v, safe="-_.~")) for k, v in sorted(query.items()))
@@ -73,6 +83,78 @@ def read_credentials(path):
     return lines[0], lines[1]
 
 
+class MetadataError(Exception):
+    """The instance metadata service could not give role credentials. The text never holds a key or token."""
+
+
+class InstanceRoleCredentials:
+    """Temporary keys for the server's AWS instance role, from the EC2 instance metadata service (IMDSv2).
+
+    get() returns (access key id, secret, session token). The keys are cached and fetched again REFRESH_EARLY
+    seconds before their Expiration; one lock keeps threads from fetching at once."""
+
+    REFRESH_EARLY = 300
+    RETRY_AFTER = 30            # when the service hands back keys already inside the early window
+
+    def __init__(self, endpoint="http://169.254.169.254", timeout=3, clock=None):
+        u = urlparse(endpoint)
+        if u.scheme != "http" or not u.hostname:
+            raise ValueError("OAP_S3_METADATA_ENDPOINT must be an http address")
+        self.host, self.port, self.timeout = u.hostname, u.port, timeout
+        self._clock = clock or (lambda: dt.datetime.now(dt.timezone.utc))
+        self._lock = threading.Lock()
+        self._creds = None
+        self._expires = None
+        self._refresh_at = None
+
+    def _call(self, method, path, headers):
+        conn = http.client.HTTPConnection(self.host, self.port, timeout=self.timeout)
+        try:
+            conn.request(method, path, headers=headers)
+            resp = conn.getresponse()
+            data = resp.read()
+        except (OSError, http.client.HTTPException) as ex:
+            raise MetadataError("the instance metadata service at %s:%s cannot be reached (%s); this server has no "
+                                "instance role, or set OAP_S3_CREDENTIALS_FILE" % (self.host, self.port or 80,
+                                                                                    type(ex).__name__))
+        finally:
+            conn.close()
+        if resp.status != 200:
+            raise MetadataError("the instance metadata service answered %d for %s" % (resp.status, path))
+        return data.decode("utf-8")
+
+    def _fetch(self):
+        token = self._call("PUT", "/latest/api/token", {"X-aws-ec2-metadata-token-ttl-seconds": "21600"}).strip()
+        auth = {"X-aws-ec2-metadata-token": token}
+        base = "/latest/meta-data/iam/security-credentials/"
+        roles = self._call("GET", base, auth).split()
+        if not roles:
+            raise MetadataError("this server has no instance role (the metadata service lists none)")
+        try:
+            doc = json.loads(self._call("GET", base + roles[0], auth))
+            ak, sk, tok = doc["AccessKeyId"], doc["SecretAccessKey"], doc["Token"]
+            exp = dt.datetime.fromisoformat(doc["Expiration"].replace("Z", "+00:00"))
+        except (ValueError, KeyError, TypeError):
+            raise MetadataError("the instance metadata service gave credentials in an unexpected form")
+        if exp.tzinfo is None:
+            exp = exp.replace(tzinfo=dt.timezone.utc)
+        return (ak, sk, tok), exp
+
+    def get(self):
+        with self._lock:
+            now = self._clock()
+            if self._creds is None or now >= self._refresh_at:
+                try:
+                    self._creds, self._expires = self._fetch()
+                except MetadataError:
+                    if self._creds is not None and now < self._expires:
+                        return self._creds           # keep the still-valid keys; try again on the next call
+                    raise
+                early = self._expires - dt.timedelta(seconds=self.REFRESH_EARLY)
+                self._refresh_at = early if early > now else now + dt.timedelta(seconds=self.RETRY_AFTER)
+            return self._creds
+
+
 class _Body:
     """A GET's body as a binary file object; closes its connection when closed."""
 
@@ -98,8 +180,8 @@ class _Body:
 class S3Store:
     backend = "s3"
 
-    def __init__(self, endpoint, bucket, region, access_key, secret_key, prefix="", verify_tls=True,
-                 spool_dir=None, timeout=60):
+    def __init__(self, endpoint, bucket, region, access_key=None, secret_key=None, prefix="", verify_tls=True,
+                 spool_dir=None, timeout=60, credentials=None):
         u = urlparse(endpoint)
         if u.scheme not in ("http", "https") or not u.hostname:
             raise ValueError("OAP_S3_ENDPOINT must be an http(s) address")
@@ -111,6 +193,9 @@ class S3Store:
         self.base_path = (u.path or "").rstrip("/")
         self.bucket, self.region, self.prefix = bucket, region, prefix or ""
         self._ak, self._sk = access_key, secret_key
+        self._provider = credentials            # an InstanceRoleCredentials, or None for the static key
+        if credentials is None and not (access_key and secret_key):
+            raise ValueError("the S3 store needs a key pair or an instance role")
         self.verify_tls = verify_tls
         self.spool_dir = spool_dir
         self.timeout = timeout
@@ -136,6 +221,10 @@ class S3Store:
         return p
 
     def _sign(self, method, path, query, headers, payload_sha):
+        if self._provider is not None:
+            ak, sk, token = self._provider.get()
+            return sign_v4(ak, sk, self.region, self._hostheader(), method, path, query, headers, payload_sha,
+                           session_token=token)
         return sign_v4(self._ak, self._sk, self.region, self._hostheader(), method, path, query, headers, payload_sha)
 
     def _request(self, method, key=None, query=None, body=None, payload_sha=EMPTY_SHA, headers=None, stream=False):
@@ -264,13 +353,22 @@ class S3Store:
 
 def from_settings(cfg):
     e = cfg.extra or {}
-    need = ("OAP_S3_ENDPOINT", "OAP_S3_BUCKET", "OAP_S3_CREDENTIALS_FILE")
+    mode = (e.get("OAP_S3_CREDENTIALS") or "").strip().lower()
+    if mode not in ("", "instance", "file"):
+        raise ValueError("OAP_S3_CREDENTIALS is instance or file")
+    use_role = mode == "instance" or (mode == "" and not e.get("OAP_S3_CREDENTIALS_FILE"))
+    need = ("OAP_S3_ENDPOINT", "OAP_S3_BUCKET") + (() if use_role else ("OAP_S3_CREDENTIALS_FILE",))
     missing = [k for k in need if not e.get(k)]
     if missing:
-        raise ValueError("OAP_FILES_BACKEND=s3 needs %s" % ", ".join(missing))
-    ak, sk = read_credentials(e["OAP_S3_CREDENTIALS_FILE"])
+        raise ValueError("OAP_FILES_BACKEND=s3 needs %s (or OAP_S3_CREDENTIALS=instance for the server's AWS role)"
+                         % ", ".join(missing))
+    ak = sk = provider = None
+    if use_role:
+        provider = InstanceRoleCredentials(e.get("OAP_S3_METADATA_ENDPOINT") or "http://169.254.169.254")
+    else:
+        ak, sk = read_credentials(e["OAP_S3_CREDENTIALS_FILE"])
     spool = os.path.join(cfg.files_root, "tmp")
     os.makedirs(spool, exist_ok=True)
     return S3Store(e["OAP_S3_ENDPOINT"], e["OAP_S3_BUCKET"], e.get("OAP_S3_REGION") or "us-east-1", ak, sk,
                    prefix=e.get("OAP_S3_PREFIX") or "", verify_tls=str(e.get("OAP_S3_VERIFY_TLS", "1")) != "0",
-                   spool_dir=spool)
+                   spool_dir=spool, credentials=provider)
