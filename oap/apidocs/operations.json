@@ -4351,6 +4351,36 @@
   "codes": "200,401,403"
  },
  {
+  "id": "X-198",
+  "family": "X",
+  "method": "POST",
+  "path": "/api/v2/oap/labportal/requests/{req}/files",
+  "summary": "Attach a file to a request",
+  "who": "a client of the request's team; the lab's staff; anyone else gets 404",
+  "lock": "locked",
+  "access": "none",
+  "audited": [],
+  "params": "",
+  "body": "multipart: file, comment",
+  "response": "201 with Location of the file",
+  "codes": "201,400,401,403,404,409,413,415"
+ },
+ {
+  "id": "X-199",
+  "family": "X",
+  "method": "GET",
+  "path": "/api/v2/oap/labportal/requests/{req}/files/{file_id}",
+  "summary": "Download a file of a request",
+  "who": "a client of the request's team; the lab's staff; anyone else gets 404",
+  "lock": "open",
+  "access": "download",
+  "audited": [],
+  "params": "",
+  "body": "",
+  "response": "the file's bytes, always as an attachment",
+  "codes": "200,401,404"
+ },
+ {
   "id": "WEB-17",
   "family": "WEB",
   "method": "GET",

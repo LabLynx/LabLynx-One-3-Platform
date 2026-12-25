@@ -170,6 +170,11 @@ ROUTES = {
         "/api/v2/oap/labs/{lab}/labportal/clients", "/api/v2/oap/labportal/requests", "/api/v2/oap/labportal/requests/{req}",
         "/api/v2/oap/labs/{lab}/welcome", "/api/v2/oap/labs/{lab}/welcome/preview", "/api/v2/oap/labs/{lab}/welcome/files/{file}",
         "/api/v2/oap/welcome-reviews")},   # #157 step 4: a lab's Welcome page holds no record (its files are the lab's own, not a team's)   # #157 step 3: LabPortal's index of requests holds no record       # #152 R3, R4: app lists; a team's invitations; #157 R8: labs
+    # #157 step 3 (D.5796 item 4): a request is a record in the client team, so reading the list, one request with its form, or
+    # one of its files names that record, for a client and for the lab's staff alike
+    "GET /api/v2/oap/labportal/requests": ("list", "set"),
+    "GET /api/v2/oap/labportal/requests/{req}": ("view", "set"),
+    "GET /api/v2/oap/labportal/requests/{req}/files/{file_id}": ("download", "set"),
     "POST /api/v2/oap/teams/{team}/identifier-rule/preview": (NONE, None),
 }
 # Routes outside the API that answer no record and use no credential: the probes and sign-in pages.

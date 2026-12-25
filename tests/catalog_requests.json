@@ -2243,6 +2243,8 @@
   "X-197": "A lab's Welcome page is built and read by the account owner; covered by tests/unit/test_welcome_157.py, not yet in this table.",
   "WEB-17": "A lab's public Welcome page; covered by tests/unit/test_welcome_157.py, not yet in this table.",
   "WEB-18": "A lab's public Welcome page; covered by tests/unit/test_welcome_157.py, not yet in this table.",
-  "WEB-19": "A lab's public Welcome page; covered by tests/unit/test_welcome_157.py, not yet in this table."
+  "WEB-19": "A lab's public Welcome page; covered by tests/unit/test_welcome_157.py, not yet in this table.",
+  "X-198": "Files on a LabPortal request; covered by tests/unit/test_labportal_gaps_157.py, not yet in this table.",
+  "X-199": "Files on a LabPortal request; covered by tests/unit/test_labportal_gaps_157.py, not yet in this table."
  }
 }

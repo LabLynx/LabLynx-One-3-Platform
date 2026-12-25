@@ -3252,6 +3252,28 @@
    "response": "[{lab, name, web_name, close_to, asked_at}]"
   },
   {
+   "body": "multipart: file, comment",
+   "codes": "201,400,401,403,404,409,413,415",
+   "covered": true,
+   "id": "X-198",
+   "method": "POST",
+   "params": "",
+   "path": "/api/v2/oap/labportal/requests/{req}/files",
+   "reason": null,
+   "response": "201 with Location of the file"
+  },
+  {
+   "body": "",
+   "codes": "200,401,404",
+   "covered": true,
+   "id": "X-199",
+   "method": "GET",
+   "params": "",
+   "path": "/api/v2/oap/labportal/requests/{req}/files/{file_id}",
+   "reason": null,
+   "response": "the file's bytes, always as an attachment"
+  },
+  {
    "body": "",
    "codes": "200,308,404",
    "covered": true,
