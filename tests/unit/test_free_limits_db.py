@@ -193,9 +193,12 @@ def test_the_limit_settings_ship_with_stated_numbers_and_are_validated(client, w
         put(pool, name, None)
     c = client.get("/api/v2/config", headers=world.h("sys")).json()
     assert {n: c[n] for n in FL.NAMES} == {FL.ADDRESS_HOUR: "5", FL.ADDRESS_DAY: "20", FL.DOMAIN_HOUR: "0",
-                                           FL.DOMAIN_DAY: "0", FL.FREE_STORAGE: "1024", FL.FREE_AI: "off"}
+                                           FL.DOMAIN_DAY: "0", FL.FREE_STORAGE: "1024", FL.FREE_AI: "off",
+                                           FL.FREE_OWNER_STORAGE: "10240"}
     for body, words in (({FL.ADDRESS_HOUR: "lots"}, "whole number of sign-ups"),
                         ({FL.FREE_STORAGE: "0"}, "1 or more"),
+                        ({FL.FREE_OWNER_STORAGE: "0"}, "1 or more"),
+                        ({FL.FREE_OWNER_STORAGE: "ten"}, "whole number of megabytes"),
                         ({FL.FREE_AI: "2.00"}, "daily dollar cap"),
                         ({"team_storage_mb_999999999": "5"}, "names no team")):
         r = client.patch("/api/v2/config", json=body, headers=world.h("sys"))
@@ -211,36 +214,51 @@ def test_the_limit_settings_ship_with_stated_numbers_and_are_validated(client, w
 
 
 # ------------------------------------------------------------------------------------------ R18: starting limits
-def test_a_new_free_team_starts_with_1_gb_and_ai_off_and_a_site_change_moves_only_the_next(app, idp, client, world,
-                                                                                         pool, free_on):
+def test_a_new_free_team_draws_on_its_owners_10_gb_and_ai_off(app, idp, client, world, pool, free_on):
+    """John 2026-12-25 9:00 AM CST: 10 GB per team owner, shared by every team they own (free_owner_storage_mb)."""
     domain = new_domain("start")
     first = email_at(domain)
     b, r = sign_in_from(app, idp, first, new_address())
     assert r.status_code == 302, r.text
     _uid, t1 = team_of(pool, first)
     with pool.tx(readonly=True) as tx:
-        assert FL.storage_limit(tx, t1) == GB and FL.team_ai(tx, t1) == "off"
+        assert FL.storage_limit(tx, t1) == 10 * GB and FL.team_ai(tx, t1) == "off"
         made = tx.one("SELECT detail FROM oap.audit_events WHERE category = 'team.create' AND team_id = :t", t=t1)
-    assert made["detail"]["storage_mb"] == 1024 and made["detail"]["ai"] == "off"
+    assert made["detail"]["ai"] == "off"
     s = b.get("/api/v2/oap/session").json()                  # what the person is shown
-    assert s["limits"] == {"storage_limit_bytes": GB, "storage_limit": "1 GB", "storage_used_bytes": 0, "ai": "off"}
+    assert s["limits"] == {"storage_limit_bytes": 10 * GB, "storage_limit": "10 GB", "storage_used_bytes": 0,
+                           "storage_scope": "owner", "ai": "off"}
+    # the pool is one site setting: changing it changes every owner at once
+    try:
+        assert client.patch("/api/v2/config", json={FL.FREE_OWNER_STORAGE: "20480"},
+                            headers=world.h("sys")).status_code == 200
+        with pool.tx(readonly=True) as tx:
+            assert FL.storage_limit(tx, t1) == 20 * GB
+            assert FL.storage_limit(tx, world.teams["A"]) is None    # an Enterprise team has none
+    finally:
+        put(pool, FL.FREE_OWNER_STORAGE, None)
+    # a Free team with no owner keeps its own per-team setting
+    with pool.tx() as tx:
+        tx.run("UPDATE oap.memberships SET is_owner = false WHERE team_id = :t", t=t1)
+    try:
+        r = client.patch("/api/v2/config", json={"team_storage_mb_%d" % t1: "5120"}, headers=world.h("sys"))
+        assert r.status_code == 200, r.text
+        with pool.tx(readonly=True) as tx:
+            assert FL.storage(tx, t1)[0] == 5 * GB and FL.storage(tx, t1)[2] == "team"
+    finally:
+        with pool.tx() as tx:
+            tx.run("UPDATE oap.memberships SET is_owner = true WHERE team_id = :t AND is_admin", t=t1)
 
-    assert client.patch("/api/v2/config", json={FL.FREE_STORAGE: "2048"}, headers=world.h("sys")).status_code == 200
-    second = email_at(domain)
-    _b, r = sign_in_from(app, idp, second, new_address())
-    assert r.status_code == 302, r.text
-    _uid, t2 = team_of(pool, second)
-    with pool.tx(readonly=True) as tx:
-        assert FL.storage_limit(tx, t1) == GB                    # the earlier team keeps its 1 GB
-        assert FL.storage_limit(tx, t2) == 2 * GB and FL.team_ai(tx, t2) == "off"
-    # a site administrator changes one team by its own setting, and only that team
-    r = client.patch("/api/v2/config", json={"team_storage_mb_%d" % t1: "5120"}, headers=world.h("sys"))
-    assert r.status_code == 200, r.text
-    with pool.tx(readonly=True) as tx:
-        assert FL.storage_limit(tx, t1) == 5 * GB and FL.storage_limit(tx, t2) == 2 * GB
-        assert FL.storage_limit(tx, world.teams["A"]) is None    # an Enterprise team has none
-        assert tx.val("SELECT count(*) FROM oap.audit_events WHERE category = 'config.update' AND target = :n",
-                      n="team_storage_mb_%d" % t1) == 1
+
+def _second_owned_team(pool, uid, name):
+    """A second Free team owned by the same person (made the way sign-up makes one: a team, an owner membership and
+    the team's storage setting)."""
+    with pool.tx() as tx:
+        t = tx.val("INSERT INTO oap.teams (name) VALUES (:n) RETURNING id", n=name)
+        tx.run("INSERT INTO oap.memberships (user_id, team_id, is_admin, is_owner) VALUES (:u, :t, true, true)",
+               u=uid, t=t)
+        tx.run("INSERT INTO oap.site_config (name, value) VALUES (:n, '1024')", n="team_storage_mb_%d" % t)
+    return t
 
 
 # ------------------------------------------------------------------------------------------ R8: storage
@@ -279,8 +297,8 @@ def _counts(pool, team):
                        "AND team_id = :t", t=team))
 
 
-def test_a_team_filled_to_1_gb_refuses_the_next_upload_and_still_opens_everything(app, idp, client, cfg, pool,
-                                                                                  free_on):
+def test_an_owner_filled_to_10_gb_refuses_the_next_upload_and_still_opens_everything(app, idp, client, cfg, pool,
+                                                                                     free_on):
     e = email_at(new_domain("full"))
     _b, r = sign_in_from(app, idp, e, new_address())
     assert r.status_code == 302, r.text
@@ -291,10 +309,10 @@ def test_a_team_filled_to_1_gb_refuses_the_next_upload_and_still_opens_everythin
     r = _upload(client, h, one, data, "real.txt")
     assert r.status_code == 201, r.text
     real = int(r.headers["location"].rsplit("/", 1)[-1])
-    _plant(pool, real, GB - len(data) - 10)                   # 10 bytes left of the 1 GB
+    _plant(pool, real, 10 * GB - len(data) - 10)              # 10 bytes left of the owner's 10 GB
     assert _upload(client, h, two, b"0123456789", "fits.txt").status_code == 201       # exactly to the limit
     with pool.tx(readonly=True) as tx:
-        assert FL.storage_used(tx, team) == GB == FL.storage_limit(tx, team)
+        assert FL.storage_used(tx, team) == 10 * GB == FL.storage_limit(tx, team)
     before = _counts(pool, team)
     for target, payload, path in ((two, b"x", None), (one, data, None),
                                   (one, b"new version", "/api/v2/experiments/%d/uploads/%d" % (one, real))):
@@ -304,7 +322,7 @@ def test_a_team_filled_to_1_gb_refuses_the_next_upload_and_still_opens_everythin
         else:
             r = _upload(client, h, target, payload)
         assert r.status_code == 413, (r.status_code, r.text)
-        assert r.json()["message"] == FL.FULL % "1 GB", r.text
+        assert r.json()["message"] == FL.FULL_POOL % "10 GB", r.text
     assert _counts(pool, team) == before                     # nothing was added
     # every record and file still opens
     listed = client.get("/api/v2/experiments", headers=h).json()
@@ -318,18 +336,56 @@ def test_a_team_filled_to_1_gb_refuses_the_next_upload_and_still_opens_everythin
     assert client.patch("/api/v2/experiments/%d" % one, json={"body": "still writable"}, headers=h).status_code == 200
 
 
-def test_real_bytes_count_against_a_smaller_team_limit(app, idp, client, cfg, world, pool, free_on):
+def test_real_bytes_count_against_a_smaller_owner_pool(app, idp, client, cfg, world, pool, free_on):
     e = email_at(new_domain("small"))
     _b, r = sign_in_from(app, idp, e, new_address())
     uid, team = team_of(pool, e)
-    assert client.patch("/api/v2/config", json={"team_storage_mb_%d" % team: "1"},
-                        headers=world.h("sys")).status_code == 200
-    h = _owner_key(cfg, pool, uid, team)
-    eid = _record(client, h, "Small")
-    assert _upload(client, h, eid, os.urandom(600 * 1024), "a.bin").status_code == 201
-    r = _upload(client, h, eid, os.urandom(600 * 1024), "b.bin")
-    assert r.status_code == 413 and r.json()["message"] == FL.FULL % "1 MB", r.text
-    assert _upload(client, h, eid, os.urandom(300 * 1024), "c.bin").status_code == 201   # what fits still goes in
+    assert client.patch("/api/v2/config", json={FL.FREE_OWNER_STORAGE: "1"}, headers=world.h("sys")).status_code == 200
+    try:
+        h = _owner_key(cfg, pool, uid, team)
+        eid = _record(client, h, "Small")
+        assert _upload(client, h, eid, os.urandom(600 * 1024), "a.bin").status_code == 201
+        r = _upload(client, h, eid, os.urandom(600 * 1024), "b.bin")
+        assert r.status_code == 413 and r.json()["message"] == FL.FULL_POOL % "1 MB", r.text
+        assert _upload(client, h, eid, os.urandom(300 * 1024), "c.bin").status_code == 201   # what fits still goes in
+    finally:
+        put(pool, FL.FREE_OWNER_STORAGE, None)
+
+
+def test_one_pool_across_an_owners_teams_and_members_spend_the_owners(app, idp, client, cfg, world, pool, free_on):
+    """John 2026-12-25 9:00 AM CST: the owner's space covers every team they own and only those; a member's files in
+    the owner's team count against the owner, never against the member's own pool."""
+    owner_email, member_email = email_at(new_domain("pool-o")), email_at(new_domain("pool-m"))
+    sign_in_from(app, idp, owner_email, new_address())
+    sign_in_from(app, idp, member_email, new_address())
+    oid, t1 = team_of(pool, owner_email)
+    mid, mteam = team_of(pool, member_email)                 # the member's own Free team
+    t2 = _second_owned_team(pool, oid, "Pool second team %s" % uuid.uuid4().hex[:8])
+    with pool.tx() as tx:
+        tx.run("INSERT INTO oap.memberships (user_id, team_id, is_admin, is_owner) VALUES (:u, :t, false, false)",
+               u=mid, t=t1)
+    assert client.patch("/api/v2/config", json={FL.FREE_OWNER_STORAGE: "1"}, headers=world.h("sys")).status_code == 200
+    try:
+        ho1, ho2 = _owner_key(cfg, pool, oid, t1), _owner_key(cfg, pool, oid, t2)
+        hm1, hmown = _owner_key(cfg, pool, mid, t1), _owner_key(cfg, pool, mid, mteam)
+        e1, e2 = _record(client, ho1, "Owner team one"), _record(client, ho2, "Owner team two")
+        assert _upload(client, ho1, e1, os.urandom(400 * 1024), "o1.bin").status_code == 201
+        em1 = _record(client, hm1, "Member's record in the owner's team")
+        assert _upload(client, hm1, em1, os.urandom(400 * 1024), "m1.bin").status_code == 201  # the member, in t1
+        with pool.tx(readonly=True) as tx:
+            assert FL.storage_used(tx, t1) == FL.storage_used(tx, t2) == 800 * 1024      # one pool, both teams
+            assert FL.storage_used(tx, mteam) == 0                                       # not the member's
+        r = _upload(client, ho2, e2, os.urandom(400 * 1024), "o2.bin")                   # t2 shares t1's pool
+        assert r.status_code == 413 and r.json()["message"] == FL.FULL_POOL % "1 MB", r.text
+        r = _upload(client, hm1, em1, os.urandom(400 * 1024), "m2.bin")                  # the member is held too
+        assert r.status_code == 413, r.text
+        em = _record(client, hmown, "Member's own")                                      # the member's own pool
+        assert _upload(client, hmown, em, os.urandom(400 * 1024), "mine.bin").status_code == 201
+        plans = client.get("/api/v2/oap/team-apps", headers=world.h("sys_site")).json()["plans"]
+        assert plans[str(t1)]["storage_used_bytes"] == plans[str(t2)]["storage_used_bytes"] == 800 * 1024
+        assert plans[str(mteam)]["storage_used_bytes"] == 400 * 1024
+    finally:
+        put(pool, FL.FREE_OWNER_STORAGE, None)
 
 
 def test_an_enterprise_team_is_not_limited(client, world, pool, free_on):

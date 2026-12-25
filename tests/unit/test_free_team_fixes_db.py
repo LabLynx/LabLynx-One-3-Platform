@@ -97,8 +97,9 @@ def test_team_apps_names_a_free_teams_plan_and_storage_and_no_enterprise_team(ap
     got = b.get("/api/v2/oap/team-apps").json()["plans"]
     assert list(got) == [str(team)]                                    # their own team only
     plan = got[str(team)]
-    assert plan["plan"] == "Teams, Free" and plan["storage_limit"] == "1 GB"
-    assert plan["storage_limit_bytes"] == 1024 ** 3 and plan["storage_used_bytes"] == 0
+    assert plan["plan"] == "Teams, Free" and plan["storage_limit"] == "10 GB"      # the owner's pool (John 12-25)
+    assert plan["storage_limit_bytes"] == 10 * 1024 ** 3 and plan["storage_used_bytes"] == 0
+    assert plan["storage_scope"] == "owner"
     site = client.get("/api/v2/oap/team-apps", headers=world.h("sys_site")).json()["plans"]
     assert str(team) in site and all(str(t) not in site for t in world.teams.values())   # no Enterprise team is named
     assert client.get("/api/v2/oap/team-apps", headers=world.h("alice")).json()["plans"] == {}

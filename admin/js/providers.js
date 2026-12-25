@@ -43,8 +43,10 @@ async function newPeople() {
       hint: '0 (no limit) as shipped: each email address signs up only once, and a domain limit would refuse ordinary Gmail and Outlook sign-ups.' },
     { name: 'signup_limit_domain_day', label: 'Sign-ups per email domain, per day', kind: 'number',
       hint: '0 means no limit. Every refusal is in the audit log. Sign-ups by invitation are not counted.' },
-    { name: 'free_storage_mb', label: 'Storage a new Free team starts with (MB)', kind: 'number',
-      hint: '1024 is 1 GB. Changes only teams made after the change; one team is changed by its own setting team_storage_mb_<team id>.' },
+    { name: 'free_owner_storage_mb', label: 'Storage per Free team owner, shared by all the teams they own (MB)', kind: 'number',
+      hint: '10240 is 10 GB. Files any member adds count against the team\'s owner. Applies to every owner at once.' },
+    { name: 'free_storage_mb', label: 'Storage of a new Free team that has no owner (MB)', kind: 'number',
+      hint: '1024 is 1 GB. Used only by a Free team with no owner; one team is changed by its own setting team_storage_mb_<team id>.' },
     { name: 'free_ai', label: 'AI on a new Free team', kind: 'choice', choices: [['off', 'Off']],
       hint: 'Off is the only choice until a daily dollar cap is available.' },
   ]]];
