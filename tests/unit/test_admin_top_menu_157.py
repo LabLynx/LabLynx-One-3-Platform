@@ -19,6 +19,12 @@ ADMIN = os.path.join(ROOT, "admin")
 PROBE = os.path.join(ROOT, "tests", "admin_menu_probe.mjs")
 
 
+def _pw():
+    """The browser library: LABLYNX_PLAYWRIGHT names an index.mjs, or the playwright-core folder the Products run_all.py names."""
+    p = os.environ["LABLYNX_PLAYWRIGHT"]
+    return os.path.join(p, "index.mjs") if os.path.isdir(p) else p
+
+
 def _read(*p):
     with open(os.path.join(ADMIN, *p), encoding="utf-8") as fh:
         return fh.read()
@@ -36,7 +42,7 @@ def test_the_menu_is_a_top_menu_in_the_script_and_the_style():
 @pytest.mark.skipif(not (os.environ.get("LABLYNX_PLAYWRIGHT") and shutil.which("node")), reason="LABLYNX_PLAYWRIGHT (the browser library) and node are needed")
 def test_the_real_program_shows_a_top_menu_at_every_width():
     shots = os.environ.get("LABLYNX_SHOTS") or tempfile.mkdtemp(prefix="admin157-")
-    r = subprocess.run(["node", PROBE, os.environ["LABLYNX_PLAYWRIGHT"], ADMIN, shots], capture_output=True, text=True, timeout=300)
+    r = subprocess.run(["node", PROBE, _pw(), ADMIN, shots], capture_output=True, text=True, timeout=300)
     d = json.loads(r.stdout.strip().splitlines()[-1])
     assert d["errors"] == []
     v = d["views"]

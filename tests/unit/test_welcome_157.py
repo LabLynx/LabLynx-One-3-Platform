@@ -35,6 +35,12 @@ PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4
 PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
 
 
+def _pw():
+    """The browser library: LABLYNX_PLAYWRIGHT names an index.mjs, or the playwright-core folder the Products run_all.py names."""
+    p = os.environ["LABLYNX_PLAYWRIGHT"]
+    return os.path.join(p, "index.mjs") if os.path.isdir(p) else p
+
+
 def _big_png(w=640, h=260):
     """A real picture (a gradient), so a browser has something to draw."""
     import struct
@@ -415,7 +421,7 @@ def test_the_real_page_and_sign_in_screen_are_drawn_in_a_browser_desktop_and_pho
     with open(os.path.join(shots, "owner-preview.html"), "wb") as fh:      # the owner's preview of the draft, for the front end's picture of its editor
         fh.write(api(client, "get", "/labs/%d/welcome/preview" % lab_id, owner).content)
     probe = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "welcome_probe.mjs")
-    r = subprocess.run(["node", probe, os.environ["LABLYNX_PLAYWRIGHT"], str(dump), shots], capture_output=True, text=True, timeout=300)
+    r = subprocess.run(["node", probe, _pw(), str(dump), shots], capture_output=True, text=True, timeout=300)
     d = json.loads(r.stdout.strip().splitlines()[-1])
     assert d["errors"] == []
     v = d["views"]
