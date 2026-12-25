@@ -3059,10 +3059,10 @@
    "covered": true,
    "id": "X-180",
    "method": "PUT",
-   "params": "",
+   "params": "user: the person's id or email address",
    "path": "/api/v2/oap/labs/{lab}/labportal/staff/{user}",
    "reason": null,
-   "response": "{lab, staff: [user ids]}"
+   "response": "{lab, staff: [user ids], staff_people: [{id, email, name}]}"
   },
   {
    "body": "",
@@ -3070,10 +3070,10 @@
    "covered": true,
    "id": "X-181",
    "method": "DELETE",
-   "params": "",
+   "params": "user: the person's id or email address",
    "path": "/api/v2/oap/labs/{lab}/labportal/staff/{user}",
    "reason": null,
-   "response": "{lab, staff: [user ids]}"
+   "response": "{lab, staff: [user ids], staff_people: [{id, email, name}]}"
   },
   {
    "body": "",

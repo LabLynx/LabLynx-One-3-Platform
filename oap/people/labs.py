@@ -214,6 +214,8 @@ def _view(tx, lab, full=True):
         # the screen names a person by email (it has no use for a number); only the lab's own people read this view
         out["administrator_people"] = [{"id": r["user_id"], "email": r["email"],
                                        "name": " ".join(x for x in (r["firstname"], r["lastname"]) if x)} for r in admins]
+        from . import labportal as _lp                     # imported here: labportal.py imports this module
+        out["labportal"] = _lp.lab_state(tx, lab["id"])      # D.5798: the owner's screen shows LabPortal's state and staff
         out["former_web_names"] = [r["web_name"] for r in
                                    tx.all("SELECT web_name FROM oap.lab_web_names WHERE lab_id = :l AND NOT is_current "
                                           "ORDER BY since", l=lab["id"])]

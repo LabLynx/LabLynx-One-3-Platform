@@ -4086,9 +4086,9 @@
   "lock": "locked",
   "access": "none",
   "audited": [],
-  "params": "",
+  "params": "user: the person's id or email address",
   "body": "",
-  "response": "{lab, staff: [user ids]}",
+  "response": "{lab, staff: [user ids], staff_people: [{id, email, name}]}",
   "codes": "200,401,403,404"
  },
  {
@@ -4101,9 +4101,9 @@
   "lock": "locked",
   "access": "none",
   "audited": [],
-  "params": "",
+  "params": "user: the person's id or email address",
   "body": "",
-  "response": "{lab, staff: [user ids]}",
+  "response": "{lab, staff: [user ids], staff_people: [{id, email, name}]}",
   "codes": "200,401,403,404"
  },
  {

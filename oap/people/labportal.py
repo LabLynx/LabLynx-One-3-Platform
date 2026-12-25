@@ -246,9 +246,9 @@ def _lab_manager(tx, p, lab_id):
 
 def set_staff(tx, p, actor, lab_id, user, on):
     lab = _lab_manager(tx, p, lab_id)
-    u = int(user) if str(user).isdigit() and int(user) < 2 ** 31 else 0
-    if not tx.val("SELECT 1 FROM oap.users WHERE id = :u", u=u):
-        raise errors.not_found("No person with that id")
+    u = L.user_id_of(tx, user)                  # a person's id, or their email address (the owner's screen names people by email)
+    if not u:
+        raise errors.not_found("No person with that id or email")
     if on:
         tx.run("INSERT INTO oap.lab_staff (lab_id, user_id) VALUES (:l, :u) ON CONFLICT DO NOTHING", l=lab["id"], u=u)
         audit.write(tx, actor, "labportal.staff_add", target="user", new=u, detail={"lab": lab["id"]})
@@ -256,7 +256,22 @@ def set_staff(tx, p, actor, lab_id, user, on):
         tx.run("DELETE FROM oap.lab_staff WHERE lab_id = :l AND user_id = :u", l=lab["id"], u=u)
         audit.write(tx, actor, "labportal.staff_remove", target="user", old=u, detail={"lab": lab["id"]})
     return {"lab": lab["id"], "staff": [r["user_id"] for r in
-                                         tx.all("SELECT user_id FROM oap.lab_staff WHERE lab_id = :l ORDER BY user_id", l=lab["id"])]}
+                                         tx.all("SELECT user_id FROM oap.lab_staff WHERE lab_id = :l ORDER BY user_id", l=lab["id"])],
+            "staff_people": staff_people(tx, lab["id"])}
+
+
+def staff_people(tx, lab_id):
+    """The lab's LabPortal staff as people (id, email, name): what the owner's screen lists. Only the lab's own people read it."""
+    return [{"id": r["id"], "email": r["email"], "name": " ".join(x for x in (r["firstname"], r["lastname"]) if x)} for r in
+            tx.all("SELECT u.id, u.email, u.firstname, u.lastname FROM oap.lab_staff s JOIN oap.users u ON u.id = s.user_id "
+                   "WHERE s.lab_id = :l ORDER BY lower(u.email), u.id", l=lab_id)]
+
+
+def lab_state(tx, lab_id):
+    """What the owner's screen shows about LabPortal for a lab: whether it is on (and how), and its staff."""
+    e = lookup(tx, lab_id)
+    state = "live" if e["held"] and not e["trial"] else "trial" if e["held"] else "lapsed" if e["granted_at"] else "not_purchased"
+    return {"state": state, "source": e["source"], "until": e["until"], "staff_people": staff_people(tx, lab_id)}
 
 
 def create_client_team(tx, p, actor, lab_id, body, cfg=None):
