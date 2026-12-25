@@ -70,7 +70,7 @@ OAP_NAMES = frozenset(("read_only", "allow_purge", "write_policy_note", "s3_acce
                        "upload_max_size", "mail_subject_prefix", "api_key_max_days", "calculated_fields",
                        "calculated_fields_off_teams", "draft_retention_days", "ts_require_trusted", "correction_approvers",
                        "team_isolation", "free_signup", "free_signup_test_addresses", "free_signup_apps", "invite_expiry_days",
-                       "contact_sales_url") + freelimits.NAMES)
+                       "contact_sales_url", "mail_reply_to") + freelimits.NAMES)
 FREE_SIGNUP_POSITIONS = ("off", "test", "on")
 WHOLE_NUMBERS = frozenset(("api_key_max_days", "draft_retention_days", "invite_expiry_days"))
 NAMES = ELAB_NAMES | OAP_NAMES
@@ -78,7 +78,7 @@ SECRETS = frozenset(("smtp_password", "ldap_password", "dspace_password", "ts_pa
                      "s3_access_key", "s3_secret_key"))
 # Not settable through the API: the schema version is LabLynx OAP's own (only migrations change it).
 READ_ONLY_NAMES = frozenset(("schema",))
-DEFAULTS = {**freelimits.DEFAULTS, "invite_expiry_days": "14", "contact_sales_url": "", "free_signup": "off", "free_signup_test_addresses": "", "free_signup_apps": "", "team_isolation": "1", "correction_approvers": "sysadmin", "ts_require_trusted": "0", "draft_retention_days": "0", "calculated_fields": "1", "calculated_fields_off_teams": "", "read_only": "0", "autologout_time": "15", "cookie_validity_time": "720", "allow_purge": "0", "api_key_max_days": "365", "min_delta_revisions": "100", "max_revisions": "10",
+DEFAULTS = {**freelimits.DEFAULTS, "invite_expiry_days": "14", "mail_reply_to": "", "contact_sales_url": "", "free_signup": "off", "free_signup_test_addresses": "", "free_signup_apps": "", "team_isolation": "1", "correction_approvers": "sysadmin", "ts_require_trusted": "0", "draft_retention_days": "0", "calculated_fields": "1", "calculated_fields_off_teams": "", "read_only": "0", "autologout_time": "15", "cookie_validity_time": "720", "allow_purge": "0", "api_key_max_days": "365", "min_delta_revisions": "100", "max_revisions": "10",
             "min_days_revisions": "23", "upload_max_size": str(100 * 1024 * 1024),
             "inventory_require_edit_rights": "0", "compounds_require_edit_rights": "0", "ts_hash": "sha256",  # Compatibility API setting names
             "smtp_port": "25", "min_password_length": "12", "admins_create_users_remote_dir": "0",
@@ -440,6 +440,16 @@ _EMAIL = re.compile(r"[A-Za-z0-9.!#$%&'*+/=^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]
                     r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+")
 
 
+def _reply_to(v):
+    """The Reply-To address on the site's outgoing mail (mail_reply_to; D.5781): one email address, or empty for none."""
+    w = str(v if v is not None else "").strip()
+    if not w:
+        return None
+    if len(w) > 254 or any(ch.isspace() or ord(ch) < 32 for ch in w) or not _EMAIL.fullmatch(w):
+        raise errors.bad("Incorrect value for mail_reply_to: give one email address, or leave it empty")
+    return w
+
+
 def _contact_sales(v):
     """An https address with a host and no spaces, or an email address (kept as mailto:name@domain, with no ?subject
     or other fields, so nothing can be added to the message); empty clears it."""
@@ -498,6 +508,8 @@ def patch_config(tx, p, actor, cfg, body):
         values["free_signup_apps"] = _free_apps(values["free_signup_apps"])
     if "contact_sales_url" in values:
         values["contact_sales_url"] = _contact_sales(values["contact_sales_url"])
+    if "mail_reply_to" in values:
+        values["mail_reply_to"] = _reply_to(values["mail_reply_to"])
     sealed = {}
     for k, v in values.items():
         if k in SECRETS and v not in (None, ""):

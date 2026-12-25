@@ -341,7 +341,8 @@ def test_info_answers_the_platforms_own_names(client, world):
 # --------------------------------------------------------------------------- the mail settings
 MAIL_SETTINGS = {"smtp_address": "mail.example.com", "smtp_port": "2525", "smtp_encryption": "tls",
                  "smtp_username": "sender", "smtp_verify_cert": "1", "mail_from": "site@example.com",
-                 "email_send_grouped": "1", "mail_subject_prefix": "[Site]"}
+                 "email_send_grouped": "1", "mail_subject_prefix": "[Site]",
+                 "mail_reply_to": "no-reply@example.com"}
 
 
 def test_every_mail_setting_can_be_set_through_the_config_routes(client, world, pool):

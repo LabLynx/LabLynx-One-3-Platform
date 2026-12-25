@@ -4,7 +4,8 @@
 
 Settings carry the names the mirror's configuration uses: smtp_address, smtp_port,
 smtp_encryption ('ssl' implicit TLS, 'tls' STARTTLS, '' or 'none' plain), smtp_username,
-smtp_password (a SECRET: sealed, never returned), smtp_verify_cert, mail_from.
+smtp_password (a SECRET: sealed, never returned), smtp_verify_cert, mail_from, mail_reply_to (the Reply-To
+address, empty for none).
 
 The password is read only as the sealed secret (oap/people/config.py: AES-256-GCM under the
 key file) and only for LabLynx OAP's own sending. A password stored in clear text, or one that cannot
@@ -20,7 +21,7 @@ import ssl
 from . import connections, outbound, settings as settings_mod
 
 NAMES = ("smtp_address", "smtp_port", "smtp_encryption", "smtp_username", "smtp_verify_cert", "mail_from",
-         "email_send_grouped", "mail_subject_prefix")
+         "email_send_grouped", "mail_subject_prefix", "mail_reply_to")
 SECRET_NAMES = ("smtp_password",)
 TIMEOUT_S = 20
 TEST_FAILED = "Could not send email! Full error message has been logged."
@@ -66,7 +67,7 @@ def settings(tx, cfg=None):
         out = {"host": host, "port": port, "encryption": "", "username": "", "verify": True,
                 "mail_from": (v["mail_from"] or "").strip() or "notifications@localhost",
                 "grouped": str(v["email_send_grouped"] or "0") in ("1", "true"),
-                "prefix": (v["mail_subject_prefix"] or "").strip(), "password": None, "catcher": True}
+                "prefix": (v["mail_subject_prefix"] or "").strip(), "reply_to": (v["mail_reply_to"] or "").strip(), "password": None, "catcher": True}
         _release_rule(out, connections.is_release(cfg))
         return out
     if not (v["smtp_address"] or "").strip():
@@ -98,7 +99,7 @@ def settings(tx, cfg=None):
             "verify": str(v["smtp_verify_cert"] if v["smtp_verify_cert"] is not None else "1") not in ("0", "false"),
             "mail_from": (v["mail_from"] or "").strip() or "notifications@localhost",
             "grouped": str(v["email_send_grouped"] or "0") in ("1", "true"),
-            "prefix": (v["mail_subject_prefix"] or "").strip(), "password": password or None}
+            "prefix": (v["mail_subject_prefix"] or "").strip(), "reply_to": (v["mail_reply_to"] or "").strip(), "password": password or None}
     _release_rule(out, connections.is_release(cfg) if cfg is not None else None)
     return out
 
@@ -115,6 +116,8 @@ def build(cfg, to, subject, text, html=None):
     m = email.message.EmailMessage()
     m["From"] = cfg["mail_from"]
     m["To"] = to
+    if cfg.get("reply_to") and valid_address(cfg["reply_to"]):
+        m["Reply-To"] = cfg["reply_to"]
     m["Subject"] = subject
     m["Date"] = email.utils.formatdate(localtime=False)
     m["Message-ID"] = email.utils.make_msgid(domain=cfg["mail_from"].split("@")[-1] or "localhost")
