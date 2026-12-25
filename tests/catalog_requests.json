@@ -2217,6 +2217,19 @@
   "X-171": "A lab is made, changed and read by the account owner; covered by tests/unit/test_labs_157.py, not yet in this table.",
   "X-172": "A lab is made, changed and read by the account owner; covered by tests/unit/test_labs_157.py, not yet in this table.",
   "X-173": "A lab is made, changed and read by the account owner; covered by tests/unit/test_labs_157.py, not yet in this table.",
-  "X-174": "A lab is made, changed and read by the account owner; covered by tests/unit/test_labs_157.py, not yet in this table."
+  "X-174": "A lab is made, changed and read by the account owner; covered by tests/unit/test_labs_157.py, not yet in this table.",
+  "X-175": "LabPortal is made, changed and read by clients and staff of a lab; covered by tests/unit/test_labportal_157.py, not yet in this table.",
+  "X-176": "LabPortal is made, changed and read by clients and staff of a lab; covered by tests/unit/test_labportal_157.py, not yet in this table.",
+  "X-177": "LabPortal is made, changed and read by clients and staff of a lab; covered by tests/unit/test_labportal_157.py, not yet in this table.",
+  "X-178": "LabPortal is made, changed and read by clients and staff of a lab; covered by tests/unit/test_labportal_157.py, not yet in this table.",
+  "X-179": "LabPortal is made, changed and read by clients and staff of a lab; covered by tests/unit/test_labportal_157.py, not yet in this table.",
+  "X-180": "LabPortal is made, changed and read by clients and staff of a lab; covered by tests/unit/test_labportal_157.py, not yet in this table.",
+  "X-181": "LabPortal is made, changed and read by clients and staff of a lab; covered by tests/unit/test_labportal_157.py, not yet in this table.",
+  "X-182": "LabPortal is made, changed and read by clients and staff of a lab; covered by tests/unit/test_labportal_157.py, not yet in this table.",
+  "X-183": "LabPortal is made, changed and read by clients and staff of a lab; covered by tests/unit/test_labportal_157.py, not yet in this table.",
+  "X-184": "LabPortal is made, changed and read by clients and staff of a lab; covered by tests/unit/test_labportal_157.py, not yet in this table.",
+  "X-185": "LabPortal is made, changed and read by clients and staff of a lab; covered by tests/unit/test_labportal_157.py, not yet in this table.",
+  "X-186": "LabPortal is made, changed and read by clients and staff of a lab; covered by tests/unit/test_labportal_157.py, not yet in this table.",
+  "X-187": "LabPortal is made, changed and read by clients and staff of a lab; covered by tests/unit/test_labportal_157.py, not yet in this table."
  }
 }

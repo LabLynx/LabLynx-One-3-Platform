@@ -2997,6 +2997,149 @@
    "path": "/api/v2/oap/labs/carry-over",
    "reason": null,
    "response": "{made: [...], kept: [...], skipped: [...]}"
+  },
+  {
+   "body": "source (sales or site_admin), trial, until",
+   "codes": "200,400,401,403,404",
+   "covered": true,
+   "id": "X-175",
+   "method": "PUT",
+   "params": "",
+   "path": "/api/v2/oap/labs/{lab}/labportal",
+   "reason": null,
+   "response": "{lab, app, held, source, trial, until, granted_at}"
+  },
+  {
+   "body": "",
+   "codes": "200,401,403,404",
+   "covered": true,
+   "id": "X-176",
+   "method": "DELETE",
+   "params": "",
+   "path": "/api/v2/oap/labs/{lab}/labportal",
+   "reason": null,
+   "response": "{lab, app, held, source, trial, until, granted_at}"
+  },
+  {
+   "body": "",
+   "codes": "200,400,401,403",
+   "covered": true,
+   "id": "X-177",
+   "method": "GET",
+   "params": "",
+   "path": "/api/v2/oap/labs/{lab}/labportal/clients",
+   "reason": null,
+   "response": "{total, limit, offset, clients: [{id, name, people, open}]}"
+  },
+  {
+   "body": "name, emails",
+   "codes": "201,400,401,403,404",
+   "covered": true,
+   "id": "X-178",
+   "method": "POST",
+   "params": "",
+   "path": "/api/v2/oap/labs/{lab}/labportal/clients",
+   "reason": null,
+   "response": "{team, name, lab, invitations}"
+  },
+  {
+   "body": "emails",
+   "codes": "200,400,401,403,404,409",
+   "covered": true,
+   "id": "X-179",
+   "method": "POST",
+   "params": "",
+   "path": "/api/v2/oap/labs/{lab}/labportal/clients/{team}/invitations",
+   "reason": null,
+   "response": "{team, sent, results: [{email, result}]}"
+  },
+  {
+   "body": "",
+   "codes": "200,401,403,404",
+   "covered": true,
+   "id": "X-180",
+   "method": "PUT",
+   "params": "",
+   "path": "/api/v2/oap/labs/{lab}/labportal/staff/{user}",
+   "reason": null,
+   "response": "{lab, staff: [user ids]}"
+  },
+  {
+   "body": "",
+   "codes": "200,401,403,404",
+   "covered": true,
+   "id": "X-181",
+   "method": "DELETE",
+   "params": "",
+   "path": "/api/v2/oap/labs/{lab}/labportal/staff/{user}",
+   "reason": null,
+   "response": "{lab, staff: [user ids]}"
+  },
+  {
+   "body": "",
+   "codes": "200,400,401,403",
+   "covered": true,
+   "id": "X-182",
+   "method": "GET",
+   "params": "",
+   "path": "/api/v2/oap/labportal/requests",
+   "reason": null,
+   "response": "{role, total, limit, offset, requests: [{id, title, order_type, status, team, assignee, created_at, updated_at, due_on, released, needs_action}], summary: {needs_action_today, mine, open, by_status}}"
+  },
+  {
+   "body": "title, order_type, form, due_on",
+   "codes": "201,400,401,403",
+   "covered": true,
+   "id": "X-183",
+   "method": "POST",
+   "params": "",
+   "path": "/api/v2/oap/labportal/requests",
+   "reason": null,
+   "response": "the request, as the read returns it"
+  },
+  {
+   "body": "",
+   "codes": "200,401,403,404",
+   "covered": true,
+   "id": "X-184",
+   "method": "GET",
+   "params": "",
+   "path": "/api/v2/oap/labportal/requests/{req}",
+   "reason": null,
+   "response": "{id, title, status, team, assignee, form, messages: [{id, from_staff, author, body, created_at}], results (staff always; a client once released), released_at}"
+  },
+  {
+   "body": "status, assignee, due_on",
+   "codes": "200,400,401,403,404",
+   "covered": true,
+   "id": "X-185",
+   "method": "PATCH",
+   "params": "",
+   "path": "/api/v2/oap/labportal/requests/{req}",
+   "reason": null,
+   "response": "the request, as the read returns it"
+  },
+  {
+   "body": "body",
+   "codes": "200,400,401,403,404",
+   "covered": true,
+   "id": "X-186",
+   "method": "POST",
+   "params": "",
+   "path": "/api/v2/oap/labportal/requests/{req}/messages",
+   "reason": null,
+   "response": "the request, as the read returns it"
+  },
+  {
+   "body": "results: [{name, value, unit}]",
+   "codes": "200,400,401,403,404,409",
+   "covered": true,
+   "id": "X-187",
+   "method": "POST",
+   "params": "",
+   "path": "/api/v2/oap/labportal/requests/{req}/release",
+   "reason": null,
+   "response": "the request, as the read returns it"
   }
  ],
  "rule": "Every covered route keeps its documented inputs and answers in every 1.x release. Later 1.x releases may add optional inputs and answer fields; nothing covered is removed, renamed or given another meaning, except for a serious security problem as the Charter sets out. A name with an end date is never covered. Support for a key made by 2.x is not part of the promise (#103 R42)."

@@ -168,11 +168,17 @@ def _email_text(cfg, team_name, inviter, link, days):
             "this invitation, you can ignore this email." % (inviter, team_name, link, days))
 
 
-def send(tx, p, actor, cfg, team, body):
+def send(tx, p, actor, cfg, team, body, by_lab=False):
     """Invite each address in body["emails"] (a list, or one string with addresses separated by commas, spaces or
-    lines) to the team. Answers one result per address: sent, already a member, or not an email address."""
+    lines) to the team. Answers one result per address: sent, already a member, or not an email address.
+    by_lab: the caller is the team's lab (people/labportal.py has already checked the person manages that lab and that the team
+    is its client team), so the team-admin check does not apply (#157 R15)."""
     team_id, team_name = _team(tx, team)
-    _check(tx, p, team_id)
+    if by_lab:
+        if not p.can_write:
+            raise errors.forbidden("This API key is read-only.")
+    else:
+        _check(tx, p, team_id)
     if tx.val("SELECT 1 FROM oap.team_archives WHERE team_id = :t AND restored_at IS NULL", t=team_id):
         raise errors.OAPError(409, "This team is archived, so nobody can be invited to it.")
     raw =(body or {}).get("emails") if isinstance(body, dict) else None

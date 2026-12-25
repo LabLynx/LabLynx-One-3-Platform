@@ -166,7 +166,8 @@ ROUTES = {
         "/api/v2/todolist", "/api/v2/users", "/api/v2/users/me/notifications", "/api/v2/users/me/sig_keys", "/api/v2/oap/users/{user}/sessions",
         "/api/v2/users/{user}", "/api/v2/openapi.json",
         "/api/v2/oap/team-apps", "/api/v2/teams/{team}/invitations",
-        "/api/v2/oap/labs", "/api/v2/oap/labs/{lab}")},       # #152 R3, R4: app lists; a team's invitations; #157 R8: labs
+        "/api/v2/oap/labs", "/api/v2/oap/labs/{lab}",
+        "/api/v2/oap/labs/{lab}/labportal/clients", "/api/v2/oap/labportal/requests", "/api/v2/oap/labportal/requests/{req}")},   # #157 step 3: LabPortal's index of requests holds no record       # #152 R3, R4: app lists; a team's invitations; #157 R8: labs
     "POST /api/v2/oap/teams/{team}/identifier-rule/preview": (NONE, None),
 }
 # Routes outside the API that answer no record and use no credential: the probes and sign-in pages.

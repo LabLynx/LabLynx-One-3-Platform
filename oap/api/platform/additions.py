@@ -24,6 +24,7 @@ from ...auth import handoff, saml, sessions, signup
 from .. import old_names, sso
 from ...people import freelimits
 from ...people import labs as labs_mod
+from ...people import labportal as labportal_mod
 from ...people import me as me_svc
 from ...people import service as people_svc
 from ...people import site as site_svc
@@ -367,6 +368,8 @@ def _session_answer(tx, request, p, cookie):
             # shows lab headings only when the person's teams span more than one); the current team's lab carries the branding (R13)
             "teams": labs_mod.session_teams(teams, owned, labs_of),
             "lab": labs_mod.lab_of(tx, p.team_id),
+            # #157 step 3: whether the person is a LabPortal client or staff (the app shows from this; the lab must hold LabPortal)
+            "labportal": labportal_mod.session_part(tx, p),
             "via": p.via, "expires_at": timefmt.out(s["expires_at"]) if s else None,
             "expires_in": sessions.expires_in(s["expires_at"]) if s else None,
             "csrf_token": sessions.csrf_token_for(request.app.state.pepper(), cookie) if s else None,

@@ -162,11 +162,11 @@ def test_lab_apps_narrow_the_teams_menu_and_a_lab_administrator_manages_only_the
     o, adm, other = make("p1", teams=2), make("p2", teams=1), make("p3", teams=1)
     lid = lab(client, o, "Apps Lab %s" % RUN, teams=o.teams).json()["id"]
     other_lab = lab(client, other, "Other Lab %s" % RUN, teams=other.teams).json()["id"]
-    assert client.patch("/api/v2/oap/labs/%d" % lid, json={"apps": ["notebook", "stability"]}, headers=o.h).status_code == 200
+    assert client.patch("/api/v2/oap/labs/%d" % lid, json={"apps": ["app-one", "app-two"]}, headers=o.h).status_code == 200
     with pool.tx() as tx:
         from oap.auth import signup
-        assert signup.team_apps(tx, o.teams[0]) == ["notebook", "stability"]
-        assert signup.all_team_apps(tx)[o.teams[1]] == ["notebook", "stability"]
+        assert signup.team_apps(tx, o.teams[0]) == ["app-one", "app-two"]
+        assert signup.all_team_apps(tx)[o.teams[1]] == ["app-one", "app-two"]
         assert signup.made_team(tx, o.id) is None                      # a lab's list never makes a team look like a Free one
     assert client.patch("/api/v2/oap/labs/%d" % lid, json={"apps": None}, headers=o.h).status_code == 200
     with pool.tx() as tx:

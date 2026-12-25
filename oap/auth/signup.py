@@ -161,7 +161,9 @@ def team_apps(tx, team_id):
         return None
     lab = tx.val("SELECT l.apps FROM oap.lab_teams lt JOIN oap.labs l ON l.id = lt.lab_id WHERE lt.team_id = :t",
                  t=int(team_id))
-    return _with_lab(own_apps(tx, team_id), lab)
+    apps = _with_lab(own_apps(tx, team_id), lab)
+    from ..people import labportal          # #157 step 3, R16: LabPortal is on only for a lab that holds it (one entitlement lookup)
+    return labportal.lab_apps_for(tx, team_id, apps)
 
 
 def made_team(tx, user_id):
@@ -185,7 +187,8 @@ def all_team_apps(tx):
     for r in tx.all("SELECT lt.team_id, l.apps FROM oap.lab_teams lt JOIN oap.labs l ON l.id = lt.lab_id "
                     "WHERE l.apps IS NOT NULL"):
         out[r["team_id"]] = _with_lab(out.get(r["team_id"]), r["apps"])
-    return out
+    from ..people import labportal
+    return {t: labportal.lab_apps_for(tx, t, a) for t, a in out.items()}
 
 
 def free_apps(tx):
@@ -210,8 +213,10 @@ def team(tx):
         return None
     if team_id <= 0:
         return None
+    # #157 R15: a lab's client team is joined by the lab's invitation only, never by a default or a sign-up
     return tx.val("SELECT t.id FROM oap.teams t WHERE t.id = :t AND NOT EXISTS (SELECT 1 FROM oap.team_archives a "
-                  "WHERE a.team_id = t.id AND a.restored_at IS NULL)", t=team_id)
+                  "WHERE a.team_id = t.id AND a.restored_at IS NULL) AND NOT EXISTS (SELECT 1 FROM oap.lab_teams c "
+                  "WHERE c.team_id = t.id AND c.is_client)", t=team_id)
 
 
 def _names(tx, login):

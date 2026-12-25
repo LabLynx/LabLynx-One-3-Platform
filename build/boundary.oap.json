@@ -260,6 +260,7 @@
     "oap/migrations/0045_store_sent.sql",
     "oap/migrations/0046_sealed_record_seal.sql",
     "oap/migrations/0047_labs.sql",
+    "oap/migrations/0048_labportal.sql",
     "oap/pagepolicy.py",
     "oap/people/handover.py",
     "oap/people/lastadmin.py",
@@ -274,10 +275,12 @@
     "oap/api/teamname.py",
     "oap/api/v2/invitations.py",
     "oap/api/v2/labs.py",
+    "oap/api/v2/labportal.py",
     "oap/auth/address.py",
     "oap/auth/provider_switch.py",
     "oap/people/freelimits.py",
     "oap/people/invitations.py",
+    "oap/people/labportal.py",
     "oap/people/labs.py"
    ],
    "copies": [
@@ -524,6 +527,7 @@
     "oap/migrations/0045_store_sent.sql",
     "oap/migrations/0046_sealed_record_seal.sql",
     "oap/migrations/0047_labs.sql",
+    "oap/migrations/0048_labportal.sql",
     "oap/pagepolicy.py",
     "oap/people/handover.py",
     "oap/people/lastadmin.py",
@@ -538,10 +542,12 @@
     "oap/api/teamname.py",
     "oap/api/v2/invitations.py",
     "oap/api/v2/labs.py",
+    "oap/api/v2/labportal.py",
     "oap/auth/address.py",
     "oap/auth/provider_switch.py",
     "oap/people/freelimits.py",
     "oap/people/invitations.py",
+    "oap/people/labportal.py",
     "oap/people/labs.py"
    ],
    "copies": [
