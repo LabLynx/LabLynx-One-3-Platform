@@ -45,7 +45,9 @@ NAMES = (ADDRESS_HOUR, ADDRESS_DAY, DOMAIN_HOUR, DOMAIN_DAY, FREE_STORAGE, FREE_
 WHOLE_NUMBERS = (ADDRESS_HOUR, ADDRESS_DAY, DOMAIN_HOUR, DOMAIN_DAY, FREE_STORAGE)
 DEFAULTS = {ADDRESS_HOUR: "5", ADDRESS_DAY: "20", DOMAIN_HOUR: "0", DOMAIN_DAY: "0", FREE_STORAGE: "1024",
             FREE_AI: "off"}
-PER_TEAM = re.compile(r"^(team_storage_mb_|team_ai_)[1-9][0-9]{0,9}$")
+TEAM_APPS = "team_apps_"         # D.5772: a site administrator widens (or clears) one team's app list; no team can
+PER_TEAM = re.compile(r"^(team_storage_mb_|team_ai_|team_apps_)[1-9][0-9]{0,9}$")
+_APP_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 MB = 1024 * 1024
 
 LIMITED = ("Too many sign-ups have come from your network or your email domain in a short time, so this account was "
@@ -76,9 +78,23 @@ def domain_of(email):
 # ------------------------------------------------------------------------------------------ settings
 def check_value(name, v):
     """The value to store for one of these settings (a whole number, or off), or errors.bad naming what is wrong."""
-    base = name if name in NAMES else (TEAM_STORAGE if name.startswith(TEAM_STORAGE) else TEAM_AI)
+    base = name if name in NAMES else (TEAM_STORAGE if name.startswith(TEAM_STORAGE) else
+                                       TEAM_APPS if name.startswith(TEAM_APPS) else TEAM_AI)
     if v is None:
         return None
+    if base == TEAM_APPS:
+        from ..auth import signup
+        out = []
+        for a in str(v).replace(",", " ").split():
+            a = signup.canon(a)
+            if not _APP_ID.match(a):
+                raise errors.bad("Incorrect value for %s: %s is not an app id" % (name, a[:64]))
+            if a not in out:
+                out.append(a)
+        if not out:
+            raise errors.bad("Incorrect value for %s: name at least one app id (send null to remove the list, which "
+                             "gives the team every app)" % name)
+        return ",".join(out)
     if base in WHOLE_NUMBERS or base == TEAM_STORAGE:
         s = str(v).strip()
         if not s.isdecimal():
@@ -184,3 +200,30 @@ def limits(tx, team_id):
     return {"storage_limit_bytes": lim, "storage_limit": _words(lim) if lim else None,
             "storage_used_bytes": storage_used(tx, team_id) if team_id is not None else 0,
             "ai": team_ai(tx, team_id)}
+
+
+# ------------------------------------------------------------------------------------------ the plan, for team admin
+PLAN_FREE = "Teams, Free"
+
+
+def all_plans(tx, team_ids=None):
+    """D.5773 (#152 R1, R8): {team id: {plan, storage_limit, storage_limit_bytes, storage_used_bytes}} for every team that
+    has a storage limit, which only a Free team has (an Enterprise team, and a team made before Free sign-up, has none and
+    is not named). team_ids narrows the answer to those teams. One grouped query reads every team's use."""
+    out = {}
+    for r in tx.all("SELECT name, value FROM oap.site_config WHERE name LIKE 'team\\_storage\\_mb\\_%' AND NOT is_secret"):
+        tail = r["name"][len(TEAM_STORAGE):]
+        if not tail.isdigit() or (team_ids is not None and int(tail) not in team_ids):
+            continue
+        try:
+            lim = int(str(r["value"]).strip()) * MB
+        except ValueError:
+            lim = int(DEFAULTS[FREE_STORAGE]) * MB
+        out[int(tail)] = {"plan": PLAN_FREE, "storage_limit_bytes": lim, "storage_limit": _words(lim),
+                          "storage_used_bytes": 0}
+    if out:
+        for r in tx.all("SELECT r.team_id AS t, coalesce(sum(u.size), 0) AS n FROM oap.uploads u JOIN oap.records r "
+                        "ON r.rid = u.rid WHERE u.state IN (1, 2) AND r.team_id = ANY(CAST(:ids AS int[])) GROUP BY r.team_id",
+                        ids=sorted(out)):
+            out[int(r["t"])]["storage_used_bytes"] = int(r["n"])
+    return out

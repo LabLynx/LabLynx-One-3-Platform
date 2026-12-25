@@ -36,7 +36,8 @@ TEAM_SYSADMIN_ONLY = frozenset(("visible", "orgid"))
 TEAM_NAME_MAX = 120
 NAME_BLANK = "The team name is blank. Type a name of 1 to %d characters." % TEAM_NAME_MAX
 NAME_LONG = "The team name is %%d characters long. A team name can be at most %d characters." % TEAM_NAME_MAX
-NAME_TAKEN = ("Another team is already named \"%s\" (capital letters do not count). Choose a different name.")
+# D.5776 (#152 R6): the refusal never says that another team has the name (a person must not learn which teams exist)
+NAME_TAKEN = "Choose a different name."
 NAME_NOT_YOURS = "Only the team's owner or an administrator of the team can rename it."
 NAME_LOCK = "SELECT pg_advisory_xact_lock(hashtext('oap.team.name'))"     # held to COMMIT: two renames never both win
 TEAM_COLUMNS = TEAM_BOOL | TEAM_TEXT | TEAM_INT
@@ -137,7 +138,7 @@ def check_team_name(tx, name, team_id=None):
         raise errors.bad(NAME_LONG % len(nv))
     tx.val(NAME_LOCK)
     if tx.val("SELECT 1 FROM oap.teams WHERE lower(name) = lower(:n) AND id IS DISTINCT FROM :t", n=nv, t=team_id):
-        raise errors.bad(NAME_TAKEN % nv)
+        raise errors.bad(NAME_TAKEN)
     return nv
 
 

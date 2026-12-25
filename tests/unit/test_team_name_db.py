@@ -249,13 +249,14 @@ def test_blank_too_long_and_taken_names_are_refused_plainly_and_change_nothing(a
     assert rename(_b2, other_team, "Shared Lab " + RUN).status_code == 200
     before = team_name(pool, team)
     for name, words in (("", A.NAME_BLANK), ("    ", A.NAME_BLANK), ("y" * 121, A.NAME_LONG % 121),
-                        ("shared lab " + RUN.upper(), A.NAME_TAKEN % ("shared lab " + RUN.upper())),
-                        ("  SHARED LAB " + RUN + " ", A.NAME_TAKEN % ("SHARED LAB " + RUN)),
-                        ("team " + "a", A.NAME_TAKEN % "team a")):
+                        ("shared lab " + RUN.upper(), A.NAME_TAKEN),
+                        ("  SHARED LAB " + RUN + " ", A.NAME_TAKEN),
+                        ("team " + "a", A.NAME_TAKEN)):
         r = rename(ob, team, name)
         assert r.status_code == 400 and r.json()["message"] == words, (name, r.text)
     assert team_name(pool, team) == before and renames(pool, team) == []
-    assert "capital letters do not count" in A.NAME_TAKEN and "at most 120 characters" in A.NAME_LONG % 121
+    assert "at most 120 characters" in A.NAME_LONG % 121
+    assert "already" not in A.NAME_TAKEN and "Another team" not in A.NAME_TAKEN      # D.5776: it never says a team has the name
     r = rename(ob, team, "z" * 120)                                # exactly 120 is allowed
     assert r.status_code == 200 and team_name(pool, team) == "z" * 120
     r = rename(ob, team, ("Z" * 120))                              # its own name in another case is not "taken"

@@ -422,11 +422,15 @@ def team_apps_read(c: Ctx = Depends(ctx)):
     with c.pool.tx(readonly=True) as tx:
         got = signup.all_team_apps(tx)
         ai = freelimits.all_team_ai(tx)
+        mine = None if (p.is_sysadmin or p.site_scope) else set(p.member_teams)
+        plans = freelimits.all_plans(tx, mine)
     if not (p.is_sysadmin or p.site_scope):
         got = {t: a for t, a in got.items() if t in p.member_teams}
         ai = {t: a for t, a in ai.items() if t in p.member_teams}
     # "ai": each team whose AI is set by its edition (#152 R9: off on a Free team); a team not named follows the site
-    return {"teams": {str(t): a for t, a in sorted(got.items())}, "ai": {str(t): a for t, a in sorted(ai.items())}}
+    # "plans": each Free team's plan name and storage limit and use (D.5773); an Enterprise team is not named
+    return {"teams": {str(t): a for t, a in sorted(got.items())}, "ai": {str(t): a for t, a in sorted(ai.items())},
+            "plans": {str(t): a for t, a in sorted(plans.items())}}
 
 
 @router.patch("/session", summary="Switch the session's current team")

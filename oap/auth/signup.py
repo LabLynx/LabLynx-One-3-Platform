@@ -108,10 +108,30 @@ def _new_team(tx, email):
         n += 1
         tail = " (%d)" % n
         name = base[:room - len(tail)] + tail
-    return tx.val("INSERT INTO oap.teams (name) VALUES (:n) RETURNING id", n=name), name
+    # D.5776 (#152 R6): a Free team is made not visible, so no other team's list offers it
+    return tx.val("INSERT INTO oap.teams (name, visible) VALUES (:n, false) RETURNING id", n=name), name
 
 
 APPS_PREFIX = "team_apps_"
+
+# D.5771: an app is named by its own application key (the key the application presents, such as the one its ticket
+# is asked for), lower case. The list is read the same however it was typed: trimmed, lower case, each once. The
+# release repository names no product built on the Platform (test_neutral_vocabulary), so the site setting
+# free_signup_apps must hold the application's own key, not a product word.
+
+
+def canon(app):
+    """An app id, trimmed and lower case."""
+    return str(app or "").strip().lower()
+
+
+def _split(raw):
+    out = []
+    for a in str(raw or "").replace(" ", ",").split(","):
+        a = canon(a)
+        if a and a not in out:
+            out.append(a)
+    return out
 
 
 def team_apps(tx, team_id):
@@ -122,7 +142,7 @@ def team_apps(tx, team_id):
     raw = tx.val("SELECT value FROM oap.site_config WHERE name = :n AND NOT is_secret", n=APPS_PREFIX + str(int(team_id)))
     if raw is None:
         return None
-    return [a.strip().lower() for a in str(raw).replace(" ", ",").split(",") if a.strip()]
+    return _split(raw)
 
 
 def made_team(tx, user_id):
@@ -141,25 +161,20 @@ def all_team_apps(tx):
     for r in tx.all("SELECT name, value FROM oap.site_config WHERE name LIKE 'team\\_apps\\_%' AND NOT is_secret"):
         tail = r["name"][len(APPS_PREFIX):]
         if tail.isdigit():
-            out[int(tail)] = [a.strip().lower() for a in str(r["value"] or "").replace(" ", ",").split(",") if a.strip()]
+            out[int(tail)] = _split(r["value"])
     return out
 
 
 def free_apps(tx):
     """The app ids a new Free sign-up team may use (the free_signup_apps setting), lower case, in order, each once."""
     raw = tx.val("SELECT value FROM oap.site_config WHERE name = :n AND NOT is_secret", n=FREE_APPS)
-    out = []
-    for a in str(raw or "").replace(" ", ",").split(","):
-        a = a.strip().lower()
-        if a and a not in out:
-            out.append(a)
-    return out
+    return _split(raw)
 
 
 def may_use(tx, team_id, app):
     """Whether the team may use this application: always when the site sets no list for the team."""
     apps = team_apps(tx, team_id)
-    return apps is None or str(app or "").strip().lower() in apps
+    return apps is None or canon(app) in apps
 
 
 def team(tx):
