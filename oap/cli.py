@@ -779,6 +779,8 @@ def main(argv=None):
     sub.add_parser("init-pepper")
     sub.add_parser("init-secret-key")
     sub.add_parser("accept-pepper")
+    cs = sub.add_parser("files-copy-to-s3")
+    cs.add_argument("--dry-run", action="store_true")
     sw = sub.add_parser("sweep-files")
     sw.add_argument("--dry-run", action="store_true")
     sw.add_argument("--grace-hours", type=float, default=24.0)
@@ -939,6 +941,16 @@ def main(argv=None):
         from .people import config as C
         made = C.make_secret_key(cfg.secret_key_file)
         print("created" if made else "exists already")
+    elif args.cmd == "files-copy-to-s3":
+        from .files import copys3
+        pool = db.Pool(params, size=1)
+        try:
+            out = copys3.copy(pool, cfg, dry_run=args.dry_run)
+            print(json.dumps(out))
+            if out["problems"]:
+                return 1
+        finally:
+            pool.close()
     elif args.cmd == "sweep-files":
         from .files import sweep
         pool = db.Pool(params, size=1)
