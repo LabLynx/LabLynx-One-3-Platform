@@ -134,9 +134,8 @@ def _split(raw):
     return out
 
 
-def team_apps(tx, team_id):
-    """The apps a team may use, as a list, or None when the site sets no list for it (every app the site offers, the
-    state of every team made before Free sign-up). A Free sign-up team's list is the free_signup_apps setting's."""
+def own_apps(tx, team_id):
+    """The list the site set for this team alone, or None (the state of every team made before Free sign-up)."""
     if team_id is None:
         return None
     raw = tx.val("SELECT value FROM oap.site_config WHERE name = :n AND NOT is_secret", n=APPS_PREFIX + str(int(team_id)))
@@ -145,23 +144,47 @@ def team_apps(tx, team_id):
     return _split(raw)
 
 
+def _with_lab(own, lab):
+    """#157 R10: a lab's apps setting narrows its teams' lists. None on either side means every app."""
+    if lab is None:
+        return own
+    if own is None:
+        return list(lab)
+    return [a for a in own if a in lab]
+
+
+def team_apps(tx, team_id):
+    """The apps a team may use, as a list, or None when the site sets no list for it (every app the site offers, the
+    state of every team made before Free sign-up). A Free sign-up team's list is the free_signup_apps setting's. When the
+    team is in a lab that names apps (#157 R10), the team may use only those of its own list that the lab names."""
+    if team_id is None:
+        return None
+    lab = tx.val("SELECT l.apps FROM oap.lab_teams lt JOIN oap.labs l ON l.id = lt.lab_id WHERE lt.team_id = :t",
+                 t=int(team_id))
+    return _with_lab(own_apps(tx, team_id), lab)
+
+
 def made_team(tx, user_id):
     """#152 T6b: the Free sign-up team an account made in this sign-in's transaction belongs to, or None. Such an account
     has exactly one membership, in a team with an app list (only a Free sign-up makes one). It reads no owner flag:
     sign-in never does (#103 A146)."""
     rows = tx.all("SELECT team_id FROM oap.memberships WHERE user_id = :u", u=user_id)
-    if len(rows) == 1 and team_apps(tx, rows[0]["team_id"]) is not None:
+    if len(rows) == 1 and own_apps(tx, rows[0]["team_id"]) is not None:
         return rows[0]["team_id"]
     return None
 
 
 def all_team_apps(tx):
-    """{team id: [apps]} for every team the site gives a list."""
+    """{team id: [apps]} for every team the site gives a list, narrowed by its lab's apps (#157 R10), and every team of
+    a lab that names apps."""
     out = {}
     for r in tx.all("SELECT name, value FROM oap.site_config WHERE name LIKE 'team\\_apps\\_%' AND NOT is_secret"):
         tail = r["name"][len(APPS_PREFIX):]
         if tail.isdigit():
             out[int(tail)] = _split(r["value"])
+    for r in tx.all("SELECT lt.team_id, l.apps FROM oap.lab_teams lt JOIN oap.labs l ON l.id = lt.lab_id "
+                    "WHERE l.apps IS NOT NULL"):
+        out[r["team_id"]] = _with_lab(out.get(r["team_id"]), r["apps"])
     return out
 
 

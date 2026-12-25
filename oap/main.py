@@ -368,7 +368,7 @@ def create_app(cfg=None):
     from .api.platform import additions, applications, ops, store, write_lock
     from .api.platform import apidocs as api_reference_page
     from .api.platform import identifiers   # lxnum-123: Entry Numbering's record identifiers (held from a Platform release)
-    from .api.v2 import events, files, grants, invitations, people, records, site_admin, teams
+    from .api.v2 import events, files, grants, invitations, labs, people, records, site_admin, teams
     app.include_router(sso.router)
     app.include_router(sitelinks.router)     # #152 R20: Sign up, Sign in, Contact sales
     app.include_router(teamname.router)      # #152 T6b: the new team's name right after sign-up
@@ -378,6 +378,7 @@ def create_app(cfg=None):
     app.include_router(applications.router)
     app.include_router(store.router)
     app.include_router(invitations.router)   # #152 R4
+    app.include_router(labs.router)          # #157 R8: labs, owned by the account owner
     app.include_router(teams.router)
     app.include_router(people.router)
     app.include_router(events.router)

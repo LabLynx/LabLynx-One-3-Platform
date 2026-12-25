@@ -2208,6 +2208,15 @@
   "X-165": "Needs Free sign-up teams; covered by tests/unit/test_signup_team_db.py and test_free_limits_db.py, not yet in this table.",
   "TEAM-06": "Sends mail and makes one-time links; covered by tests/unit/test_invitations_db.py, not yet in this table.",
   "TEAM-07": "Needs invitations sent first; covered by tests/unit/test_invitations_db.py, not yet in this table.",
-  "TEAM-08": "Needs an invitation not yet accepted; covered by tests/unit/test_invitations_db.py, not yet in this table."
+  "TEAM-08": "Needs an invitation not yet accepted; covered by tests/unit/test_invitations_db.py, not yet in this table.",
+  "X-166": "A lab is made, changed and read by the account owner; covered by tests/unit/test_labs_157.py, not yet in this table.",
+  "X-167": "A lab is made, changed and read by the account owner; covered by tests/unit/test_labs_157.py, not yet in this table.",
+  "X-168": "A lab is made, changed and read by the account owner; covered by tests/unit/test_labs_157.py, not yet in this table.",
+  "X-169": "A lab is made, changed and read by the account owner; covered by tests/unit/test_labs_157.py, not yet in this table.",
+  "X-170": "A lab is made, changed and read by the account owner; covered by tests/unit/test_labs_157.py, not yet in this table.",
+  "X-171": "A lab is made, changed and read by the account owner; covered by tests/unit/test_labs_157.py, not yet in this table.",
+  "X-172": "A lab is made, changed and read by the account owner; covered by tests/unit/test_labs_157.py, not yet in this table.",
+  "X-173": "A lab is made, changed and read by the account owner; covered by tests/unit/test_labs_157.py, not yet in this table.",
+  "X-174": "A lab is made, changed and read by the account owner; covered by tests/unit/test_labs_157.py, not yet in this table."
  }
 }

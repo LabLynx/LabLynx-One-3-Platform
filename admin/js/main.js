@@ -66,16 +66,35 @@ async function lockNotice() {
   } catch (e) { /* no notice shown; Overview's tile and warning still say it */ }
 }
 
+// #157 D.5792 (R5): the administration's own menu runs across the top, never down the left. Items that do not fit one row
+// go under a More item; on a phone the whole menu opens from the Menu button, one under another.
 function frame() {
-  const nav = h('nav', { class: 'side', id: 'side', 'aria-label': 'Main' }, h('ul', null, SCREENS.map(([id, label]) => h('li', null,
-    h('a', { href: `#${id}`, 'data-screen': id }, icon(id), label)))));
-  const menu = h('button', { type: 'button', class: 'menu', 'aria-controls': 'side', 'aria-expanded': 'false',
+  const items = SCREENS.map(([id, label]) => h('li', null, h('a', { href: `#${id}`, 'data-screen': id }, icon(id), label)));
+  const row = h('ul', { class: 'row' }, items);
+  const more = h('div', { class: 'more', hidden: true },
+    h('details', null, h('summary', null, 'More'), h('ul', { class: 'overflow' })));
+  const nav = h('nav', { class: 'topnav', id: 'topnav', 'aria-label': 'Main' }, row, more);
+  const menu = h('button', { type: 'button', class: 'menu', 'aria-controls': 'topnav', 'aria-expanded': 'false',
     onclick: () => setMenu(!nav.classList.contains('open')) }, icon('menu'), 'Menu');
   function setMenu(open) {
     nav.classList.toggle('open', open);
     menu.setAttribute('aria-expanded', String(open));
   }
-  nav.addEventListener('click', (e) => { if (e.target.closest('a')) setMenu(false); });
+  // Fit: every item back in the row, then move the last ones into More until the row is one line.
+  function fit() {
+    const spill = more.querySelector('.overflow');
+    for (const li of [...spill.children]) row.append(li);
+    more.hidden = true;
+    more.querySelector('details').open = false;
+    if (nav.classList.contains('open') || getComputedStyle(nav).display === 'none') return;
+    let guard = items.length;
+    while (guard-- > 0 && row.scrollWidth > row.clientWidth + 1 && row.children.length > 1) {
+      more.hidden = false;
+      spill.prepend(row.lastElementChild);
+    }
+  }
+  nav.addEventListener('click', (e) => { if (e.target.closest('a')) { setMenu(false); more.querySelector('details').open = false; } });
+  window.addEventListener('resize', fit);
   const banner = h('p', { class: 'banner', hidden: true });
   const notice = h('div', { class: 'notice' });
   const screen = h('div');
@@ -84,7 +103,8 @@ function frame() {
     h('header', { class: 'top' }, h('span', { class: 'brand' }, 'LabLynx OAP Admin'),
       h('span', { class: 'who' }, ctx.session.fullname), menu,
       h('button', { type: 'button', onclick: leave }, icon('signout'), h('span', { class: 'word' }, 'Sign out'))),
-    h('div', { class: 'frame' }, nav, h('main', { id: 'screen', tabindex: '-1' }, banner, notice, screen)));
+    nav, h('div', { class: 'frame' }, h('main', { id: 'screen', tabindex: '-1' }, banner, notice, screen)));
+  fit();
 
   const hold = () => holdWrites(screen, !ctx.session.can_write);
   new MutationObserver(hold).observe(screen, { childList: true, subtree: true });

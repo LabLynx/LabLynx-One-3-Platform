@@ -23,6 +23,7 @@ from ...auth import principal as principal_mod
 from ...auth import handoff, saml, sessions, signup
 from .. import old_names, sso
 from ...people import freelimits
+from ...people import labs as labs_mod
 from ...people import me as me_svc
 from ...people import service as people_svc
 from ...people import site as site_svc
@@ -359,8 +360,13 @@ def _session_answer(tx, request, p, cookie):
     ro = site_svc.read_only_on(tx)
     teams = tx.all("SELECT t.id, t.name, m.is_admin FROM oap.memberships m JOIN oap.teams t ON t.id = m.team_id "
                    "WHERE m.user_id = :u AND NOT m.is_archived ORDER BY t.id", u=p.user_id)
+    labs_of = labs_mod.labs_of_teams(tx, [t["id"] for t in teams])
+    owned = labs_mod.owned_teams(tx, p.user_id)      # the team OWNER flag is read in people/, never in the request code (#103 A146)
     return {"userid": p.user_id, "team": p.team_id, "fullname": p.fullname, "is_sysadmin": 1 if p.is_sysadmin else 0,
-            "teams": [{"id": t["id"], "name": t["name"], "is_admin": 1 if t["is_admin"] else 0} for t in teams],
+            # #157 D.5788: each team says whether the person OWNS it (not the admin flag); lab is the team's lab (R9: the front end
+            # shows lab headings only when the person's teams span more than one); the current team's lab carries the branding (R13)
+            "teams": labs_mod.session_teams(teams, owned, labs_of),
+            "lab": labs_mod.lab_of(tx, p.team_id),
             "via": p.via, "expires_at": timefmt.out(s["expires_at"]) if s else None,
             "expires_in": sessions.expires_in(s["expires_at"]) if s else None,
             "csrf_token": sessions.csrf_token_for(request.app.state.pepper(), cookie) if s else None,
