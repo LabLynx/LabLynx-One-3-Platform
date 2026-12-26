@@ -26,6 +26,10 @@ from .. import errors
 from ..audit import writer as audit
 from .store import APP_RECORD_KIND, COLUMNS
 
+# the column list is written out in _team_rows (the SQL check reads only text in this file); it must stay the store's
+assert COLUMNS == ("id, app, collection, scope, team_id, lab_id, key, content, version, created_by, created_at, "
+                   "updated_by, updated_at, removed")
+
 FORMAT = "lablynx-app-records/1"
 HISTORY = "at, actor_kind, actor_user_id, category, kind_id, record_id, team_id, target, detail"
 
@@ -63,7 +67,9 @@ def counts(carried):
 
 def _team_rows(tx, team_id):
     tx.run("SELECT set_config('oap.store_team', :t, true), set_config('oap.store_labs', '', true)", t=str(team_id))
-    return tx.all("SELECT " + COLUMNS + " FROM oap.app_records WHERE scope = 'team' AND team_id = :t ORDER BY id", t=team_id)
+    return tx.all("SELECT id, app, collection, scope, team_id, lab_id, key, content, version, created_by, created_at, "
+                  "updated_by, updated_at, removed FROM oap.app_records WHERE scope = 'team' AND team_id = :t ORDER BY id",
+                  t=team_id)
 
 
 def _emails(tx, ids):
