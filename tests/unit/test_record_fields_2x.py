@@ -48,10 +48,10 @@ def test_booking_hourly_rate_on_a_resource(client, world, pool):
     rated = _id(client.post("/api/v2/items", json={"title": "F3 rated"}, headers=h))
     with pool.tx() as tx:
         rid = tx.val("SELECT rid FROM oap.records WHERE kind_id = 2 AND id = :i", i=rated)
+        # resource_booking is a view over app storage since 0050 (D.5805): replace the row, as ON CONFLICT did
+        tx.run("DELETE FROM oap.resource_booking WHERE rid = :r", r=rid)
         tx.run("INSERT INTO oap.resource_booking (rid, booking_hourly_rate_notax, booking_hourly_rate_tax, "
-               "booking_hourly_rate_currency) VALUES (:r, 12.5, 15, 2) ON CONFLICT (rid) DO UPDATE SET "
-               "booking_hourly_rate_notax = 12.5, booking_hourly_rate_tax = 15, booking_hourly_rate_currency = 2",
-               r=rid)
+               "booking_hourly_rate_currency) VALUES (:r, 12.5, 15, 2)", r=rid)
     got = client.get("/api/v2/items/%d" % rated, headers=h).json()
     assert (got["booking_hourly_rate_notax"], got["booking_hourly_rate_tax"], got["booking_hourly_rate_currency"]) \
         == ("12.50", "15.00", 2)

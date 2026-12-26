@@ -217,7 +217,8 @@ def add_favtag(tx, p, actor, body):
         row = tx.one("SELECT id, tag FROM oap.tags WHERE team_id = :t AND tag = :g", t=p.team_id, g=str(tag).strip())
     if row is None:
         raise errors.bad("Incorrect value for tag: the team has no such tag")
-    if tx.run("INSERT INTO oap.favorite_tags (user_id, tag_id) VALUES (:u, :t) ON CONFLICT DO NOTHING",
+    if tx.run("INSERT INTO oap.favorite_tags (user_id, tag_id) SELECT :u, :t WHERE NOT EXISTS "
+              "(SELECT 1 FROM oap.favorite_tags WHERE user_id = :u AND tag_id = :t)",
               u=p.user_id, t=row["id"]):
         audit.write(tx, actor, "favtag.add", target="tag", new=row["tag"], detail={"tag_id": row["id"]})
     return row["id"]

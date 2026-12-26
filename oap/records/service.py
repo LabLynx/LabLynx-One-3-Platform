@@ -1515,7 +1515,8 @@ def _action(tx, p, actor, kind, rec_id, action, body, base_url):
         if row["is_pinned"]:
             tx.run("DELETE FROM oap.pins WHERE user_id = :u AND rid = :rid", u=p.user_id, rid=row["rid"])
         else:
-            tx.run("INSERT INTO oap.pins (user_id, rid) VALUES (:u, :rid) ON CONFLICT DO NOTHING",
+            tx.run("INSERT INTO oap.pins (user_id, rid) SELECT :u, :rid WHERE NOT EXISTS "
+                   "(SELECT 1 FROM oap.pins WHERE user_id = :u AND rid = :rid)",
                    u=p.user_id, rid=row["rid"])
         return read(tx, p, kind, rec_id, base_url)
 

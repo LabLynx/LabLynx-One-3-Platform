@@ -251,7 +251,8 @@ def set_staff(tx, p, actor, lab_id, user, on):
     if not u:
         raise errors.not_found("No person with that id or email")
     if on:
-        tx.run("INSERT INTO oap.lab_staff (lab_id, user_id) VALUES (:l, :u) ON CONFLICT DO NOTHING", l=lab["id"], u=u)
+        tx.run("INSERT INTO oap.lab_staff (lab_id, user_id) SELECT :l, :u WHERE NOT EXISTS "
+               "(SELECT 1 FROM oap.lab_staff WHERE lab_id = :l AND user_id = :u)", l=lab["id"], u=u)
         audit.write(tx, actor, "labportal.staff_add", target="user", new=u, detail={"lab": lab["id"]})
     else:
         tx.run("DELETE FROM oap.lab_staff WHERE lab_id = :l AND user_id = :u", l=lab["id"], u=u)

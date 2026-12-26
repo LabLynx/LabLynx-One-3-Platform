@@ -34,10 +34,15 @@ def test_0047_to_0049_apply_to_a_site_in_use_at_0046_and_again_change_nothing(ba
         at_0046 = tmp_path / "at_0046"
         shutil.copytree(migrate.MIGRATIONS_DIR, at_0046)
         later = sorted(f["version"] for f in migrate.files() if f["version"] > 46)
-        assert later == list(NEW), "this test is about 0047-0049; newer files need their own test: %r" % later
+        # newer files have their own tests (0050 app storage: test_app_storage_carry_0050.py); this one stops at 0049
+        assert later[:len(NEW)] == list(NEW), later
+        at_0049 = tmp_path / "at_0049"
+        shutil.copytree(migrate.MIGRATIONS_DIR, at_0049)
         for f in migrate.files():
             if f["version"] > 46:
                 os.remove(at_0046 / os.path.basename(f["path"]))
+            if f["version"] > NEW[-1]:
+                os.remove(at_0049 / os.path.basename(f["path"]))
         migrate.migrate(p, str(at_0046), log=lambda *_: None)
 
         con = db.connect(p)
@@ -60,7 +65,7 @@ def test_0047_to_0049_apply_to_a_site_in_use_at_0046_and_again_change_nothing(ba
         finally:
             con.close()
 
-        assert migrate.migrate(p, log=lambda *_: None) == list(NEW)                 # exactly 0047, 0048, 0049 run
+        assert migrate.migrate(p, str(at_0049), log=lambda *_: None) == list(NEW)   # exactly 0047, 0048, 0049 run
         con = db.connect(p)
         try:
             assert {t: _rows(con, t) for t in KEPT} == before                       # nothing that was there changed
@@ -73,7 +78,7 @@ def test_0047_to_0049_apply_to_a_site_in_use_at_0046_and_again_change_nothing(ba
             con.close()
         schema_once = scratch.schema_dump(base_params, name)
 
-        assert migrate.migrate(p, log=lambda *_: None) == []                        # again: nothing to apply
+        assert migrate.migrate(p, str(at_0049), log=lambda *_: None) == []          # again: nothing to apply
         con = db.connect(p)
         try:
             assert _ledger(con) == ledger_once

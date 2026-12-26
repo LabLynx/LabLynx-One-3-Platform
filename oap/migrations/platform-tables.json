@@ -1,5 +1,5 @@
 {
- "about": "Every table the Platform's migrations create, with the shared concept that justifies it. Platform tables are only for what every app shares: people, teams, labs, licenses, files, audit trail (John, 2026-12-25). An app's own records belong in app storage, never in a new Platform table. A new table needs an entry here with a named approver; status 'existing, review' marks tables that predate the rule and need a decision. Names are the final schema (oap).",
+ "about": "Every table the Platform's migrations create, with the shared concept that justifies it. Platform tables are only for what every app shares: people, teams, labs, licenses, files, audit trail (John, 2026-12-25). An app's own records belong in app storage, never in a new Platform table. A new table needs an entry here with a named approver; status 'existing, review' marked tables that predated the rule; since 3.0.3 (0050, app storage) none may remain. 'retired' lists the tables a migration carried into app storage and removed. Names are the final schema (oap).",
  "tables": {
   "oap.access_grant_codes": {
    "concept": "people (accounts, sign-in, keys, access grants)",
@@ -29,6 +29,12 @@
    "concept": "applications (packages, approvals, units, host reports)",
    "status": "shared",
    "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
+   "date": "2026-12-25"
+  },
+  "oap.app_records": {
+   "concept": "app storage (every app's own records, one fixed table reached only through the Platform API; D.5805)",
+   "status": "shared",
+   "approved_by": "John Jones, 2026-12-25 4:52 PM CST (plan line 11.P1, app storage specification R2)",
    "date": "2026-12-25"
   },
   "oap.application_sessions": {
@@ -61,12 +67,6 @@
    "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
    "date": "2026-12-25"
   },
-  "oap.compounds": {
-   "concept": "single-app feature (not shared by every app)",
-   "status": "existing, review",
-   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; single-app table inherited from the upstream schema; John decides whether it stays in the Platform",
-   "date": "2026-12-25"
-  },
   "oap.corrections": {
    "concept": "records (the shared record substrate every app reads and writes through the API)",
    "status": "shared",
@@ -97,22 +97,10 @@
    "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
    "date": "2026-12-25"
   },
-  "oap.events": {
-   "concept": "single-app feature (not shared by every app)",
-   "status": "existing, review",
-   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; single-app table inherited from the upstream schema; John decides whether it stays in the Platform",
-   "date": "2026-12-25"
-  },
   "oap.exports": {
    "concept": "platform services used by every app (notices, exports, mail, jobs)",
    "status": "shared",
    "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
-   "date": "2026-12-25"
-  },
-  "oap.favorite_tags": {
-   "concept": "single-app feature (not shared by every app)",
-   "status": "existing, review",
-   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; single-app table inherited from the upstream schema; John decides whether it stays in the Platform",
    "date": "2026-12-25"
   },
   "oap.file_blobs": {
@@ -194,12 +182,6 @@
    "date": "2026-12-25",
    "note": "The one entitlement lookup: which add-ons a lab holds."
   },
-  "oap.lab_staff": {
-   "concept": "LabPortal's own records (#157 step 3, migration 0048)",
-   "status": "existing, review",
-   "approved_by": "#157 step 3, built 2026-12-25 before the rule; to move to app storage when a store exists (D.5803)",
-   "date": "2026-12-25"
-  },
   "oap.lab_teams": {
    "concept": "labs",
    "status": "shared",
@@ -225,18 +207,6 @@
    "approved_by": "John, agreed 2026-12-25 2:41 PM (rule: Platform tables only for what every app shares)",
    "date": "2026-12-25",
    "note": "A lab's public Welcome page and its files: the lab's own identity page, served by the Platform before sign-in; a lab, not an app's records. Files are counted against lab storage."
-  },
-  "oap.labportal_messages": {
-   "concept": "LabPortal's own records (#157 step 3, migration 0048)",
-   "status": "existing, review",
-   "approved_by": "#157 step 3, built 2026-12-25 before the rule; to move to app storage when a store exists (D.5803)",
-   "date": "2026-12-25"
-  },
-  "oap.labportal_requests": {
-   "concept": "LabPortal's own records (#157 step 3, migration 0048)",
-   "status": "existing, review",
-   "approved_by": "#157 step 3, built 2026-12-25 before the rule; to move to app storage when a store exists (D.5803)",
-   "date": "2026-12-25"
   },
   "oap.labs": {
    "concept": "labs",
@@ -274,18 +244,6 @@
    "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
    "date": "2026-12-25"
   },
-  "oap.pins": {
-   "concept": "single-app feature (not shared by every app)",
-   "status": "existing, review",
-   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; single-app table inherited from the upstream schema; John decides whether it stays in the Platform",
-   "date": "2026-12-25"
-  },
-  "oap.procurement_requests": {
-   "concept": "single-app feature (not shared by every app)",
-   "status": "existing, review",
-   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; single-app table inherited from the upstream schema; John decides whether it stays in the Platform",
-   "date": "2026-12-25"
-  },
   "oap.provider_mfa_entries": {
    "concept": "people (accounts, sign-in, keys, access grants)",
    "status": "shared",
@@ -296,18 +254,6 @@
    "concept": "records (the shared record substrate every app reads and writes through the API)",
    "status": "shared",
    "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
-   "date": "2026-12-25"
-  },
-  "oap.record_compounds": {
-   "concept": "single-app feature (not shared by every app)",
-   "status": "existing, review",
-   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; single-app table inherited from the upstream schema; John decides whether it stays in the Platform",
-   "date": "2026-12-25"
-  },
-  "oap.record_containers": {
-   "concept": "single-app feature (not shared by every app)",
-   "status": "existing, review",
-   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; single-app table inherited from the upstream schema; John decides whether it stays in the Platform",
    "date": "2026-12-25"
   },
   "oap.record_identifiers": {
@@ -346,22 +292,10 @@
    "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
    "date": "2026-12-25"
   },
-  "oap.request_actions": {
-   "concept": "single-app feature (not shared by every app)",
-   "status": "existing, review",
-   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; single-app table inherited from the upstream schema; John decides whether it stays in the Platform",
-   "date": "2026-12-25"
-  },
   "oap.request_numbers": {
    "concept": "records (the shared record substrate every app reads and writes through the API)",
    "status": "shared",
    "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
-   "date": "2026-12-25"
-  },
-  "oap.resource_booking": {
-   "concept": "single-app feature (not shared by every app)",
-   "status": "existing, review",
-   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; single-app table inherited from the upstream schema; John decides whether it stays in the Platform",
    "date": "2026-12-25"
   },
   "oap.revisions": {
@@ -434,12 +368,6 @@
    "concept": "records (the shared record substrate every app reads and writes through the API)",
    "status": "shared",
    "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
-   "date": "2026-12-25"
-  },
-  "oap.storage_units": {
-   "concept": "single-app feature (not shared by every app)",
-   "status": "existing, review",
-   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; single-app table inherited from the upstream schema; John decides whether it stays in the Platform",
    "date": "2026-12-25"
   },
   "oap.store_requests": {
@@ -532,12 +460,6 @@
    "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
    "date": "2026-12-25"
   },
-  "oap.todo_items": {
-   "concept": "single-app feature (not shared by every app)",
-   "status": "existing, review",
-   "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review; single-app table inherited from the upstream schema; John decides whether it stays in the Platform",
-   "date": "2026-12-25"
-  },
   "oap.unit_ceilings": {
    "concept": "applications (packages, approvals, units, host reports)",
    "status": "shared",
@@ -591,6 +513,78 @@
    "status": "shared",
    "approved_by": "baseline: existing before the 12-25 rule; listed by Claude 2026-12-25, John to review",
    "date": "2026-12-25"
+  }
+ },
+ "retired": {
+  "oap.compounds": {
+   "into": "oap.app_records",
+   "migration": "0050_app_records",
+   "note": "carried into app storage, counted equal before and after (D.5805, specification R8)"
+  },
+  "oap.events": {
+   "into": "oap.app_records",
+   "migration": "0050_app_records",
+   "note": "carried into app storage, counted equal before and after (D.5805, specification R8)"
+  },
+  "oap.favorite_tags": {
+   "into": "oap.app_records",
+   "migration": "0050_app_records",
+   "note": "carried into app storage, counted equal before and after (D.5805, specification R8)"
+  },
+  "oap.lab_staff": {
+   "into": "oap.app_records",
+   "migration": "0050_app_records",
+   "note": "carried into app storage, counted equal before and after (D.5805, specification R8)"
+  },
+  "oap.labportal_messages": {
+   "into": "oap.app_records",
+   "migration": "0050_app_records",
+   "note": "carried into app storage, counted equal before and after (D.5805, specification R8)"
+  },
+  "oap.labportal_requests": {
+   "into": "oap.app_records",
+   "migration": "0050_app_records",
+   "note": "carried into app storage, counted equal before and after (D.5805, specification R8)"
+  },
+  "oap.pins": {
+   "into": "oap.app_records",
+   "migration": "0050_app_records",
+   "note": "carried into app storage, counted equal before and after (D.5805, specification R8)"
+  },
+  "oap.procurement_requests": {
+   "into": "oap.app_records",
+   "migration": "0050_app_records",
+   "note": "carried into app storage, counted equal before and after (D.5805, specification R8)"
+  },
+  "oap.record_compounds": {
+   "into": "oap.app_records",
+   "migration": "0050_app_records",
+   "note": "carried into app storage, counted equal before and after (D.5805, specification R8)"
+  },
+  "oap.record_containers": {
+   "into": "oap.app_records",
+   "migration": "0050_app_records",
+   "note": "carried into app storage, counted equal before and after (D.5805, specification R8)"
+  },
+  "oap.request_actions": {
+   "into": "oap.app_records",
+   "migration": "0050_app_records",
+   "note": "carried into app storage, counted equal before and after (D.5805, specification R8)"
+  },
+  "oap.resource_booking": {
+   "into": "oap.app_records",
+   "migration": "0050_app_records",
+   "note": "carried into app storage, counted equal before and after (D.5805, specification R8)"
+  },
+  "oap.storage_units": {
+   "into": "oap.app_records",
+   "migration": "0050_app_records",
+   "note": "carried into app storage, counted equal before and after (D.5805, specification R8)"
+  },
+  "oap.todo_items": {
+   "into": "oap.app_records",
+   "migration": "0050_app_records",
+   "note": "carried into app storage, counted equal before and after (D.5805, specification R8)"
   }
  }
 }

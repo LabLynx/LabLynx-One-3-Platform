@@ -311,6 +311,9 @@ def test_the_catalog_opens_exactly_the_reads_on_the_list():
     # The field names across teams (X-97) are for a site administrator named in an open session: proved in test_field_names_report.py
     marked = {m for m in marked if m[1] not in ("/api/v2/oap/teams/{team_id}/member-names", "/api/v2/oap/request_actions",
                                                 "/api/v2/oap/{kind}/field-names")}
+    # App storage reads (D.5805) have their own permission per collection (storage:<collection>:read) and their own
+    # proofs, team isolation included: test_app_storage_d5805.py
+    marked = {m for m in marked if not m[1].startswith("/api/v2/apps/{app}/collections/")}
     assert marked == {ON_THE_CATALOG[n] for n in LISTED}
 
 

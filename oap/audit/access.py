@@ -173,6 +173,10 @@ ROUTES = {
     # #157 step 3 (D.5796 item 4): a request is a record in the client team, so reading the list, one request with its form, or
     # one of its files names that record, for a client and for the lab's staff alike
     "GET /api/v2/oap/labportal/requests": ("list", "set"),
+    # 3.0.3 shared app storage (D.5805, R5): each record disclosed, by its number (kind appstore.store.APP_RECORD_KIND)
+    "GET /api/v2/apps/{app}/collections/{collection}/records": ("list", "set"),
+    "GET /api/v2/apps/{app}/collections/{collection}/records/{rec}": ("view", "set"),
+    "GET /api/v2/apps/{app}/collections/{collection}/export": ("export", "set"),
     "POST /api/v2/oap/labportal/requests/search": ("list", "set"),
     "GET /api/v2/oap/labportal/requests/{req}": ("view", "set"),
     "GET /api/v2/oap/labportal/requests/{req}/files/{file_id}": ("download", "set"),

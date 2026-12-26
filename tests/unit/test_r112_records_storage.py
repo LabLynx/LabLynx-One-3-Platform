@@ -19,6 +19,9 @@ import records_storage as RS  # noqa: E402
 from oap.db import migrate  # noqa: E402
 
 
+APPROVED = json.load(open(RS.BASELINE, encoding="utf-8")).get("approved_changes", {})
+
+
 @pytest.fixture(scope="module")
 def baseline():
     return json.load(open(RS.BASELINE, encoding="utf-8"))
@@ -35,7 +38,9 @@ def test_every_migration_from_0001_to_the_last_was_checked(steps):
 
 
 def test_the_stored_form_after_the_last_migration_is_the_baseline(steps, baseline):
-    assert steps[max(steps)] == baseline["tables"]
+    # 'tables_now': the stored form after the last migration, which differs from schema v1 only by approved changes
+    # (0050, #142 D.5805 shared app storage: the core-app feature tables became views over oap.app_records)
+    assert steps[max(steps)] == baseline.get("tables_now", baseline["tables"])
 
 
 def test_no_migration_after_schema_v1_changed_it_without_an_approved_specification(steps, baseline):
@@ -63,12 +68,13 @@ def test_a_planted_migration_that_changes_a_table_is_found_and_naming_a_specific
     _plant(d, "AL" + "TER TABLE oap.records ADD COLUMN planted_for_the_test text;\n")
     steps = RS.after_each_migration(base_params, directory=str(d))
     assert max(steps) == 99 and steps[99]["records"] != steps[last]["records"]
-    assert RS.changes(steps, {}) == [99]
-    assert RS.changes(steps, {"0099": "#103 R999"}) == []
+    known = APPROVED                      # the approved changes already named (0050, D.5805); only the planted one is new
+    assert RS.changes(steps, known) == [99]
+    assert RS.changes(steps, dict(known, **{"0099": "#103 R999"})) == []
     # a plain index changes nothing that is stored
     _plant(d, "CR" + "EATE INDEX planted_ix ON oap.records (title);\n")
     steps = RS.after_each_migration(base_params, directory=str(d))
-    assert RS.changes(steps, {}) == []
+    assert RS.changes(steps, APPROVED) == []
 
 
 def test_the_baseline_covers_the_records_and_the_definitions(baseline):

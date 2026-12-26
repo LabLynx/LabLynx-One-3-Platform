@@ -33,7 +33,8 @@ TOP_FOLDERS = ("server", "browser", "docs")
 PLATFORM = "lablynx-oap"
 HOST = "oap-host"
 RESERVED = ("oap-api", "oap-web-apply")
-PERMISSION = re.compile(r"^api:[a-z][a-z0-9_]*\.(read|write)\Z")
+# api:<area>.<read|write>, and app storage's storage:<collection>:<read|write> (3.0.3, D.5805, R3)
+PERMISSION = re.compile(r"^(api:[a-z][a-z0-9_]*\.(read|write)|storage:[a-z][a-z0-9_]{0,62}:(read|write))\Z")
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*\Z")
 VERSION = re.compile(r"^\d{1,6}(\.\d{1,6}){0,3}\Z", re.ASCII)
 SHA256 = re.compile(r"^[0-9a-f]{64}\Z")

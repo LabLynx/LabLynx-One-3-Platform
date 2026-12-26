@@ -3327,6 +3327,83 @@
    "path": "/lab/{web}/file/{file_id}",
    "reason": null,
    "response": "the file; 404 (one fixed body) when the published page does not name it"
+  },
+  {
+   "body": "",
+   "codes": "200,400,401,403,404",
+   "covered": true,
+   "id": "X-202",
+   "method": "GET",
+   "params": "team, lab, field.<name> (declared searchable fields), sort (id|created_at|updated_at, - for newest first), limit (max 100), offset",
+   "path": "/api/v2/apps/{app}/collections/{collection}/records",
+   "reason": null,
+   "response": "{total, limit, offset, records: [{id, app, collection, scope, team, lab, key, content, version, created_by, created_at, updated_by, updated_at, removed}]}"
+  },
+  {
+   "body": "content, key, reason",
+   "codes": "201,400,401,403,404,409,413",
+   "covered": true,
+   "id": "X-203",
+   "method": "POST",
+   "params": "team, lab",
+   "path": "/api/v2/apps/{app}/collections/{collection}/records",
+   "reason": null,
+   "response": "the record"
+  },
+  {
+   "body": "",
+   "codes": "200,400,401,403,404",
+   "covered": true,
+   "id": "X-204",
+   "method": "GET",
+   "params": "team, lab",
+   "path": "/api/v2/apps/{app}/collections/{collection}/records/{rec}",
+   "reason": null,
+   "response": "the record"
+  },
+  {
+   "body": "content, version, reason",
+   "codes": "200,400,401,403,404,409,413",
+   "covered": true,
+   "id": "X-205",
+   "method": "PATCH",
+   "params": "team, lab",
+   "path": "/api/v2/apps/{app}/collections/{collection}/records/{rec}",
+   "reason": null,
+   "response": "the record"
+  },
+  {
+   "body": "",
+   "codes": "200,400,401,403,404,409",
+   "covered": true,
+   "id": "X-206",
+   "method": "DELETE",
+   "params": "team, lab, version, reason",
+   "path": "/api/v2/apps/{app}/collections/{collection}/records/{rec}",
+   "reason": null,
+   "response": "the record, marked removed"
+  },
+  {
+   "body": "version, reason",
+   "codes": "200,400,401,403,404,409",
+   "covered": true,
+   "id": "X-207",
+   "method": "POST",
+   "params": "team, lab",
+   "path": "/api/v2/apps/{app}/collections/{collection}/records/{rec}/restore",
+   "reason": null,
+   "response": "the record"
+  },
+  {
+   "body": "",
+   "codes": "200,400,401,403,404",
+   "covered": true,
+   "id": "X-208",
+   "method": "GET",
+   "params": "team, lab",
+   "path": "/api/v2/apps/{app}/collections/{collection}/export",
+   "reason": null,
+   "response": "{app, collection, team, lab, count, records: [...]} (removed records included and marked)"
   }
  ],
  "rule": "Every covered route keeps its documented inputs and answers in every 1.x release. Later 1.x releases may add optional inputs and answer fields; nothing covered is removed, renamed or given another meaning, except for a serious security problem as the Charter sets out. A name with an end date is never covered. Support for a key made by 2.x is not part of the promise (#103 R42)."

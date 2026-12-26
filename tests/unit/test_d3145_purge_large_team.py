@@ -30,8 +30,26 @@ def test_every_reference_to_a_record_is_indexed(pool):
                  EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = c.conrelid AND i.indkey[0] = c.conkey[1]) AS indexed
             FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
            WHERE c.contype = 'f' AND c.confrelid = 'oap.records'::regclass""")
-    assert len(rows) >= 24
+    # 3.0.3 (0050, app storage, D.5805): the nine references of the carried app tables (bookings, events, containers,
+    # compounds on a record, procurement requests, pins, signing requests) are now app records; see the next test
+    assert len(rows) >= 15
     assert [(r["tbl"], r["col"]) for r in rows if not r["indexed"]] == []
+
+
+STORE_RECORD_REFERENCES = (("events", "resource_rid"), ("events", "experiment_rid"), ("events", "item_link_rid"),
+                           ("record_containers", "rid"), ("record_compounds", "rid"), ("procurement_requests", "rid"),
+                           ("pins", "rid"), ("request_actions", "rid"))
+
+
+def test_every_app_record_reference_to_a_record_is_indexed(pool):
+    """The same rule for the references now held in app storage: each has an index on its field, so removing a record
+    (which removes or empties them, migration 0050) never reads the whole store; bookings use the key index."""
+    with pool.tx() as tx:
+        defs = [r["indexdef"] for r in tx.all("SELECT indexdef FROM pg_indexes WHERE schemaname = 'oap' "
+                                              "AND tablename = 'app_records'")]
+    for coll, field in STORE_RECORD_REFERENCES:
+        assert any("'%s'" % field in d and "'%s'" % coll in d for d in defs), (coll, field)
+    assert any("(app, collection, key)" in d for d in defs)
 
 
 def test_a_team_with_drafts_pins_and_bookings_is_purged_in_one_request(client, world, pool):

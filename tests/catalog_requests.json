@@ -2247,6 +2247,13 @@
   "X-198": "Files on a LabPortal request; covered by tests/unit/test_labportal_gaps_157.py, not yet in this table.",
   "X-199": "Files on a LabPortal request; covered by tests/unit/test_labportal_gaps_157.py, not yet in this table.",
   "X-200": "A site administrator refuses a lab's web name; covered by tests/unit/test_welcome_review_storage_157.py, not yet in this table.",
-  "X-201": "The LabPortal request search by body; covered by tests/unit/test_labportal_157.py, not yet in this table."
+  "X-201": "The LabPortal request search by body; covered by tests/unit/test_labportal_157.py, not yet in this table.",
+  "X-202": "App storage (D.5805): list a collection's records; covered by tests/unit/test_app_storage_d5805.py, not yet in this table.",
+  "X-203": "App storage (D.5805): create a collection's records; covered by tests/unit/test_app_storage_d5805.py, not yet in this table.",
+  "X-204": "App storage (D.5805): read one record of a collection; covered by tests/unit/test_app_storage_d5805.py, not yet in this table.",
+  "X-205": "App storage (D.5805): change a record of a collection; covered by tests/unit/test_app_storage_d5805.py, not yet in this table.",
+  "X-206": "App storage (D.5805): remove a record of a collection; covered by tests/unit/test_app_storage_d5805.py, not yet in this table.",
+  "X-207": "App storage (D.5805): restore a record of a collection; covered by tests/unit/test_app_storage_d5805.py, not yet in this table.",
+  "X-208": "App storage (D.5805): export a collection's records; covered by tests/unit/test_app_storage_d5805.py, not yet in this table."
  }
 }

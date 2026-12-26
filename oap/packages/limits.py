@@ -91,6 +91,25 @@ CLOSED_TO_ACTING = "This route is not open to a request made for a person."
 BY_WHAT_IT_ASKS = "the query says what it needs"
 REQUESTS = "the kind the requests are on says what it needs"
 ACTING = "acting:"
+# 3.0.3 shared app storage (D.5805, R3): the routes under /api/v2/apps/{app}/collections/{collection}. An application's key
+# reaches them only for its own app and only with storage:<collection>:read (GET) or :write (anything else) in force;
+# appstore/store.py checks the same again, with the team, on every call.
+STORE_PREFIX = "/api/v2/apps/{app}/collections/{collection}/"
+STORE = "the app and collection the path names say what it needs"
+
+
+def store_permission(request):
+    """The storage permission a request on an app storage route needs, or None when it is not one."""
+    route = getattr(request.scope.get("route"), "path", None)
+    if route is None or not route.startswith(STORE_PREFIX):
+        return None
+    what = "read" if request.method == "GET" else "write"
+    return "storage:%s:%s" % (request.path_params.get("collection", ""), what)
+
+
+def _store_holds(request, limit, have):
+    needed = store_permission(request)
+    return needed is not None and request.path_params.get("app") == limit.get("app") and needed in have
 
 
 def own_kind_read(name):
@@ -257,6 +276,10 @@ def enforce(request, pool, limit, team_id=None):
         job = _a_job(request, limit, have, team_id)
         if job:
             return job
+        if store_permission(request) is not None:
+            if _store_holds(request, limit, have):
+                return {"held": frozenset(have)}
+            raise errors.forbidden(NOT_APPROVED)
 
         def all_teams():
             with pool.tx(readonly=True) as tx:
@@ -279,6 +302,12 @@ def enforce(request, pool, limit, team_id=None):
 def enforce_acting(request, pool, limit, reading=False):
     """Refuses a request that names a person what its application may not do, and answers what it holds. It looks at no
     person, so the refusal is the same whoever is named."""
+    if store_permission(request) is not None:
+        with pool.tx(readonly=True) as tx:
+            have = held_for_a_person(tx, limit["app"])
+        if _store_holds(request, limit, have):
+            return frozenset(have)
+        raise errors.forbidden(NOT_APPROVED)
     needed = acting_permission_for(request.method, request.url.path, reading)
     if needed:
         with pool.tx(readonly=True) as tx:
