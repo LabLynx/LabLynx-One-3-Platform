@@ -450,6 +450,8 @@ def ticket_redeem(request: Request, c: Ctx = Depends(ctx), body: Any = Body(None
                         # The session's team reach, so the application starts in one of them with one
                         # check; never the token in the audit row
                         detail["app_session"], who["app_session"], who["teams"] = opened
+                        # #152 T40 (D.5980): the team the person's platform session is in, so the application starts there
+                        who["team"] = T.session_team(tx, claims, who["teams"])
                     audit.write(tx, c.actor, "application.identity", target="user", new=str(who["userid"]), detail=detail)
     if who is None:
         raise errors.forbidden("That ticket is not good for this application.")
