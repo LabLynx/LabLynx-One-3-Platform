@@ -158,6 +158,9 @@ def save_values(step, headers, text, names):
             continue
         body = json.loads(text)
         parts = how.split(":")[1:]
+        if isinstance(body, dict) and len(parts) == 1:          # json:<field> of a one-object answer
+            names[name] = body[parts[0]]
+            continue
         if parts[0] == "ids":
             names[name] = [r["id"] for r in body]
             continue
@@ -213,7 +216,18 @@ def test_the_table_and_this_file_carry_no_other_products_words_or_data():
             assert word not in text, (name, word)
 
 
-def test_every_step_answers_as_the_catalog_says_on_a_scratch_platform(client, world):
+def _approve_catalog_storage(pool, world):
+    """The app storage steps' app, catalog-notes, with storage:samples:read and :write approved, as a site administrator
+    approves them when making the app's key (D.5805, R3): nothing is reachable before approval."""
+    from oap.packages import limits
+    with pool.tx() as tx:
+        for what in ("read", "write"):
+            tx.run("INSERT INTO oap.app_permissions (app, permission, approved_by) VALUES ('catalog-notes', :m, :u) "
+                   "ON CONFLICT (app, permission) DO NOTHING", m=limits.ACTING + "storage:samples:" + what, u=world.users["sys"])
+
+
+def test_every_step_answers_as_the_catalog_says_on_a_scratch_platform(client, pool, world):
+    _approve_catalog_storage(pool, world)
     names = {"A": world.teams["A"], "B": world.teams["B"], "C": world.teams["C"], "group": world.group}
     names.update({"%s_id" % k: v for k, v in world.users.items()})
     now = dt.datetime.now(dt.timezone.utc).replace(minute=0, second=0, microsecond=0)

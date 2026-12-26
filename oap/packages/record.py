@@ -141,15 +141,16 @@ def approve(tx, actor, p, package_id, body, units_memory_mb=4096, base_url=None)
 
 def approved_for(tx, app):
     """The permissions a package's approval gave this application. What a key was approved for is not that, and neither is
-    what else a package asks (approved_asks_for), so both are left out."""
-    return [r["permission"] for r in tx.all("SELECT permission FROM oap.app_permissions WHERE app = :a AND permission LIKE 'api:%' "
-                                            "ORDER BY permission", a=app)]
+    what else a package asks (approved_asks_for), so both are left out. App storage's storage:<collection>:<read|write> are
+    permissions too (D.5805, R3): left out here, a package asking for its own storage could never be made to run."""
+    return [r["permission"] for r in tx.all("SELECT permission FROM oap.app_permissions WHERE app = :a AND (permission LIKE 'api:%' "
+                                            "OR permission LIKE 'storage:%') ORDER BY permission", a=app)]
 
 
 def approved_asks_for(tx, app):
     """What else a package's approval gave this application: the words of M.asks."""
     return [r["permission"] for r in tx.all("SELECT permission FROM oap.app_permissions WHERE app = :a AND permission NOT LIKE 'api:%' "
-                                            "AND permission NOT LIKE :k ORDER BY permission", a=app, k=limits.ACTING + "%")]
+                                            "AND permission NOT LIKE 'storage:%' AND permission NOT LIKE :k ORDER BY permission", a=app, k=limits.ACTING + "%")]
 
 
 def running_version(tx, app):

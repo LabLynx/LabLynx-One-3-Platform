@@ -1,5 +1,5 @@
 {
- "_what": "LabLynx OAP's own requests, one per catalog entry it exercises, run in order on a scratch Platform by tests/unit/test_catalog_answers.py (#103 R11). Each step names its catalog entry; its method and path must be that entry's; its expected status must be one the catalog lists; the fields it checks must be fields the catalog's answer names; and a later read checks what a write saved. Every expected value here is written from the catalog (docs/api-contract.json) and from what the request sends, never from another product's answers. Placeholders in braces are filled from the scratch world ({A}, {B}, {C} the teams; {alice_id}, {bob_id}, {sys_id}, {admin_id} the people; {group} a team group) and from earlier steps' saved values.",
+ "_what": "LabLynx OAP's own requests, one per catalog entry it exercises, run in order on a scratch Platform by tests/unit/test_catalog_answers.py (#103 R11). Each step names its catalog entry; its method and path must be that entry's; its expected status must be one the catalog lists; the fields it checks must be fields the catalog's answer names; and a later read checks what a write saved. Every expected value here is written from the catalog (docs/api-contract.json) and from what the request sends, never from another product's answers. Placeholders in braces are filled from the scratch world ({A}, {B}, {C} the teams; {alice_id}, {bob_id}, {sys_id}, {admin_id} the people; {group} a team group) and from earlier steps' saved values. The app storage steps (X-202 to X-208, D.5805) use the app catalog-notes, whose storage:samples:read and :write the test approves in the scratch world before the run, as a site administrator would.",
  "codes_shorthand": {
   "R": "200,401,403,404",
   "W": "200,400,401,403,404",
@@ -37,6 +37,24 @@
   ],
   "EVT-03": [
    "EVT-01"
+  ],
+  "X-203": [
+   "X-202"
+  ],
+  "X-204": [
+   "X-202"
+  ],
+  "X-205": [
+   "X-202"
+  ],
+  "X-206": [
+   "X-202"
+  ],
+  "X-207": [
+   "X-202"
+  ],
+  "X-208": [
+   "X-202"
   ]
  },
  "steps": [
@@ -2114,6 +2132,142 @@
    "fields": [
     "asked"
    ]
+  },
+  {
+   "step": "X-203",
+   "as": "alice",
+   "path": "/api/v2/apps/catalog-notes/collections/samples/records?team={A}",
+   "json": {
+    "content": {
+     "name": "S-1",
+     "ph": 7
+    },
+    "key": "S-1"
+   },
+   "expect": 201,
+   "equals": {
+    "version": 1,
+    "team": "{A}"
+   },
+   "save": {
+    "crec": "json:id"
+   }
+  },
+  {
+   "step": "X-202",
+   "as": "alice",
+   "path": "/api/v2/apps/catalog-notes/collections/samples/records?team={A}",
+   "expect": 200,
+   "fields": [
+    "total",
+    "limit",
+    "offset",
+    "records"
+   ],
+   "equals": {
+    "total": 1
+   }
+  },
+  {
+   "step": "X-204",
+   "as": "alice",
+   "path": "/api/v2/apps/catalog-notes/collections/samples/records/{crec}?team={A}",
+   "expect": 200,
+   "equals": {
+    "id": "{crec}",
+    "version": 1,
+    "removed": false
+   }
+  },
+  {
+   "step": "X-204",
+   "as": "bea",
+   "path": "/api/v2/apps/catalog-notes/collections/samples/records/{crec}?team={B}",
+   "expect": 404
+  },
+  {
+   "step": "X-205",
+   "as": "alice",
+   "path": "/api/v2/apps/catalog-notes/collections/samples/records/{crec}?team={A}",
+   "json": {
+    "content": {
+     "name": "S-1",
+     "ph": 8
+    },
+    "version": 1
+   },
+   "expect": 200,
+   "equals": {
+    "version": 2
+   }
+  },
+  {
+   "step": "X-205",
+   "as": "alice",
+   "path": "/api/v2/apps/catalog-notes/collections/samples/records/{crec}?team={A}",
+   "json": {
+    "content": {
+     "name": "S-1",
+     "ph": 9
+    },
+    "version": 1
+   },
+   "expect": 409
+  },
+  {
+   "step": "X-206",
+   "as": "alice",
+   "path": "/api/v2/apps/catalog-notes/collections/samples/records/{crec}?team={A}&version=2",
+   "expect": 200,
+   "equals": {
+    "version": 3,
+    "removed": true
+   }
+  },
+  {
+   "step": "X-202",
+   "as": "alice",
+   "path": "/api/v2/apps/catalog-notes/collections/samples/records?team={A}",
+   "expect": 200,
+   "equals": {
+    "total": 0
+   }
+  },
+  {
+   "step": "X-207",
+   "as": "alice",
+   "path": "/api/v2/apps/catalog-notes/collections/samples/records/{crec}/restore?team={A}",
+   "json": {
+    "version": 3
+   },
+   "expect": 200,
+   "equals": {
+    "version": 4,
+    "removed": false
+   }
+  },
+  {
+   "step": "X-208",
+   "as": "alice",
+   "path": "/api/v2/apps/catalog-notes/collections/samples/export?team={A}",
+   "expect": 200,
+   "fields": [
+    "count",
+    "records"
+   ],
+   "equals": {
+    "count": 1,
+    "team": "{A}"
+   }
+  },
+  {
+   "step": "X-208",
+   "as": "bea",
+   "path": "/api/v2/apps/catalog-notes/collections/samples/export?team={B}",
+   "expect": 200,
+   "equals": {
+    "count": 0
+   }
   }
  ],
  "not_yet": {
@@ -2247,13 +2401,6 @@
   "X-198": "Files on a LabPortal request; covered by tests/unit/test_labportal_gaps_157.py, not yet in this table.",
   "X-199": "Files on a LabPortal request; covered by tests/unit/test_labportal_gaps_157.py, not yet in this table.",
   "X-200": "A site administrator refuses a lab's web name; covered by tests/unit/test_welcome_review_storage_157.py, not yet in this table.",
-  "X-201": "The LabPortal request search by body; covered by tests/unit/test_labportal_157.py, not yet in this table.",
-  "X-202": "App storage (D.5805): list a collection's records; covered by tests/unit/test_app_storage_d5805.py, not yet in this table.",
-  "X-203": "App storage (D.5805): create a collection's records; covered by tests/unit/test_app_storage_d5805.py, not yet in this table.",
-  "X-204": "App storage (D.5805): read one record of a collection; covered by tests/unit/test_app_storage_d5805.py, not yet in this table.",
-  "X-205": "App storage (D.5805): change a record of a collection; covered by tests/unit/test_app_storage_d5805.py, not yet in this table.",
-  "X-206": "App storage (D.5805): remove a record of a collection; covered by tests/unit/test_app_storage_d5805.py, not yet in this table.",
-  "X-207": "App storage (D.5805): restore a record of a collection; covered by tests/unit/test_app_storage_d5805.py, not yet in this table.",
-  "X-208": "App storage (D.5805): export a collection's records; covered by tests/unit/test_app_storage_d5805.py, not yet in this table."
+  "X-201": "The LabPortal request search by body; covered by tests/unit/test_labportal_157.py, not yet in this table."
  }
 }

@@ -152,7 +152,7 @@ def asks_held(tx, app):
     if row is None:
         return set()
     approved = {r["permission"] for r in tx.all("SELECT permission FROM oap.app_permissions WHERE app = :a AND permission NOT LIKE 'api:%' "
-                                                "AND permission NOT LIKE :k", a=app, k=ACTING + "%")}
+                                                "AND permission NOT LIKE 'storage:%' AND permission NOT LIKE :k", a=app, k=ACTING + "%")}
     return approved & set(manifest.asks(row["manifest"]))
 
 
