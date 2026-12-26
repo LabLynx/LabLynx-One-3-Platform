@@ -2245,6 +2245,8 @@
   "WEB-18": "A lab's public Welcome page; covered by tests/unit/test_welcome_157.py, not yet in this table.",
   "WEB-19": "A lab's public Welcome page; covered by tests/unit/test_welcome_157.py, not yet in this table.",
   "X-198": "Files on a LabPortal request; covered by tests/unit/test_labportal_gaps_157.py, not yet in this table.",
-  "X-199": "Files on a LabPortal request; covered by tests/unit/test_labportal_gaps_157.py, not yet in this table."
+  "X-199": "Files on a LabPortal request; covered by tests/unit/test_labportal_gaps_157.py, not yet in this table.",
+  "X-200": "A site administrator refuses a lab's web name; covered by tests/unit/test_welcome_review_storage_157.py, not yet in this table.",
+  "X-201": "The LabPortal request search by body; covered by tests/unit/test_labportal_157.py, not yet in this table."
  }
 }
