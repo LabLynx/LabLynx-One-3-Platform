@@ -280,6 +280,9 @@ def _acs(request, SAMLResponse, RelayState):
                         joined = invitations.accept(tx, invite, user_id, login_.email, rid_)
                     except invitations.Refused:
                         pass
+                # T36 (D.5802): LabPortal staff named by this address before it had an account become staff now
+                from ..people import labportal as _labportal
+                _labportal.activate_pending(tx, user_id, login_.email, rid_)
                 team = joined or _team_for(tx, user_id, p.get("team"))
                 # #152 T6b: an account made just now in its own new Free sign-up team: its first stop is the page
                 # that offers to rename the team (api/teamname.py).

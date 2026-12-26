@@ -2,7 +2,8 @@
 # Copyright (c) 2026 LabLynx, Inc.
 """What the lab owner's screen needs from the Platform (#157 step 5, D.5798), through the API against the scratch database.
 
-1  the owner names the lab's LabPortal staff by email address, the way the screen does (the id still works); a stranger's address is refused
+1  the owner names the lab's LabPortal staff by email address, the way the screen does (the id still works); an address with no account
+   is named pending (T36, tests/unit/test_labportal_staff_pending_t36.py) and something that is neither is refused
 2  the lab's view tells the owner whether LabPortal is on (live, trial, lapsed, not purchased) and who its staff are
 3  only the lab's account owner or a site administrator reads that part of the view or changes staff; an outsider sees no lab
 """
@@ -38,9 +39,14 @@ def test_the_owner_names_staff_by_email_and_the_view_lists_them(client, make, sy
     r = api(client, "put", "/labs/%d/labportal/staff/%s" % (lab_id, person.email.upper()), owner)
     assert r.status_code == 200 and r.json()["staff"] == [person.id]
     assert [p["email"] for p in view(client, owner, lab_id).json()["labportal"]["staff_people"]] == [person.email]
-    # a stranger's address is refused with a plain message, and the list is unchanged
-    r = api(client, "put", "/labs/%d/labportal/staff/nobody-%s@example.invalid" % (lab_id, RUN), owner)
+    # something that is neither a person's id nor an email address is refused with a plain message, and the list is unchanged
+    r = api(client, "put", "/labs/%d/labportal/staff/nobody-%s" % (lab_id, RUN), owner)
     assert r.status_code == 404 and "No person" in r.json()["message"]
+    # an address with no account is named pending (T36): it is not yet staff
+    r = api(client, "put", "/labs/%d/labportal/staff/nobody-%s@example.com" % (lab_id, RUN), owner)
+    assert r.status_code == 200 and r.json()["staff"] == [person.id]
+    assert [g["email"] for g in r.json()["staff_pending"]] == ["nobody-%s@example.com" % RUN]
+    assert api(client, "delete", "/labs/%d/labportal/staff/nobody-%s@example.com" % (lab_id, RUN), owner).json()["staff_pending"] == []
     assert [p["email"] for p in view(client, owner, lab_id).json()["labportal"]["staff_people"]] == [person.email]
     # the state follows the entitlement: trial, then lapsed (the staff list stays for when it is bought again)
     assert api(client, "put", "/labs/%d/labportal" % lab_id, sysadmin, json={"source": "sales", "trial": True}).status_code == 200

@@ -245,20 +245,133 @@ def _lab_manager(tx, p, lab_id):
     return lab
 
 
-def set_staff(tx, p, actor, lab_id, user, on):
+def set_staff(tx, p, actor, lab_id, user, on, cfg=None):
+    """Name a person as the lab's LabPortal staff, or remove them. user is a person's id or email address. An email address
+    no account holds yet is named PENDING (T36, D.5802): see name_pending below."""
     lab = _lab_manager(tx, p, lab_id)
     u = L.user_id_of(tx, user)                  # a person's id, or their email address (the owner's screen names people by email)
+    email = str(user or "").strip().lower()
     if not u:
-        raise errors.not_found("No person with that id or email")
+        if "@" not in email or not mail.valid_address(email):
+            raise errors.not_found("No person with that id or email")
+        if on:
+            name_pending(tx, p, actor, lab, email, cfg)
+        elif not drop_pending(tx, actor, lab["id"], email):
+            raise errors.not_found("No person with that id or email")
+        return _staff_answer(tx, lab["id"])
     if on:
         tx.run("INSERT INTO oap.lab_staff (lab_id, user_id) VALUES (:l, :u) ON CONFLICT DO NOTHING", l=lab["id"], u=u)
         audit.write(tx, actor, "labportal.staff_add", target="user", new=u, detail={"lab": lab["id"]})
     else:
         tx.run("DELETE FROM oap.lab_staff WHERE lab_id = :l AND user_id = :u", l=lab["id"], u=u)
         audit.write(tx, actor, "labportal.staff_remove", target="user", old=u, detail={"lab": lab["id"]})
-    return {"lab": lab["id"], "staff": [r["user_id"] for r in
-                                         tx.all("SELECT user_id FROM oap.lab_staff WHERE lab_id = :l ORDER BY user_id", l=lab["id"])],
-            "staff_people": staff_people(tx, lab["id"])}
+    return _staff_answer(tx, lab["id"])
+
+
+def _staff_answer(tx, lab_id):
+    return {"lab": lab_id, "staff": [r["user_id"] for r in
+                                     tx.all("SELECT user_id FROM oap.lab_staff WHERE lab_id = :l ORDER BY user_id", l=lab_id)],
+            "staff_people": staff_people(tx, lab_id), "staff_pending": staff_pending(tx, lab_id)}
+
+
+# ------------------------------------------------------------------------------------------------ staff named before they have an account
+# T36 (D.5802, Teams-launch runbook finding 3). An owner may name as staff an email address that no account holds yet. That
+# makes a PENDING STAFF GRANT, and the person is sent the site's own invitation (people/invitations.py) to the lab's own team, so
+# they can sign in. The grant becomes real staff (oap.lab_staff) at that person's first sign-in with that address, by the
+# invitation link or any other way the site lets them in (api/sso.py calls activate_pending). The audit log has a row for the
+# naming (labportal.staff_pending), the activation (labportal.staff_activate) and a removal before sign-in
+# (labportal.staff_pending_remove).
+#
+# WHERE IT IS KEPT. The Platform's structure is frozen and has no table for it, so each pending grant is a row of oap.site_config
+# named labportal_staff_pending_<lab>_<hash of the address> whose value is a JSON object, the way invitations and a team's app
+# list are kept. The rows are not site settings: GET /api/v2/config leaves them out and PATCH /api/v2/config cannot write them.
+# A pending grant does not expire: it stays until it is activated or the owner removes it. The invitation it sent expires as
+# every invitation does; naming the address again sends a new one.
+PENDING_PREFIX = "labportal_staff_pending_"
+
+
+def _pending_name(lab_id, email):
+    import hashlib
+    return "%s%d_%s" % (PENDING_PREFIX, int(lab_id), hashlib.sha256(email.encode("utf-8")).hexdigest()[:24])
+
+
+def _lab_home_team(tx, lab):
+    """The lab's own team the invitation joins: the lowest-numbered team of the lab that is not a client team and that the lab's
+    owner owns. None when the lab has none (the grant still activates at the person's first sign-in)."""
+    return tx.val("SELECT lt.team_id FROM oap.lab_teams lt JOIN oap.memberships m ON m.team_id = lt.team_id "
+                  "AND m.user_id = :o AND m.is_owner AND NOT m.is_archived WHERE lt.lab_id = :l AND NOT lt.is_client "
+                  "AND NOT EXISTS (SELECT 1 FROM oap.team_archives a WHERE a.team_id = lt.team_id AND a.restored_at IS NULL) "
+                  "ORDER BY lt.team_id LIMIT 1", l=lab["id"], o=lab["owner_id"])
+
+
+def name_pending(tx, p, actor, lab, email, cfg=None):
+    """A pending staff grant for an address with no account, and the invitation that lets the person sign in."""
+    import json
+    from . import invitations
+    invitation, team = None, _lab_home_team(tx, lab)
+    if team is not None:
+        sent = invitations.send(tx, p, actor, cfg, team, {"emails": [email]}, by_lab=True)
+        invitation = next((r.get("id") for r in sent["results"] if r.get("result") == "sent"), None)
+    now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    grant_ = {"lab_id": lab["id"], "email": email, "named_by": p.user_id, "named_at": now, "invitation": invitation,
+              "team_id": team}
+    tx.run("INSERT INTO oap.site_config (name, value, updated_by) VALUES (:n, :v, :u) ON CONFLICT (name) DO UPDATE "
+           "SET value = EXCLUDED.value, updated_at = now(), updated_by = EXCLUDED.updated_by",
+           n=_pending_name(lab["id"], email), v=json.dumps(grant_, separators=(",", ":"), sort_keys=True), u=p.user_id)
+    audit.write(tx, actor, "labportal.staff_pending", team_id=team, target="email", new=email,
+                detail={"lab": lab["id"], "email": email, "invitation": invitation, "team": team})
+    return grant_
+
+
+def drop_pending(tx, actor, lab_id, email):
+    """Remove a pending staff grant before the person signs in, withdrawing its invitation if still open. True when there was one."""
+    import json
+    from . import invitations
+    row = tx.one("DELETE FROM oap.site_config WHERE name = :n RETURNING value", n=_pending_name(lab_id, email))
+    if row is None:
+        return False
+    g = json.loads(row["value"])
+    if g.get("invitation"):
+        invitations.withdraw(tx, actor, g["invitation"], "the lab removed this person from its LabPortal staff before they signed in")
+    audit.write(tx, actor, "labportal.staff_pending_remove", team_id=g.get("team_id"), target="email", old=email,
+                detail={"lab": lab_id, "email": email, "invitation": g.get("invitation")})
+    return True
+
+
+def staff_pending(tx, lab_id):
+    """The lab's pending staff grants (addresses named before they had an account), for the owner's screen."""
+    import json
+    rows = tx.all("SELECT value FROM oap.site_config WHERE name LIKE :p AND NOT is_secret ORDER BY name",
+                  p=PENDING_PREFIX.replace("_", "\\_") + "%d\\_%%" % int(lab_id))
+    out = [json.loads(r["value"]) for r in rows]
+    return sorted(({"email": g["email"], "named_at": g.get("named_at"), "invitation": g.get("invitation")} for g in out),
+                  key=lambda g: g["email"])
+
+
+def activate_pending(tx, user_id, email, request_id=None):
+    """At a person's sign-in: every pending staff grant for their address becomes real LabPortal staff, with an audit row each.
+    Returns the labs. Called by the sign-in (api/sso.py) in its own transaction, once the person is admitted."""
+    import json
+    e = str(email or "").strip().lower()
+    if not e:
+        return []
+    rows = tx.all("SELECT name, value FROM oap.site_config WHERE name LIKE :p AND NOT is_secret "
+                  "AND lower(CAST(value AS jsonb)->>'email') = :e ORDER BY name FOR UPDATE",
+                  p=PENDING_PREFIX.replace("_", "\\_") + "%", e=e)
+    labs = []
+    for r in rows:
+        g = json.loads(r["value"])
+        tx.run("DELETE FROM oap.site_config WHERE name = :n", n=r["name"])
+        lab_id = g.get("lab_id")
+        if not tx.val("SELECT 1 FROM oap.labs WHERE id = :l", l=lab_id):
+            continue                       # the lab is gone: nothing to activate
+        tx.run("INSERT INTO oap.lab_staff (lab_id, user_id) VALUES (:l, :u) ON CONFLICT DO NOTHING", l=lab_id, u=user_id)
+        audit.write(tx, audit.Actor(kind="user", user_id=user_id, request_id=request_id), "labportal.staff_activate",
+                    team_id=g.get("team_id"), target="user", new=user_id,
+                    detail={"lab": lab_id, "email": e, "userid": user_id, "named_by": g.get("named_by"),
+                            "named_at": g.get("named_at"), "invitation": g.get("invitation")})
+        labs.append(lab_id)
+    return labs
 
 
 def staff_people(tx, lab_id):
@@ -272,7 +385,8 @@ def lab_state(tx, lab_id):
     """What the owner's screen shows about LabPortal for a lab: whether it is on (and how), and its staff."""
     e = lookup(tx, lab_id)
     state = "live" if e["held"] and not e["trial"] else "trial" if e["held"] else "lapsed" if e["granted_at"] else "not_purchased"
-    return {"state": state, "source": e["source"], "until": e["until"], "staff_people": staff_people(tx, lab_id)}
+    return {"state": state, "source": e["source"], "until": e["until"], "staff_people": staff_people(tx, lab_id),
+            "staff_pending": staff_pending(tx, lab_id)}
 
 
 def create_client_team(tx, p, actor, lab_id, body, cfg=None):
