@@ -11,6 +11,7 @@ import { teams } from './teams.js';
 import { providers } from './providers.js';
 import { audit } from './audit.js';
 import { jobs } from './jobs.js';
+import { reviews } from './reviews.js';
 let watching = false;     // the activity signal is armed once (#103 R42)
 import { applications } from './applications.js';
 
@@ -28,6 +29,7 @@ const SCREENS = [
   ['other', 'Other server settings', other],
   ['applications', 'Applications', applications],
   ['audit', 'Audit log', audit],
+  ['reviews', 'Reviews', reviews],
 ];
 const app = document.getElementById('app');
 const ctx = { session: null };
@@ -58,18 +60,35 @@ export function lockNoticeText(list) {
   return n ? n.message : null;
 }
 
+// #157 A16: held lab web names waiting for a site administrator (a count, shown until the list is empty).
+export function reviewNoticeText(list) {
+  const n = (list || []).find((x) => x && x.kind === 'welcome_review');
+  return n ? n.message : null;
+}
+
+function reviewBadge(n) {
+  for (const b of document.querySelectorAll('.topnav a[data-screen=reviews] .count')) {
+    b.textContent = n ? String(n) : '';
+    b.hidden = !n;
+  }
+}
+document.addEventListener('reviews-count', (e) => reviewBadge(e.detail));
+
 async function lockNotice() {
   try {
     const got = await call('GET', '/oap/notices');
     const text = lockNoticeText(got && got.notices);
-    if (text) say(text, false);
+    const held = (got && got.notices || []).find((x) => x && x.kind === 'welcome_review');
+    if (held) reviewBadge(held.count);
+    const words = [text, reviewNoticeText(got && got.notices)].filter(Boolean).join(' ');
+    if (words) say(words, false);
   } catch (e) { /* no notice shown; Overview's tile and warning still say it */ }
 }
 
 // #157 D.5792 (R5): the administration's own menu runs across the top, never down the left. Items that do not fit one row
 // go under a More item; on a phone the whole menu opens from the Menu button, one under another.
 function frame() {
-  const items = SCREENS.map(([id, label]) => h('li', null, h('a', { href: `#${id}`, 'data-screen': id }, icon(id), label)));
+  const items = SCREENS.map(([id, label]) => h('li', null, h('a', { href: `#${id}`, 'data-screen': id }, icon(id === 'reviews' ? 'security' : id), label, h('span', { class: 'count', hidden: true }))));
   const row = h('ul', { class: 'row' }, items);
   const more = h('div', { class: 'more', hidden: true },
     h('details', null, h('summary', null, 'More'), h('ul', { class: 'overflow' })));

@@ -203,7 +203,7 @@ def _view(tx, lab, full=True):
     out = {"id": lab["id"], "name": lab["name"], "web_name": lab["web_name"], "owner": lab["owner_id"],
            "teams": teams, "apps": lab["apps"], "branding": lab["branding"] or {}}
     if full:
-        used = freelimits._team_bytes(tx, ids)
+        used = freelimits._team_bytes(tx, ids) + freelimits.welcome_bytes(tx, lab_id=lab["id"])   # A10: Welcome files count
         free = freelimits.owner_free_teams(tx, lab["owner_id"])
         limit = freelimits.storage(tx, free[0])[0] if free else None
         out["storage"] = {"used_bytes": used, "limit_bytes": limit}     # R10: storage per lab

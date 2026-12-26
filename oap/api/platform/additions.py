@@ -412,6 +412,12 @@ def notices(c: Ctx = Depends(ctx)):
         n = writelock.administrator_notice(c.pool, c.settings, c.principal.user_id)
         if n is not None:
             out.append(n)
+    if c.principal.is_sysadmin:
+        from ...people import welcome as _w        # #157 A16: held well-known lab web names wait for a site administrator
+        with c.pool.tx(readonly=True) as tx:
+            n = _w.review_notice(tx)
+        if n is not None:
+            out.append(n)
     return {"notices": out}
 
 

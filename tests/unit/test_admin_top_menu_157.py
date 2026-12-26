@@ -52,8 +52,8 @@ def test_the_real_program_shows_a_top_menu_at_every_width():
         assert o["nav"]["y"] < o["main"]["y"] and o["nav"]["w"] >= o["top"]["w"] - 4, (name, o["nav"], o["main"])     # a bar across the top
         assert o["main"]["x"] < 40, (name, o["main"])                                                               # the page starts at the left: no left column
         assert not o["scrollX"] and o["current"].strip() == "Teams"
-        assert len(o["rowItems"]) + len(o["overflowItems"]) == o["total"] == 13                                      # every screen is reachable
-    assert v["wide"]["open"]["moreShown"] is False and len(v["wide"]["open"]["rowItems"]) == 13
+        assert len(o["rowItems"]) + len(o["overflowItems"]) == o["total"] == 14                                      # every screen is reachable
+    assert v["wide"]["open"]["moreShown"] is False and len(v["wide"]["open"]["rowItems"]) == 14
     mid = v["medium"]
     assert mid["open"]["moreShown"] and mid["open"]["overflowItems"] and mid["moreOpen"] == len(mid["open"]["overflowItems"])
     assert mid["afterMore"]["openDetails"] is False and mid["afterMore"]["hash"] != "#teams"                       # a More item opens its screen and closes

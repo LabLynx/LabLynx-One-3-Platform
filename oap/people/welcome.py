@@ -31,6 +31,7 @@ from ..db import jsonb
 from ..files import filetype
 from ..files import store as fstore
 from . import labportal as LP
+from . import freelimits
 from . import labs as L
 
 HOLD_DAYS = 90
@@ -312,15 +313,46 @@ def approve(tx, p, actor, lab_id):
     return {"lab": lab["id"], "web_name": lab["web_name"], "review": "approved"}
 
 
-def reviews(tx, p):
-    """Labs whose Welcome page is waiting for a site administrator (a site administrator only)."""
+def refuse(tx, p, actor, lab_id):
+    """A site administrator refuses the web name: the page is taken down and leaves the review list, and stays dark until the lab
+    chooses another web name or the name is approved. (The review column has no 'refused' value and the schema stays as it is,
+    so a refusal is the page unpublished, the review cleared and an audit entry.)"""
     if not p.is_sysadmin:
-        raise errors.forbidden("Only a site administrator can read the review list.")
+        raise errors.forbidden("Only a site administrator can refuse a web name that is close to a well-known laboratory's.")
+    if not p.can_write:
+        raise errors.forbidden("This API key is read-only.")
+    lab = L._lab(tx, lab_id)
+    _ensure(tx, lab["id"])
+    tx.run("UPDATE oap.lab_welcome SET published = NULL, published_at = NULL, review = 'none', review_name = NULL, reviewed_by = :u, "
+           "reviewed_at = clock_timestamp() WHERE lab_id = :l", u=p.user_id, l=lab["id"])
+    audit.write(tx, actor, "welcome.review_refused", target="welcome", new=lab["web_name"], detail={"lab": lab["id"]})
+    return {"lab": lab["id"], "web_name": lab["web_name"], "review": "refused"}
+
+
+def review_notice(tx):
+    """The site administrators' notice that web names wait for review, or None. Made from the list, so it is there until the
+    list is empty (no table of its own)."""
+    n = len(reviews_all(tx))
+    if not n:
+        return None
+    return {"id": "welcome_review", "kind": "welcome_review", "count": n,
+            "message": "%d lab web name%s close to a well-known laboratory's %s waiting for your review (Name reviews)."
+                       % (n, "" if n == 1 else "s", "is" if n == 1 else "are")}
+
+
+def reviews_all(tx):
     return [{"lab": r["id"], "name": r["name"], "web_name": r["web_name"], "close_to": close_to_well_known(r["web_name"]),
              "asked_at": r["published_at"].isoformat() if r["published_at"] else None} for r in
             tx.all("SELECT l.id, l.name, l.web_name, w.published_at FROM oap.lab_welcome w JOIN oap.labs l ON l.id = w.lab_id "
                    "WHERE w.published IS NOT NULL AND w.review <> 'approved' ORDER BY w.published_at, l.id")
             if close_to_well_known(r["web_name"])]
+
+
+def reviews(tx, p):
+    """Labs whose Welcome page is waiting for a site administrator (a site administrator only)."""
+    if not p.is_sysadmin:
+        raise errors.forbidden("Only a site administrator can read the review list.")
+    return reviews_all(tx)
 
 
 # ------------------------------------------------------------------------------------------------ files
@@ -340,18 +372,26 @@ def classify(name, head, size):
     return mime, "document"
 
 
-def may_add_file(tx, p, lab_id):
+def _check_room(tx, lab, size):
+    """A10: a Welcome file counts against the lab owner's storage (the pool of their Free teams); over it, a plain refusal."""
+    free = freelimits.owner_free_teams(tx, lab["owner_id"])
+    if free:
+        freelimits.check_storage(tx, free[0], adding=max(int(size or 0), 1))
+
+
+def may_add_file(tx, p, lab_id, size=0):
     lab = L._lab(tx, lab_id)
     if not L._can_see(tx, p, lab):
         raise errors.not_found("No lab with that id")
     _may_edit(tx, p, lab)
     if tx.val("SELECT count(*) FROM oap.lab_welcome_files WHERE lab_id = :l", l=lab["id"]) >= FILES_MAX:
         raise errors.conflict("A Welcome page holds at most %d files. Remove one first." % FILES_MAX)
+    _check_room(tx, lab, size)
     return lab
 
 
 def add_file(tx, cfg, p, actor, lab_id, name, mime, kind, sha, size):
-    lab = may_add_file(tx, p, lab_id)
+    lab = may_add_file(tx, p, lab_id, size)
     fstore.register(tx, fstore.for_settings(cfg), sha, size)
     nm = "".join(ch for ch in str(name or "").replace("\\", "/").rsplit("/", 1)[-1] if ch >= " " and ch != "\x7f").strip()[:255]
     if not nm:

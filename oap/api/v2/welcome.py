@@ -12,6 +12,7 @@ is oap/api/lab_public.py.
   GET    /api/v2/oap/labs/{lab}/welcome/files/{file}     a file of the page, for the editor and the preview
   DELETE /api/v2/oap/labs/{lab}/welcome/files/{file}     remove one
   POST   /api/v2/oap/labs/{lab}/welcome/approve          a site administrator approves a web name close to a well-known lab's
+  POST   /api/v2/oap/labs/{lab}/welcome/refuse           a site administrator refuses it: the page comes down
   GET    /api/v2/oap/welcome-reviews                     the pages waiting for that (a site administrator)
 """
 from typing import Any
@@ -66,8 +67,6 @@ def welcome_preview(lab: str, c: Ctx = Depends(ctx)):
 
 @router.post("/labs/{lab}/welcome/files", status_code=201, summary="Add a picture or a document to the page")
 def welcome_file_add(lab: str, c: Ctx = Depends(ctx), file: UploadFile = File(...)):
-    with c.pool.tx(readonly=True) as tx:
-        W.may_add_file(tx, c.principal, lab)
     fh = file.file
     fh.seek(0)
     head = fh.read(filetype.HEAD)
@@ -75,6 +74,8 @@ def welcome_file_add(lab: str, c: Ctx = Depends(ctx), file: UploadFile = File(..
     fh.seek(0, 2)
     size = fh.tell()
     fh.seek(0)
+    with c.pool.tx(readonly=True) as tx:
+        W.may_add_file(tx, c.principal, lab, size)       # A10: over the lab owner's storage is refused before anything is kept
     mime, kind = W.classify(file.filename, head, size)
     sha, size = U.put_stream(c.settings, iter(lambda: fh.read(fstore.CHUNK), b""),
                              W.PICTURE_MAX if kind == "picture" else W.DOCUMENT_MAX)
@@ -100,6 +101,12 @@ def welcome_file_remove(lab: str, file: str, c: Ctx = Depends(ctx)):
 def welcome_approve(lab: str, c: Ctx = Depends(ctx)):
     with c.pool.tx() as tx:
         return W.approve(tx, c.principal, c.actor, lab)
+
+
+@router.post("/labs/{lab}/welcome/refuse", summary="Refuse a web name close to a well-known lab's (site administrator)")
+def welcome_refuse(lab: str, c: Ctx = Depends(ctx)):
+    with c.pool.tx() as tx:
+        return W.refuse(tx, c.principal, c.actor, lab)
 
 
 @router.get("/welcome-reviews", summary="Welcome pages waiting for a site administrator")

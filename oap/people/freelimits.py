@@ -194,6 +194,14 @@ def _team_bytes(tx, team_ids):
                       "WHERE r.team_id = ANY(CAST(:t AS int[])) AND u.state IN (1, 2)", t=sorted(team_ids)))
 
 
+def welcome_bytes(tx, lab_id=None, owner=None):
+    """Bytes of Welcome page files (oap.lab_welcome_files, no new table): one lab's, or every lab one person owns."""
+    if lab_id is not None:
+        return int(tx.val("SELECT coalesce(sum(size), 0) FROM oap.lab_welcome_files WHERE lab_id = :l", l=int(lab_id)))
+    return int(tx.val("SELECT coalesce(sum(f.size), 0) FROM oap.lab_welcome_files f JOIN oap.labs l ON l.id = f.lab_id "
+                      "WHERE l.owner_id = :o", o=int(owner)))
+
+
 def storage(tx, team_id):
     """(limit bytes or None, used bytes, scope 'owner' | 'team' | None, owner user id or None) for one team."""
     if team_id is None:
@@ -205,7 +213,8 @@ def storage(tx, team_id):
     if owner is None:
         return per_team, _team_bytes(tx, [int(team_id)]), "team", None
     pool = (_whole(tx, FREE_OWNER_STORAGE) or int(DEFAULTS[FREE_OWNER_STORAGE])) * MB
-    return pool, _team_bytes(tx, owner_free_teams(tx, owner)), "owner", int(owner)
+    # #157 A10: the Welcome page files of the labs this person owns draw on the same pool
+    return pool, _team_bytes(tx, owner_free_teams(tx, owner)) + welcome_bytes(tx, owner=owner), "owner", int(owner)
 
 
 def storage_limit(tx, team_id):
