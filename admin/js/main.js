@@ -72,7 +72,6 @@ function reviewBadge(n) {
     b.hidden = !n;
   }
 }
-document.addEventListener('reviews-count', (e) => reviewBadge(e.detail));
 
 async function lockNotice() {
   try {
@@ -114,6 +113,7 @@ function frame() {
   }
   nav.addEventListener('click', (e) => { if (e.target.closest('a')) { setMenu(false); more.querySelector('details').open = false; } });
   window.addEventListener('resize', fit);
+  document.addEventListener('reviews-count', (e) => reviewBadge(e.detail));
   const banner = h('p', { class: 'banner', hidden: true });
   const notice = h('div', { class: 'notice' });
   const screen = h('div');
