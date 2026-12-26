@@ -642,11 +642,13 @@ def run(pool, cfg, p, body, ids_out=None, linked_out=None):
             raise
         link_kinds = _link_kinds(body) if linked_out is not None and source_kind(body) is not None else []
         if link_kinds and rows and len(rows[0]) > len(cols):
-            shown = {i for r in rows[:limit] for i in (r[-1] if isinstance(r[-1], (list, tuple)) else [r[-1]])}
+            shown = {i for r in rows[:limit] for i in (r[-1] if isinstance(r[-1], (list, tuple)) else [r[-1]])
+                     if i is not None}
             linked_out.extend(_linked_shown(tx, p, source_kind(body), shown, link_kinds))
     ids = []
     if with_ids and rows and len(rows[0]) > len(cols):
-        ids = [r[-1] if isinstance(r[-1], (list, tuple)) else [r[-1]] for r in rows]
+        # an aggregate over no rows is still one row, and its array_agg of ids is NULL, not empty (D.5989): no record
+        ids = [[i for i in (r[-1] if isinstance(r[-1], (list, tuple)) else [r[-1]]) if i is not None] for r in rows]
         rows = [r[:-1] for r in rows]
     rows = [[_out(v) for v in r] for r in (rows or [])]
     if len(rows) <= limit:
