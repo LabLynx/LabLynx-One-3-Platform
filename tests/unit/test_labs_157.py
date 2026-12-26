@@ -165,8 +165,9 @@ def test_lab_apps_narrow_the_teams_menu_and_a_lab_administrator_manages_only_the
     assert client.patch("/api/v2/oap/labs/%d" % lid, json={"apps": ["app-one", "app-two"]}, headers=o.h).status_code == 200
     with pool.tx() as tx:
         from oap.auth import signup
-        assert signup.team_apps(tx, o.teams[0]) == ["app-one", "app-two"]
-        assert signup.all_team_apps(tx)[o.teams[1]] == ["app-one", "app-two"]
+        # #152 T23: the application every app is drawn in stays, though the lab screen never offers it
+        assert signup.team_apps(tx, o.teams[0]) == ["lablynx-one", "app-one", "app-two"]
+        assert signup.all_team_apps(tx)[o.teams[1]] == ["lablynx-one", "app-one", "app-two"]
         assert signup.made_team(tx, o.id) is None                      # a lab's list never makes a team look like a Free one
     assert client.patch("/api/v2/oap/labs/%d" % lid, json={"apps": None}, headers=o.h).status_code == 200
     with pool.tx() as tx:
