@@ -43,7 +43,7 @@ MANIFEST_KEYS = ("format", "kind", "name", "version", "publisher", "requires", "
 # Keys a manifest may carry or leave out, read as the platform's oap/packages/manifest.py reads them, word for word: a
 # package sealed before them keeps its seal and its meaning.
 OPTIONAL_KEYS = ("key", "runtime", "route", "data_change", "source_commit", "outside", "outside_purposes", "units", "backup",
-                 "brand")
+                 "brand", "storage")
 # brand: the name people see, at most BRAND_MOST characters; the manifest's name stays the permanent ID.
 BRAND_MOST = 60
 ACT_FOR = ("team", "site")
@@ -57,7 +57,8 @@ COMMIT = re.compile(r"^[0-9a-f]{40}\Z")
 STOPS_OLD = "stops_old"
 KINDS = ("application", "platform", "host")
 TOP_FOLDERS = ("server", "browser", "docs")
-PERMISSION = re.compile(r"^api:[a-z][a-z0-9_]*\.(read|write)\Z")
+# api:<area>.<read|write>, and app storage's storage:<collection>:<read|write> (3.0.3, D.5805, R3), as the platform reads them
+PERMISSION = re.compile(r"^(api:[a-z][a-z0-9_]*\.(read|write)|storage:[a-z][a-z0-9_]{0,62}:(read|write))\Z")
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*\Z")
 VERSION = re.compile(r"^\d{1,6}(\.\d{1,6}){0,3}\Z", re.ASCII)
 SHA256 = re.compile(r"^[0-9a-f]{64}\Z")
@@ -347,7 +348,33 @@ def extras_problems(m):
         out.append("source_commit must be the 40 hex digits of a commit")
     if "brand" in m and not brand_ok(m["brand"]):
         out.append("brand must be the name people see: 1 to %d characters, with no line break, control character or space at either end" % BRAND_MOST)
-    return out + outside_problems(m) + units_problems(m)
+    return out + outside_problems(m) + units_problems(m) + storage_problems(m)
+
+STORAGE_COLLECTION = re.compile(r"^[a-z][a-z0-9_]{0,62}\Z")
+STORAGE_FIELD = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,62}\Z")
+STORAGE_ENTRY_KEYS = ("scope", "searchable", "reason", "write")
+
+
+def storage_problems(m):
+    """What is wrong with a manifest's app storage declaration (3.0.3, D.5805, R3), in words: empty when nothing is.
+    storage is {"collections": {name: {"scope": "team" or "lab", "searchable": [field, ...], "reason": true or false,
+    "write": "member" or "admin"}}}; each collection declared is asked for by storage:<name>:read or :write."""
+    if "storage" not in m:
+        return []
+    s = m["storage"]
+    words = ("storage must be {\"collections\": {name: {\"scope\": \"team\" or \"lab\", \"searchable\": [field names], "
+             "\"reason\": true or false, \"write\": \"member\" or \"admin\"}}}, each name asked for in permissions")
+    if not isinstance(s, dict) or set(s) != {"collections"} or not isinstance(s["collections"], dict) or not s["collections"]:
+        return [words]
+    asked = set(p for p in m.get("permissions") or [] if isinstance(p, str))
+    for name, e in s["collections"].items():
+        if not STORAGE_COLLECTION.match(str(name)) or not isinstance(e, dict) or set(e) - set(STORAGE_ENTRY_KEYS) \
+                or e.get("scope", "team") not in ("team", "lab") or e.get("write", "member") not in ("member", "admin") \
+                or not isinstance(e.get("reason", False), bool) or not isinstance(e.get("searchable", []), list) \
+                or not all(isinstance(f, str) and STORAGE_FIELD.match(f) for f in e.get("searchable", [])) \
+                or not ({"storage:%s:read" % name, "storage:%s:write" % name} & asked):
+            return [words]
+    return []
 
 
 def asks(m):
