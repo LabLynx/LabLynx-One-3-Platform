@@ -38,6 +38,12 @@
                                    batches added together
     oap refused-remove             the protected account's job: removes refused tries older than the time the client
                                    chose (OAP_REFUSED_HOLD_DAYS; none by default), connecting as OAP_REFUSED_REMOVER_URL
+    oap app-records-export --team N --out FILE
+                                   a team's app records with their audit history, counts and fingerprint, as JSON
+                                   (3.0.3, D.5805 R10: the team export, and the app-records part of a Teams-to-Enterprise move)
+    oap app-records-import --team N --in FILE
+                                   that file's records into team N of this installation (a team with no app records;
+                                   people matched by email); counted and fingerprinted equal, or nothing is imported
     oap audit-copy-check           the outside audit copy's setup test: both keys do what they should, the
                                    storage refuses everything they are barred from, and the test object is
                                    locked for ten years; recorded in the audit log; exit 0 only on a pass
@@ -613,6 +619,34 @@ def audit_restore_record(cfg, args):
         pool.close()
 
 
+def app_records_command(cfg, args):
+    """A team's app records out of this installation, or into it (D.5805 R10). Prints the counts and fingerprint."""
+    from . import errors
+    from .appstore import teamcopy
+    from .audit import writer as audit
+    pool = db.Pool(cfg.db_params(), size=1)
+    try:
+        if args.cmd == "app-records-export":
+            with pool.tx(readonly=True) as tx:
+                bundle = teamcopy.team_bundle(tx, args.team)
+            fd = os.open(args.out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(bundle, fh, ensure_ascii=False, sort_keys=True)
+            out = {k: bundle[k] for k in ("team", "count", "counts", "history_rows", "fingerprint")}
+        else:
+            with open(args.infile, encoding="utf-8") as fh:
+                bundle = json.load(fh)
+            with pool.tx() as tx:
+                out = teamcopy.import_bundle(tx, audit.Actor(kind="system"), bundle, args.team)
+    except errors.OAPError as ex:
+        print(json.dumps({"refused": ex.message}))
+        return 1
+    finally:
+        pool.close()
+    print(json.dumps(out, sort_keys=True))
+    return 0
+
+
 def audit_copy_check(cfg):
     """The outside copy's setup test (#103 R87 (9)): prints the result (the place, the time, each check, never a key),
     records it in the audit log, and exits 0 only when every check passed."""
@@ -801,6 +835,12 @@ def main(argv=None):
     v.add_argument("--checkpoint", action="store_true")
     v.add_argument("--backup", action="store_true")
     sub.add_parser("audit-copy-check")
+    ax = sub.add_parser("app-records-export")
+    ax.add_argument("--team", type=int, required=True)
+    ax.add_argument("--out", required=True)
+    am = sub.add_parser("app-records-import")
+    am.add_argument("--team", type=int, required=True)
+    am.add_argument("--in", dest="infile", required=True)
     rt = sub.add_parser("refused-tries")
     rt.add_argument("--since")
     sub.add_parser("refused-remove")
@@ -977,6 +1017,8 @@ def main(argv=None):
             pool.close()
         print(json.dumps(out, default=str))
         return 0 if args.rebuild or out["ok"] else 1
+    elif args.cmd in ("app-records-export", "app-records-import"):
+        return app_records_command(cfg, args)
     elif args.cmd == "audit-copy-check":
         return audit_copy_check(cfg)
     elif args.cmd == "refused-tries":
