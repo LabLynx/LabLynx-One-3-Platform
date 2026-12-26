@@ -3331,7 +3331,7 @@
   "method": "POST",
   "path": "/api/v2/oap/application-tickets/redeem",
   "summary": "An application's own key presents a ticket and learns who is signed in",
-  "response": "{userid, email, firstname, lastname}, and app_session, the application session's token, once, with teams, its team reach (ascending team ids), for a key with a scope",
+  "response": "{userid, email, firstname, lastname}, and app_session, the application session's token, once, with teams, its team reach (ascending team ids), for a key with a scope, and team, the team the person's platform session is in now, when it is in that reach",
   "codes": "200,401,403",
   "perm": "the application's own key, with api:identity.read",
   "probes": [

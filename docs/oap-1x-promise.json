@@ -2039,7 +2039,7 @@
    "params": "",
    "path": "/api/v2/oap/application-tickets/redeem",
    "reason": null,
-   "response": "{userid, email, firstname, lastname}, and app_session, the application session's token, once, with teams, its team reach (ascending team ids), for a key with a scope"
+   "response": "{userid, email, firstname, lastname}, and app_session, the application session's token, once, with teams, its team reach (ascending team ids), for a key with a scope, and team, the team the person's platform session is in now, when it is in that reach"
   },
   {
    "body": "",

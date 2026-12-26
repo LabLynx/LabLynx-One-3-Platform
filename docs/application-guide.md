@@ -339,9 +339,11 @@ writes only the ticket's spending, the session and its audit row.
 A key whose package asked for `act_for`, approved, may act for a person who is signed in. Redeeming a ticket then opens an
 application session, and `app_session` is its token. You get it once, so keep it on your server and never send it to the
 browser. From LabLynx OAP 0.3.0 the answer also holds `teams`: the team ids the session may act in, in ascending order
-(the person's active memberships, only your key's own team when its scope is `team`). Start in the team the person last
-used, if it is listed, or else the first one listed; there is no need to ask team by team. An older platform does not
-send `teams`, so treat a missing field as "not told", not as "no teams". To act for that person, send your key as usual
+(the person's active memberships, only your key's own team when its scope is `team`). From 3.0.3 it also holds `team`: the
+team the person's platform session is in now, when that team is in `teams` (left out otherwise). Start in `team` when it
+is there, so your header and the Platform's own screens name the same team, else in the team the person last used, if it
+is listed, or else the first one listed; there is no need to ask team by team. An older platform does not send `teams`
+or `team`, so treat a missing field as "not told", not as "no teams". To act for that person, send your key as usual
 with three headers:
 
     X-OAP-Act-For: <their user id>
