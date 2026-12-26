@@ -3285,6 +3285,17 @@
    "response": "{lab, web_name, review}"
   },
   {
+   "body": "lab, client, status, from, to, assignee, needs_action, q, limit, offset",
+   "codes": "200,400,401,403",
+   "covered": true,
+   "id": "X-201",
+   "method": "POST",
+   "params": "",
+   "path": "/api/v2/oap/labportal/requests/search",
+   "reason": null,
+   "response": "{role, total, limit, offset, requests: [...], summary: {...}}, as the GET list returns it"
+  },
+  {
    "body": "",
    "codes": "200,308,404",
    "covered": true,

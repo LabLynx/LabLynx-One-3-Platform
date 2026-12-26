@@ -259,6 +259,13 @@ def test_staff_see_one_view_across_all_client_teams_and_nothing_of_another_lab(c
     assert api(client, "get", "/labportal/requests?from=%s&to=%s" % (today, today), staff).json()["total"] == 6
     assert api(client, "get", "/labportal/requests?from=2099-01-01", staff).json()["total"] == 0
     assert api(client, "get", "/labportal/requests?q=SV 1-", staff).json()["total"] == 2
+    # H-09 (T26): the same words in a body, not an address, answer the same list; a client's body cannot widen the scope
+    post = lambda body, who=staff: api(client, "post", "/labportal/requests/search", who, json=body)
+    assert post({"q": "SV 1-"}).json()["total"] == 2
+    assert post({"status": "in_progress", "needs_action": False}).json()["total"] == 1
+    assert post({"client": t0, "limit": 1}).json()["requests"].__len__() == 1
+    assert post({"status": "bogus"}).status_code == 400 and post(["q"]).status_code == 400
+    assert post({"client": ot}).json()["total"] == 0
     # a request in progress and not yet due needs no action; a completed one needs none; the rest do (and a client message does)
     na = api(client, "get", "/labportal/requests?needs_action=1", staff).json()
     assert na["total"] == 4 and na["summary"]["needs_action_today"] == 4

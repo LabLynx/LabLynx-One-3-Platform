@@ -9,6 +9,7 @@
   POST   /api/v2/oap/labs/{lab}/labportal/clients/{team}/invitations   {"emails"}: invite more people to a client team
   PUT    /api/v2/oap/labs/{lab}/labportal/staff/{user}            name a person staff; DELETE removes them
   GET    /api/v2/oap/labportal/requests                           the requests you may see (a client: your team's; staff: the lab's)
+  POST   /api/v2/oap/labportal/requests/search                    the same list as the GET, with the filters (and any typed words) in the body, never in an address (H-09)
   POST   /api/v2/oap/labportal/requests                           a client places a request in their client team
   GET    /api/v2/oap/labportal/requests/{id}                      one request with its messages and released results
   PATCH  /api/v2/oap/labportal/requests/{id}                      staff: status, assignee, due date; a client: cancel
@@ -26,7 +27,7 @@ from typing import Optional
 from fastapi import APIRouter, Body, Depends, File, Form, Request, Response, UploadFile
 
 from ...people import labportal as LP
-from ..deps import Ctx, ctx, query_dict
+from ..deps import Ctx, ctx, query_dict, reads_only
 from .files import _kept_type, _stream, _stored
 
 router = APIRouter(prefix="/api/v2/oap", tags=["labportal"])
@@ -80,6 +81,23 @@ def requests_list(request: Request, c: Ctx = Depends(ctx)):
     seen = []
     with c.pool.tx(readonly=True) as tx:
         out = LP.list_requests(tx, c.principal, query_dict(request), seen)
+        c.disclosed(LP.record_pairs(tx, seen))
+    return out
+
+
+@router.post("/labportal/requests/search", summary="The requests you may see, filtered by a body")
+@reads_only
+def requests_search(c: Ctx = Depends(ctx), body: Any = Body(None)):
+    """H-09: a web server logs every address it serves, so words a person typed into the search box travel in a body."""
+    if body is None:
+        body = {}
+    if not isinstance(body, dict):
+        from ... import errors
+        raise errors.bad("The body is an object of filters")
+    q = {k: ("1" if v is True else "" if v is False or v is None else str(v)) for k, v in body.items()}
+    seen = []
+    with c.pool.tx(readonly=True) as tx:
+        out = LP.list_requests(tx, c.principal, q, seen)
         c.disclosed(LP.record_pairs(tx, seen))
     return out
 

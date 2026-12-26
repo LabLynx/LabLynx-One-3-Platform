@@ -5350,6 +5350,24 @@
   "access": "none"
  },
  {
+  "id": "X-201",
+  "method": "POST",
+  "path": "/api/v2/oap/labportal/requests/search",
+  "summary": "The LabPortal requests you may see, filtered by a body",
+  "params": "",
+  "body": "lab, client, status, from, to, assignee, needs_action, q, limit, offset",
+  "response": "{role, total, limit, offset, requests: [...], summary: {...}}, as the GET list returns it",
+  "codes": "200,400,401,403",
+  "perm": "a client: the requests of their own client teams; the lab's staff: every request of the lab's client teams",
+  "probes": [],
+  "notes": "#157 H-09 (T26). The same list as GET /oap/labportal/requests with the filters in the body, so words typed into the search box never appear in an address (a web server logs every address).",
+  "caps": [],
+  "family": "X",
+  "act_for": false,
+  "lock": "open",
+  "access": "list"
+ },
+ {
   "id": "WEB-17",
   "method": "GET",
   "path": "/lab/{web}",

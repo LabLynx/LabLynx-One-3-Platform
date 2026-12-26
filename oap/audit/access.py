@@ -173,6 +173,7 @@ ROUTES = {
     # #157 step 3 (D.5796 item 4): a request is a record in the client team, so reading the list, one request with its form, or
     # one of its files names that record, for a client and for the lab's staff alike
     "GET /api/v2/oap/labportal/requests": ("list", "set"),
+    "POST /api/v2/oap/labportal/requests/search": ("list", "set"),
     "GET /api/v2/oap/labportal/requests/{req}": ("view", "set"),
     "GET /api/v2/oap/labportal/requests/{req}/files/{file_id}": ("download", "set"),
     "POST /api/v2/oap/teams/{team}/identifier-rule/preview": (NONE, None),

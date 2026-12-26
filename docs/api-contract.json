@@ -4535,6 +4535,20 @@
   "caps": []
  },
  {
+  "id": "X-201",
+  "family": "X",
+  "method": "POST",
+  "path": "/api/v2/oap/labportal/requests/search",
+  "summary": "The LabPortal requests you may see, filtered by a body",
+  "params": "",
+  "body": "lab, client, status, from, to, assignee, needs_action, q, limit, offset",
+  "response": "{role, total, limit, offset, requests: [...], summary: {...}}, as the GET list returns it",
+  "codes": "200,400,401,403",
+  "perm": "a client: the requests of their own client teams; the lab's staff: every request of the lab's client teams",
+  "probes": [],
+  "caps": []
+ },
+ {
   "id": "WEB-17",
   "family": "WEB",
   "method": "GET",
