@@ -205,3 +205,20 @@ def test_entries_grouped_count_and_named_value_shapes(client, world, recs):
     none = _q(client, world, who="sys_site", select=["id"], where=[team, {"field": "status.title", "op": "in",
                                                                            "value": ["No such status at all"]}])
     assert none.status_code == 200 and none.json()["rows"] == []
+
+
+def test_total_over_no_records_answers_zero_not_500(client, world, recs):
+    """D.5989 (#152 T10): a fresh Free team has no experiments yet, and Search asks the count of what this person may read
+    (aggregates count, no group_by). An aggregate over no rows is still one row, and its list of record ids is NULL, not
+    empty: the access entry must name no record for it instead of failing with a 500. Grouped, the same read is no rows."""
+    nothing = {"field": "title", "op": "=", "value": "D.5989 no record has this title"}
+    for who in ("alice", "sys_site"):
+        r = _q(client, world, who=who, aggregates=["count"], where=[nothing], limit=1)
+        assert r.status_code == 200, r.text
+        assert r.json()["rows"] == [[0]]
+        g = _q(client, world, who=who, group_by=["team"], aggregates=["count"], where=[nothing])
+        assert g.status_code == 200, g.text
+        assert g.json()["rows"] == []
+    # a total over records that exist still names them and counts them
+    some = _q(client, world, aggregates=["count"], where=[{"field": "title", "op": "=", "value": "Q alpha"}], limit=1)
+    assert some.status_code == 200 and some.json()["rows"] == [[1]], some.text

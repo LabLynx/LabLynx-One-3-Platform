@@ -2628,7 +2628,7 @@
   "audited": [],
   "params": "",
   "body": "ticket, state",
-  "response": "{userid, email, firstname, lastname}, and app_session, the application session's token, once, with teams, its team reach (ascending team ids), for a key with a scope, and team, the team the person's platform session is in now, when it is in that reach",
+  "response": "{userid, email, firstname, lastname}, and app_session, the application session's token, once, with teams, its team reach (ascending team ids), and team, the team the person's platform session is in when it is in that reach (else null), for a key with a scope",
   "codes": "200,401,403"
  },
  {

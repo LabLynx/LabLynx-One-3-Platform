@@ -193,14 +193,17 @@ def open_session(tx, key, claims):
                   k=key.api_key_id, s=platform_session, r=teams), token, teams
 
 
-def session_team(tx, claims, teams):
-    """D.5721: the team the person's platform session is in now, when it is one of the application session's reach, else
-    None. The application opens in it, so after a restart its header and the Platform's lists name the same team."""
+def session_team(tx, claims, reach):
+    """The team the platform session that made this ticket is in, when it is in the application session's reach, else None
+    (#152 T40, D.5980). The application starts its session there, so the Platform's session and the application's name the
+    same team: after a person accepts an invitation (their platform session opens in the team that invited them) and at
+    every fresh sign-in (it opens in the team of their latest session), the application no longer starts in a team of its
+    own choosing while the top bar, the Teams page and the lab's branding read the platform session's."""
     named = claims.get("session")
     if not named:
         return None
     team = tx.val("SELECT team_id FROM oap.sessions WHERE id_hash = :h", h=bytes.fromhex(named))
-    return team if team in (teams or []) else None
+    return team if team in (reach or []) else None
 
 
 def open_session_id(tx, token, key, person_id, team):

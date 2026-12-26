@@ -1258,7 +1258,8 @@ def test_a_person_named_gets_no_part_of_a_jobs_reach(sealed, job):
 
 # D.5721 (found 12-23 12:27 PM CST): after a restart the core reopened each person's application session in their FIRST
 # team while their platform session stayed in the team they were working in, so the header and the lists named different
-# teams. The redeem answer now names the platform session's current team when it is in the reach.
+# teams. The redeem answer now names the platform session's current team when it is in the reach (else null: #152 T40's
+# answer, merged at #142 line 11.1c, always carries the field).
 def test_the_redeem_answer_names_the_platform_sessions_current_team(sealed):
     for team in (sealed.a, sealed.b):
         key = sealed.site
@@ -1269,4 +1270,4 @@ def test_the_redeem_answer_names_the_platform_sessions_current_team(sealed):
 def test_a_current_team_outside_the_reach_is_not_named(sealed):
     key = sealed.team                                              # reach: Team A only
     r = sealed.redeem(key, sealed.ticket(key, sealed.sign_in("dana", sealed.b)))
-    assert r.status_code == 200 and list(r.json()["teams"]) == [sealed.a] and "team" not in r.json(), r.text
+    assert r.status_code == 200 and list(r.json()["teams"]) == [sealed.a] and r.json().get("team") is None, r.text

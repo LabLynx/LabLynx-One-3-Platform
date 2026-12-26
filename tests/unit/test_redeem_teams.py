@@ -79,3 +79,23 @@ def test_the_audit_row_is_unchanged_and_holds_no_token(sealed):
         row = tx.one("SELECT detail FROM oap.audit_events WHERE category = 'application.identity' ORDER BY id DESC LIMIT 1")
     detail = row["detail"] if isinstance(row["detail"], dict) else json.loads(row["detail"])
     assert isinstance(detail.get("app_session"), int) and who[FIELD] not in json.dumps(detail) and "teams" not in detail
+
+
+# #152 T40 (D.5980): the redeem answer names the team the person's platform session is in, so the application starts its
+# session there and the top bar, the Teams page's Current team and Home name one team. Before it, the application chose its
+# own (the team it remembered, else the first), and a person whose platform session opened in another team (after accepting
+# an invitation, or at a fresh sign-in into their latest session's team) saw two teams named as current.
+def _redeemed_in(sealed, key, who, team):
+    r = sealed.redeem(key, sealed.ticket(key, sealed.sign_in(who, team)))
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_the_answer_names_the_platform_sessions_team(sealed):
+    assert _redeemed_in(sealed, sealed.site, "dana", sealed.b)["team"] == sealed.b
+    assert _redeemed_in(sealed, sealed.site, "dana", sealed.a)["team"] == sealed.a
+
+
+def test_a_session_team_outside_the_reach_is_not_named(sealed):
+    who = _redeemed_in(sealed, sealed.team, "dana", sealed.b)
+    assert who["teams"] == [sealed.a] and who["team"] is None

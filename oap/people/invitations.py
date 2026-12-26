@@ -257,6 +257,19 @@ def revoke(tx, p, actor, team, inv_id):
     return _public(inv)
 
 
+def withdraw(tx, actor, inv_id, why):
+    """Withdraw one invitation for a caller that has already settled the right to (people/labportal.py, when a lab removes a
+    pending staff grant). Does nothing to an invitation no longer pending. True when it withdrew it."""
+    inv = _load(tx, str(inv_id), lock=True) if re.fullmatch(r"[0-9a-f]{%d}" % ID_LEN, str(inv_id or "")) else None
+    if inv is None or _expire(tx, inv) or inv["state"] != "pending":
+        return False
+    inv["state"], inv["revoked_at"], inv["revoked_by"] = "revoked", _iso(_now()), actor.user_id
+    _save(tx, inv, actor.user_id)
+    audit.write(tx, actor, "invite.revoke", team_id=inv["team_id"], target="email", old="pending", new="revoked",
+                detail={"invitation": inv["id"], "email": inv["email"], "why": why})
+    return True
+
+
 # ------------------------------------------------------------------------------------- the link
 def find(tx, token, lock=False):
     """The invitation a link's token opens, or None for a token that is not one (wrong form, unknown, wrong secret)."""

@@ -219,7 +219,7 @@ def read_config(tx, p, cfg=None):
     stored = {r["name"]: r for r in tx.all("SELECT name, value, is_secret, value_enc FROM oap.site_config")}
     out = {}
     for name in sorted(NAMES | set(stored)):
-        if name in BINDING_NAMES or name == PEPPER_CHECK or name.startswith("team_invite_"):
+        if name in BINDING_NAMES or name == PEPPER_CHECK or name.startswith(("team_invite_", "labportal_staff_pending_")):
             continue      # sign-in binding's own state: changed only through its own acts, never as a site setting
         if name == CHECKED_LIST or name == UNIT_TEAMS:
             continue      # the Host's checked list of the sealed records (#111 R67 (1) (c)): only the Host's report changes it

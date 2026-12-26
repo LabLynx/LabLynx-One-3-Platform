@@ -7,7 +7,8 @@
   GET    /api/v2/oap/labs/{lab}/labportal/clients                 the lab's client teams, a page at a time (staff)
   POST   /api/v2/oap/labs/{lab}/labportal/clients                 {"name", "emails"?}: set up a client team, invite its people
   POST   /api/v2/oap/labs/{lab}/labportal/clients/{team}/invitations   {"emails"}: invite more people to a client team
-  PUT    /api/v2/oap/labs/{lab}/labportal/staff/{user}            name a person staff; DELETE removes them
+  PUT    /api/v2/oap/labs/{lab}/labportal/staff/{user}            name a person staff (an address with no account: pending until
+                                                                  their first sign-in, #152 T36); DELETE removes them
   GET    /api/v2/oap/labportal/requests                           the requests you may see (a client: your team's; staff: the lab's)
   POST   /api/v2/oap/labportal/requests/search                    the same list as the GET, with the filters (and any typed words) in the body, never in an address (H-09)
   POST   /api/v2/oap/labportal/requests                           a client places a request in their client team
@@ -67,7 +68,7 @@ def labportal_client_invite(lab: str, team: str, c: Ctx = Depends(ctx), body: An
 @router.put("/labs/{lab}/labportal/staff/{user}", summary="Name a person as the lab's LabPortal staff")
 def labportal_staff_add(lab: str, user: str, c: Ctx = Depends(ctx)):
     with c.pool.tx() as tx:
-        return LP.set_staff(tx, c.principal, c.actor, lab, user, True)
+        return LP.set_staff(tx, c.principal, c.actor, lab, user, True, c.settings)
 
 
 @router.delete("/labs/{lab}/labportal/staff/{user}", summary="Remove a person from the lab's LabPortal staff")
