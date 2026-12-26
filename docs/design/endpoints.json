@@ -5332,6 +5332,24 @@
   "access": "download"
  },
  {
+  "id": "X-200",
+  "method": "POST",
+  "path": "/api/v2/oap/labs/{lab}/welcome/refuse",
+  "summary": "Refuse a web name close to a well-known laboratory's",
+  "params": "",
+  "body": "",
+  "response": "{lab, web_name, review}",
+  "codes": "200,401,403,404",
+  "perm": "a site administrator",
+  "probes": [],
+  "notes": "#157 step 4, A16 (T30). The page is taken down and leaves the review list. Audit entry: welcome.review_refused.",
+  "caps": [],
+  "family": "X",
+  "act_for": false,
+  "lock": "locked",
+  "access": "none"
+ },
+ {
   "id": "WEB-17",
   "method": "GET",
   "path": "/lab/{web}",

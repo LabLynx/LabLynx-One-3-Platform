@@ -4377,6 +4377,21 @@
   "codes": "200,401,404"
  },
  {
+  "id": "X-200",
+  "family": "X",
+  "method": "POST",
+  "path": "/api/v2/oap/labs/{lab}/welcome/refuse",
+  "summary": "Refuse a web name close to a well-known laboratory's",
+  "who": "a site administrator",
+  "lock": "locked",
+  "access": "none",
+  "audited": [],
+  "params": "",
+  "body": "",
+  "response": "{lab, web_name, review}",
+  "codes": "200,401,403,404"
+ },
+ {
   "id": "WEB-17",
   "family": "WEB",
   "method": "GET",

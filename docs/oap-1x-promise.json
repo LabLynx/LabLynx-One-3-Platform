@@ -3275,6 +3275,17 @@
   },
   {
    "body": "",
+   "codes": "200,401,403,404",
+   "covered": true,
+   "id": "X-200",
+   "method": "POST",
+   "params": "",
+   "path": "/api/v2/oap/labs/{lab}/welcome/refuse",
+   "reason": null,
+   "response": "{lab, web_name, review}"
+  },
+  {
+   "body": "",
    "codes": "200,308,404",
    "covered": true,
    "id": "WEB-17",
