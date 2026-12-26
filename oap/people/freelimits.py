@@ -282,6 +282,6 @@ def all_plans(tx, team_ids=None):
         if not tail.isdigit() or (team_ids is not None and int(tail) not in team_ids):
             continue
         lim, used, scope, _owner = storage(tx, int(tail))
-        out[int(tail)] = {"plan": PLAN_FREE, "storage_limit_bytes": lim, "storage_limit": _words(lim),
+        out[int(tail)] = {"plan": PLAN_FREE, "storage_limit_bytes": lim, "storage_limit": _words(lim) if lim else None,
                           "storage_used_bytes": used, "storage_scope": scope}
     return out
