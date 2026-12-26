@@ -51,7 +51,7 @@ in a SQLite file of LabLynx.One's own, and uot_oap.py holds SQLite tables and ca
 with no HTTP client and some other way out (a raw socket, a subprocess, ctypes) is the violation
 (seam-without-http): that is a back door to the platform the patterns above would not see.
 
-INFORMATIONAL, NOT A VIOLATION. LabLynx.One files that read eLabFTW's MySQL database directly (db,
+INFORMATIONAL, NOT A VIOLATION. LabLynx.One files that read the 2.x product's MySQL database directly (db,
 pymysql): allowed for 2.x today, and due to move behind the platform's API by milestone M4 (#103 R7,
 R50). They are counted so the M4 half of A4 has a number.
 
@@ -431,7 +431,7 @@ def main(argv=None):
                               "no HTTP client, and no way out of its own"))
     if not seam:
         print("  no *_oap.py file found")
-    print("Informational: LabLynx.One files reading eLabFTW's database directly (db, pymysql), due to move "
+    print("Informational: LabLynx.One files reading the 2.x product's database directly (db, pymysql), due to move "
           "by M4: %d file(s)" % len(elab_files))
     for p in sorted(elab_files):
         print("  %s (line %s)" % (p, ", ".join(str(n) for n in elab_files[p][:5])))
