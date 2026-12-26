@@ -11,6 +11,9 @@ including empty, null, JSON, decimal, time and fixed-width values. Then 0050 run
   * every table's rows, read whole before, are read back identical after (same columns, same values, same count), now
     served by the same-named view over oap.app_records, and the store holds exactly that many records of each collection;
   * each carried table left one app_storage.carried audit row with its row count and fingerprint;
+  * each carried record has its own first audit entry (app_record.carried, the store's record kind, its new number)
+    naming its old table, its old key and the md5 of its old row, one for every row the old table had, and the audit
+    chain still verifies (plan line 11.2e);
   * the old tables are gone (each name is now a view) and new rows written through a view land in the store with new ids;
   * a planted fault, a carried value changed or a row lost on the way in, stops the upgrade: the database stays at 0049
     with every old table and every row as it was.
@@ -21,6 +24,7 @@ import shutil
 import pytest
 
 from oap import db
+from oap.audit import verify as audit_verify
 from oap.db import migrate, scratch
 
 TABLES = ("labportal_requests", "labportal_messages", "lab_staff", "resource_booking", "events", "storage_units",
@@ -129,13 +133,14 @@ def at_0049(base_params, tmp_path):
             _seed(con)
             con.run("COMMIT")
             before = {t: _whole(con, t) for t in TABLES}
+            md5s = {t: sorted(r[0] for r in con.run("SELECT md5(to_jsonb(x)::text) FROM oap.%s x" % t)) for t in TABLES}
         finally:
             con.close()
-        yield p, before
+        yield p, before, md5s
 
 
 def test_the_fourteen_tables_are_carried_and_counted_equal(at_0049):
-    p, before = at_0049
+    p, before, _md5s = at_0049
     assert all(len(rows) > 0 for _cols, rows in before.values()), {t: len(r) for t, (_c, r) in before.items()}
     applied = migrate.migrate(p, log=lambda *_: None)
     assert 50 in applied
@@ -187,7 +192,7 @@ PLANTS = {
 
 @pytest.mark.parametrize("fault", sorted(PLANTS))
 def test_a_planted_mismatch_stops_the_upgrade_with_nothing_changed(at_0049, tmp_path, fault):
-    p, before = at_0049
+    p, before, _md5s = at_0049
     planted = tmp_path / "planted"
     shutil.copytree(migrate.MIGRATIONS_DIR, planted)
     path = planted / "0050_app_records.sql"
@@ -205,5 +210,39 @@ def test_a_planted_mismatch_stops_the_upgrade_with_nothing_changed(at_0049, tmp_
         for t in TABLES:
             assert con.run("SELECT relkind FROM pg_class WHERE oid = to_regclass('oap.%s')" % t)[0][0] == "r", t
             assert _whole(con, t) == before[t], t
+    finally:
+        con.close()
+
+
+def test_each_carried_record_has_its_own_first_audit_entry(at_0049):
+    """Plan line 11.2e: every carried record's history starts with an entry pointing back to its old table and row."""
+    p, before, md5s = at_0049
+    migrate.migrate(p, log=lambda *_: None)
+    con = db.connect(p)
+    try:
+        total = 0
+        for t in TABLES:
+            app = APPS.get(t, "lablynx-one")
+            recs = con.run("SELECT id, team_id, key, md5(content::text) FROM oap.app_records WHERE app = :a AND collection = :c "
+                           "ORDER BY id", a=app, c=t)
+            entries = con.run(
+                "SELECT record_id, team_id, kind_id, target, detail->>'from_table', detail->>'from_key', "
+                "detail->>'from_row_md5', (detail->>'record')::bigint, detail->>'app', detail->>'collection', actor_kind "
+                "FROM oap.audit_events WHERE category = 'app_record.carried' AND detail->>'collection' = :c ORDER BY id", c=t)
+            assert len(entries) == len(recs) == len(before[t][1]), (t, len(entries), len(recs))
+            by_rec = {e[0]: e for e in entries}
+            assert len(by_rec) == len(entries), (t, "one entry per record")
+            for rid, team, key, h in recs:
+                e = by_rec[rid]
+                assert e[1:] == [team, 90, "app_record", "oap." + t, key, h, rid, app, t, "migration"], (t, rid, e)
+            # the old rows, hashed before the upgrade, are exactly the rows the entries point back to
+            assert sorted(e[6] for e in entries) == md5s[t], t
+            # and each entry is the first of the record's history (kind 90, its number)
+            firsts = con.run("SELECT DISTINCT ON (record_id) record_id, category FROM oap.audit_events WHERE kind_id = 90 "
+                             "AND record_id = ANY(CAST(:i AS int[])) ORDER BY record_id, id", i=[r[0] for r in recs])
+            assert all(f[1] == "app_record.carried" for f in firsts) and len(firsts) == len(recs), t
+            total += len(entries)
+        print("carried records, each with its own first audit entry:", total)
+        assert audit_verify.verify(db.Tx(con))["ok"]
     finally:
         con.close()
