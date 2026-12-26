@@ -193,6 +193,16 @@ def open_session(tx, key, claims):
                   k=key.api_key_id, s=platform_session, r=teams), token, teams
 
 
+def session_team(tx, claims, teams):
+    """D.5721: the team the person's platform session is in now, when it is one of the application session's reach, else
+    None. The application opens in it, so after a restart its header and the Platform's lists name the same team."""
+    named = claims.get("session")
+    if not named:
+        return None
+    team = tx.val("SELECT team_id FROM oap.sessions WHERE id_hash = :h", h=bytes.fromhex(named))
+    return team if team in (teams or []) else None
+
+
 def open_session_id(tx, token, key, person_id, team):
     """The id of the open application session this token names for this key, person and team, or None. Whatever is wrong
     with it, the answer is the same, so a caller cannot tell one reason from another."""
