@@ -172,10 +172,10 @@ def test_lab_apps_narrow_the_teams_menu_and_a_lab_administrator_manages_only_the
     with pool.tx() as tx:
         assert signup.team_apps(tx, o.teams[0]) is None
     # the administrator is named by the account owner; a plain person cannot name one
+    with pool.tx() as tx:       # the administrator also administers one of the lab's teams (so the owner knows them: 6.2r0 B-01)
+        tx.run("INSERT INTO oap.memberships (user_id, team_id, is_admin) VALUES (:u, :t, true)", u=adm.id, t=o.teams[1])
     assert client.put("/api/v2/oap/labs/%d/administrators/%d" % (lid, adm.id), headers=adm.h).status_code == 404
     assert client.put("/api/v2/oap/labs/%d/administrators/%d" % (lid, adm.id), headers=o.h).status_code == 200
-    with pool.tx() as tx:       # the administrator also administers one of the lab's teams
-        tx.run("INSERT INTO oap.memberships (user_id, team_id, is_admin) VALUES (:u, :t, true)", u=adm.id, t=o.teams[1])
     assert client.delete("/api/v2/oap/labs/%d/teams/%d" % (lid, o.teams[1]), headers=adm.h).status_code == 200
     assert client.delete("/api/v2/oap/labs/%d/teams/%d" % (lid, o.teams[0]), headers=adm.h).status_code == 403     # not theirs
     assert client.patch("/api/v2/oap/labs/%d" % lid, json={"name": "Hijack"}, headers=adm.h).status_code == 403     # owner only
@@ -220,3 +220,27 @@ def test_studio_labs_are_carried_over_once_and_unchanged(client, make, pool):
     again = client.post("/api/v2/oap/labs/carry-over", json=body, headers=sysadm.h).json()
     assert again["made"] == [] and again["kept"] == [{"origin": "studio:lab-%s" % RUN, "id": lid}]
     assert client.post("/api/v2/oap/labs/carry-over", json=body, headers=o.h).status_code == 403
+
+
+def test_a_lab_owner_cannot_look_up_a_stranger_by_id_or_email_6_2r0_B01(client, make, pool):
+    """6.2r0 B-01: every Free sign-up can make a lab; naming a person as lab administrator answered with that person's email
+    and name for any id or address on the site. A person the owner shares no team with is now answered exactly as an id or
+    address no account holds, and nothing about them comes back. A person in one of the owner's teams can still be named."""
+    o, stranger, colleague = make("b01o", teams=1), make("b01s", teams=1), make("b01c", teams=0)
+    with pool.tx() as tx:
+        tx.run("INSERT INTO oap.memberships (user_id, team_id) VALUES (:u, :t)", u=colleague.id, t=o.teams[0])
+        s_email = tx.val("SELECT email FROM oap.users WHERE id = :u", u=stranger.id)
+        nobody = tx.val("SELECT max(id) + 1000 FROM oap.users")
+    lid = lab(client, o, "B01 Lab %s" % RUN, teams=o.teams).json()["id"]
+    url = "/api/v2/oap/labs/%d/administrators/%s"
+    missing = client.put(url % (lid, nobody), headers=o.h)
+    missing_mail = client.put(url % (lid, "nobody-%s@labs.test" % RUN), headers=o.h)
+    for token in (stranger.id, s_email):
+        r = client.put(url % (lid, token), headers=o.h)
+        same = [(x.status_code, x.json().get("message")) for x in (r, missing, missing_mail)]
+        assert same[0] == same[1] == same[2] and same[0][0] == 404, same
+        assert s_email not in r.text
+    with pool.tx() as tx:
+        assert not tx.val("SELECT 1 FROM oap.lab_admins WHERE lab_id = :l AND user_id = :u", l=lid, u=stranger.id)
+    r = client.put(url % (lid, colleague.id), headers=o.h)
+    assert r.status_code == 200 and colleague.id in r.json()["administrators"], r.text

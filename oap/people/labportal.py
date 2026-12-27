@@ -251,6 +251,9 @@ def set_staff(tx, p, actor, lab_id, user, on, cfg=None):
     lab = _lab_manager(tx, p, lab_id)
     u = L.user_id_of(tx, user)                  # a person's id, or their email address (the owner's screen names people by email)
     email = str(user or "").strip().lower()
+    if u and not L.known_to(tx, p, u, lab["id"]):
+        u = 0                                   # 6.2r0 B-01: a person the caller does not know is answered as an address with no
+                                                # account: named by email it is a pending grant (they accept by signing in)
     if not u:
         if "@" not in email or not mail.valid_address(email):
             raise errors.not_found("No person with that id or email")
@@ -306,10 +309,14 @@ def _lab_home_team(tx, lab):
 
 
 def name_pending(tx, p, actor, lab, email, cfg=None):
-    """A pending staff grant for an address with no account, and the invitation that lets the person sign in."""
+    """A pending staff grant for an address with no account (or one the caller does not know), and the invitation that lets the
+    person sign in."""
     import json
     from . import invitations
     invitation, team = None, _lab_home_team(tx, lab)
+    if team is not None and not (p.is_sysadmin or lab["owner_id"] == p.user_id or L._administers_team(tx, p.user_id, team)):
+        team = None                             # 6.2r0 B-02: a lab administrator invites into none of the owner's teams but their
+                                                # own; the grant still becomes staff at the person's sign-in
     if team is not None:
         sent = invitations.send(tx, p, actor, cfg, team, {"emails": [email]}, by_lab=True)
         invitation = next((r.get("id") for r in sent["results"] if r.get("result") == "sent"), None)

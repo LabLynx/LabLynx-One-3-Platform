@@ -155,3 +155,45 @@ def test_grants_are_not_settings_and_only_the_lab_with_labportal_makes_them(clie
     assert api(client, "put", staff_path(lab2, "y-" + email), owner2).status_code == 403
     assert len(pending_rows(pool, lab_id)) == 1 and pending_rows(pool, lab2) == []
     api(client, "delete", staff_path(lab_id, email), owner)
+
+
+def test_a_stranger_named_by_id_or_email_reveals_nothing_6_2r0_B01(client, make, sysadmin, pool, world):
+    """6.2r0 B-01: naming a person the lab owner shares no team with answered with that person's email and name. Now an id is
+    answered as no such person, and an address as an address with no account: a pending grant the person accepts by signing in.
+    The answer carries nothing the owner did not type, and the person is not made staff."""
+    owner, _staff, lab_id = make_lab(client, make, sysadmin, "b01lp")
+    stranger = make("b01lps", teams=1)
+    with pool.tx(readonly=True) as tx:
+        s_email = tx.val("SELECT email FROM oap.users WHERE id = :u", u=stranger.id).lower()
+        nobody = tx.val("SELECT max(id) + 1000 FROM oap.users")
+    a, b = api(client, "put", "/labs/%d/labportal/staff/%d" % (lab_id, stranger.id), owner), \
+        api(client, "put", "/labs/%d/labportal/staff/%d" % (lab_id, nobody), owner)
+    assert (a.status_code, a.json().get("message")) == (b.status_code, b.json().get("message")) and a.status_code == 404, a.text
+    r = api(client, "put", staff_path(lab_id, s_email), owner)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert stranger.id not in body["staff"] and stranger.id not in [x["id"] for x in body["staff_people"]]
+    assert "b01lps Portal" not in r.text                          # the stranger's name (Person: firstname tag, lastname Portal)
+    assert s_email in [g["email"] for g in body["staff_pending"]]
+    assert not is_staff_row(pool, lab_id, s_email)
+    api(client, "delete", staff_path(lab_id, s_email), owner)
+
+
+def test_a_lab_administrator_does_not_invite_into_the_owners_team_6_2r0_B02(client, make, sysadmin, pool, world):
+    """6.2r0 B-02: a lab administrator naming a new address as staff sent an invitation into the owner's own team (by_lab
+    skipped the team-admin test), so they could add anyone to it. Now the grant is made with no invitation into a team the
+    administrator does not run; the owner naming an address still sends one."""
+    owner, staff, lab_id = make_lab(client, make, sysadmin, "b02lp")
+    assert api(client, "put", "/labs/%d/administrators/%d" % (lab_id, staff.id), owner).status_code == 200   # a plain member
+    email = "b02-%s@staff36.test" % RUN
+    r = api(client, "put", staff_path(lab_id, email), staff)
+    assert r.status_code == 200, r.text
+    [g] = [g for g in r.json()["staff_pending"] if g["email"] == email]
+    assert g["invitation"] is None, g
+    with pool.tx(readonly=True) as tx:
+        assert not tx.val("SELECT 1 FROM oap.site_config WHERE name LIKE 'team\\_invite\\_%' AND value LIKE :e", e="%" + email + "%")
+    api(client, "delete", staff_path(lab_id, email), owner)
+    r = api(client, "put", staff_path(lab_id, email), owner)
+    [g] = [g for g in r.json()["staff_pending"] if g["email"] == email]
+    assert g["invitation"], g
+    api(client, "delete", staff_path(lab_id, email), owner)

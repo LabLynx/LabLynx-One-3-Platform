@@ -385,8 +385,8 @@ def remove_team(tx, p, actor, lab_id, team):
 
 
 def user_id_of(tx, token):
-    """A person named by id or by email address (the owner's screen names people by email). 0 when nobody has it. Only a person
-    the Platform already holds is found, so this tells the caller nothing about anyone who has no account here beyond that."""
+    """A person named by id or by email address (the owner's screen names people by email). 0 when nobody has it. Callers that
+    answer with the person's email or name check known_to first (6.2r0 B-01)."""
     t = str(token or "").strip()
     if t.isdigit() and int(t) < 2 ** 31:
         return int(t) if tx.val("SELECT 1 FROM oap.users WHERE id = :u", u=int(t)) else 0
@@ -395,12 +395,28 @@ def user_id_of(tx, token):
     return 0
 
 
+def known_to(tx, p, user_id, lab_id=None):
+    """6.2r0 B-01: may this caller name this person, and so read their email and name back? A site administrator may; anyone else
+    only a person they share a team with, or one already this lab's administrator or LabPortal staff. Anyone else is answered
+    exactly as a person with no account, so a lab owner (every Free sign-up can make a lab) cannot walk the site's people."""
+    if p.is_sysadmin or user_id == p.user_id:
+        return True
+    if tx.val("SELECT 1 FROM oap.memberships a JOIN oap.memberships b ON b.team_id = a.team_id WHERE a.user_id = :me "
+              "AND b.user_id = :u AND NOT a.is_archived AND NOT b.is_archived LIMIT 1", me=p.user_id, u=user_id):
+        return True
+    return lab_id is not None and bool(tx.val(
+        "SELECT 1 FROM oap.lab_admins WHERE lab_id = :l AND user_id = :u UNION ALL "
+        "SELECT 1 FROM oap.lab_staff WHERE lab_id = :l AND user_id = :u LIMIT 1", l=lab_id, u=user_id))
+
+
 def set_admin(tx, p, actor, lab_id, user, on):
     lab = _lab(tx, lab_id)
     if not _can_see(tx, p, lab):
         raise errors.not_found("No lab with that id")
     _manager(tx, p, lab)
     u = user_id_of(tx, user)
+    if u and not known_to(tx, p, u, lab["id"]):
+        u = 0                                     # 6.2r0 B-01: answered as no such person
     if not u:
         raise errors.not_found("No person with that id or email")
     if on:
