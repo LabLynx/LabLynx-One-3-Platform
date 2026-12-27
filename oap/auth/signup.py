@@ -145,12 +145,19 @@ def own_apps(tx, team_id):
 
 
 def _with_lab(own, lab):
-    """#157 R10: a lab's apps setting narrows its teams' lists. None on either side means every app."""
+    """#157 R10: a lab's apps setting narrows its teams' lists. None on either side means every app.
+
+    #152 T23 (A6): the lab list never narrows away the application every other app is drawn in (labportal.HOST_APP).
+    The lab screen does not offer it, so a lab that ticks only Stability and LabDrive (or nothing) used to leave its
+    teams with no application to sign in to: every member's next sign-in stopped at a raw 403 "not switched on". It
+    stays in the list whenever the team's own list has it, or the team has no list of its own (every app)."""
     if lab is None:
         return own
+    from ..people.labportal import HOST_APP
+    keep = [canon(a) for a in lab]
     if own is None:
-        return list(lab)
-    return [a for a in own if a in lab]
+        return ([HOST_APP] if HOST_APP not in keep else []) + list(keep)
+    return [a for a in own if a in keep or a == HOST_APP]
 
 
 def team_apps(tx, team_id):
