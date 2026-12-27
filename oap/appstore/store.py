@@ -100,6 +100,12 @@ def _lab_member(tx, lab_id, user_id):
     return LP.is_staff(tx, lab_id, user_id)
 
 
+def _lab_manager(tx, lab_id, user_id):
+    """The lab's owner or one of its administrators: what write=admin means for a lab-scope collection (6.2r0 B-04)."""
+    return bool(tx.val("SELECT 1 FROM oap.labs WHERE id = :l AND owner_id = :u UNION ALL "
+                       "SELECT 1 FROM oap.lab_admins WHERE lab_id = :l AND user_id = :u LIMIT 1", l=lab_id, u=user_id))
+
+
 class Place:
     """Where a request reaches: the app, collection, its declaration, and the team or lab."""
 
@@ -137,8 +143,19 @@ def place(tx, p, app, collection, q, what):
     alone = bool(limit) and not p.acting                          # an application's key naming nobody
     if decl["scope"] == "lab":
         lab = _int(q.get("lab"), "lab")
-        if not alone and not _lab_member(tx, lab, p.user_id):
-            raise errors.not_found("No such app collection")
+        if alone:
+            # 6.2r0 B-04: as for a team, an application's key naming nobody reaches only a lab that holds its own team,
+            # unless it was approved to act for the whole site
+            if limit.get("act_for_scope") != "site" and not tx.val(
+                    "SELECT 1 FROM oap.lab_teams WHERE lab_id = :l AND team_id = :t", l=lab, t=p.team_id):
+                raise errors.not_found("No such app collection")
+            if tx.val("SELECT 1 FROM oap.labs WHERE id = :l", l=lab) is None:
+                raise errors.not_found("No such app collection")
+        else:
+            if not _lab_member(tx, lab, p.user_id):
+                raise errors.not_found("No such app collection")
+            if what == "write" and decl["write"] == "admin" and not _lab_manager(tx, lab, p.user_id):
+                raise errors.forbidden("Only the lab's owner or a lab administrator may change these records.")   # 6.2r0 B-04
         pl = Place(app, collection, decl, lab_id=lab)
         tx.run("SELECT set_config('oap.store_team', '0', true), set_config('oap.store_labs', :l, true)", l=str(lab))
         return pl

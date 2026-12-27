@@ -241,6 +241,44 @@ def test_a3_a_lab_scoped_record_is_seen_by_that_labs_staff_only(client, pool, wo
     assert client.get(url(coll="notes"), params={"lab": lab2}, headers=world.h("bea")).json()["records"] == []
 
 
+
+def test_a3_lab_scope_a_team_bound_app_key_reaches_only_its_own_teams_lab_and_admin_writes_need_a_lab_manager_6_2r0_B04(
+        client, cfg, pool, world, monkeypatch):
+    """6.2r0 B-04: for a lab-scope collection an application's key naming nobody reached any lab by number, while for a team
+    it reaches only its own team unless approved for the site; and write=admin was not enforced for a lab. Now a team-bound
+    key reaches only a lab that holds its team, and a write=admin collection is changed only by the lab's owner or a lab
+    administrator (plain LabPortal staff read it)."""
+    app = "test-labkey"
+    key = _key(cfg, pool, world, app, [S.permission("notes", "read"), S.permission("notes", "write")], scope="team")
+    with pool.tx() as tx:
+        mine = tx.val("INSERT INTO oap.labs (owner_id, name, web_name) VALUES (:u, 'B04 Mine', 'b04-mine') RETURNING id",
+                      u=world.users["admin"])
+        tx.run("INSERT INTO oap.lab_teams (lab_id, team_id) VALUES (:l, :t)", l=mine, t=world.teams["C"])
+        theirs = tx.val("INSERT INTO oap.labs (owner_id, name, web_name) VALUES (:u, 'B04 Theirs', 'b04-theirs') RETURNING id",
+                        u=world.users["bea"])
+        tx.run("INSERT INTO oap.lab_staff (lab_id, user_id) VALUES (:l, :u)", l=mine, u=world.users["alice"])
+    real = S.declared
+
+    def lab_scoped(tx, a, collection):
+        d = real(tx, a, collection)
+        return dict(d, scope="lab") if collection == "notes" else d
+    monkeypatch.setattr(S, "declared", lab_scoped)
+    u = (BASE % (app, "notes")) + "/records"
+    assert client.get(u, params={"lab": mine}, headers=H(key)).status_code == 200
+    assert client.get(u, params={"lab": theirs}, headers=H(key)).status_code == 404
+    assert client.post(u, params={"lab": theirs}, json={"content": {"x": 1}}, headers=H(key)).status_code == 404
+
+    def admin_writes(tx, a, collection):
+        d = lab_scoped(tx, a, collection)
+        return dict(d, write="admin") if collection == "notes" else d
+    monkeypatch.setattr(S, "declared", admin_writes)
+    u = url(coll="notes")
+    r = client.post(u, params={"lab": mine}, json={"content": {"x": 2}}, headers=world.h("alice"))
+    assert r.status_code == 403, r.text                                            # staff, not owner or lab administrator
+    assert client.get(u, params={"lab": mine}, headers=world.h("alice")).status_code == 200   # staff still read
+    r = client.post(u, params={"lab": mine}, json={"content": {"x": 3}}, headers=world.h("admin"))
+    assert r.status_code == 201, r.text                                            # the lab's owner
+
 # ---------------------------------------------------------------------------------------------------------------- A4
 def test_a4_every_read_leaves_one_access_entry_naming_the_records_and_no_content(client, pool, world):
     a = world.teams["A"]
