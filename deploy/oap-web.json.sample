@@ -1,0 +1,19 @@
+{
+  "apps_domain": "apps.example.com",
+  "host_prefix": "",
+  "platform_host": "platform.example.com",
+  "reserved_hosts": [
+    "platform.example.com"
+  ],
+  "certificate": "/etc/ssl/oap/web.crt",
+  "certificate_key": "/etc/ssl/oap/web.key",
+  "own_host_application": {
+    "app": "lablynx-one",
+    "server_path": "/eln-ai/",
+    "platform_port": 8710
+  },
+  "own_publishers": [],
+  "publishers_file": "/etc/oap-host/publishers.json",
+  "platform_env": "/etc/oap/oap.env",
+  "sites": {}
+}

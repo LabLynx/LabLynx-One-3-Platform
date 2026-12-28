@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 LabLynx, Inc.
+# STAGED FOR DEV/OPS. Install as /etc/systemd/system/oap-app-step@.service, root:root, 0644, with
+# oap-app-step.py at /usr/local/lib/oap/oap-app-step.py, root:root, 0755.
+# An application's root step. LabLynx OAP Host may start it (50-oap-host.rules) and has no root itself. %I is what to
+# do, and the script holds every part of it to a strict shape before it acts: see the script's own description.
+[Unit]
+Description=LabLynx OAP application step %I
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/oap/oap-app-step.py %I
+UMask=0022
+NoNewPrivileges=true
+PrivateTmp=true
+# No PrivateNetwork: a unit's reach is a set in the server's own port limit (oap-apps.nft), and a private network
+# has an empty limit of its own, so the step's nft refused every unit's reach on the demo server (task 751,
+# 2026-11-07). The step still opens no network connection: no IP traffic at all, and only local and netlink sockets.
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+ProtectHome=true
+# No ProtectSystem: making an account writes the account files in /etc, and an instance's drop-ins go in
+# /etc/systemd/system. What it writes is held to the script's own shapes instead.

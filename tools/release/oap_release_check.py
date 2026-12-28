@@ -302,6 +302,14 @@ def host_api_refusals(repo=None):
     return ["#111 R71: " + r for r in HA.refusals(repo or HOST_REPO)]
 
 
+def deploy_file_refusals(tree=None):
+    """#142 line 8.6f: every deploy file the Host's code, the permission rules and the unit files name is in the release
+    (deploy_files_check.py). 3.0.3-rc3 shipped without oap-app-step@.service, which its own Host starts."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import deploy_files_check as DF
+    return ["8.6f: " + r for r in DF.refusals(tree or REPO)]
+
+
 def _load(path):
     with open(path, encoding="utf-8") as fh:
         return json.load(fh)
@@ -333,6 +341,7 @@ def check(version, run_files, cases_path, result_path, evidence_path, map_path=M
         refusals += promise_refusals()
     refusals += setting_refusals([os.path.join(REPO, "deploy"), os.path.join(REPO, "build")] + list(scan or []))
     refusals += host_api_refusals()
+    refusals += deploy_file_refusals()
     return refusals
 
 

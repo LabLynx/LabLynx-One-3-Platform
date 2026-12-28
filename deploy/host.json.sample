@@ -1,0 +1,146 @@
+{
+  "driver": "service",
+  "api_base": "http://127.0.0.1:8710/api/v2",
+  "app_api_base": "http://127.0.0.1:8710/api/v2",
+  "public_base": "https://platform.example.com",
+  "platform_health": "http://127.0.0.1:8710/readyz",
+  "key_file": "etc/oap-host/host.key",
+  "publishers_file": "etc/oap-host/publishers.json",
+  "web_settings": "usr/local/lib/oap/oap-web.json",
+  "platform_step_dir": "var/lib/oap-host/platform-step",
+  "validated": false,
+  "poll_seconds": 30,
+  "long_poll_seconds": 25,
+  "relay_port": 8719,
+  "relay_list": "etc/oap-relay/relay.json",
+  "runtimes": {
+    "python": {
+      "version": "3.14.4"
+    },
+    "node": {
+      "version": "22.22.1"
+    }
+  },
+  "limits": {
+    "memory_mb": 2048,
+    "tasks": 512,
+    "units_memory_mb": 4096
+  },
+  "commands": {
+    "service": [
+      "/usr/bin/systemctl",
+      "--no-ask-password"
+    ],
+    "web_reload": [
+      "/usr/bin/systemctl",
+      "--no-ask-password",
+      "start",
+      "oap-web-apply.service"
+    ],
+    "web_status": [
+      "/usr/bin/systemctl",
+      "--no-ask-password",
+      "show",
+      "--property=ExecMainStatus",
+      "--value",
+      "oap-web-apply.service"
+    ],
+    "health": [
+      "/usr/bin/env",
+      "PYTHONPATH=/opt/lablynx/oap-host-current/server",
+      "/opt/lablynx/oap-host-env/bin/python",
+      "-m",
+      "oap_host.commands",
+      "health"
+    ],
+    "unit_alive": [
+      "/usr/bin/env",
+      "PYTHONPATH=/opt/lablynx/oap-host-current/server",
+      "/opt/lablynx/oap-host-env/bin/python",
+      "-m",
+      "oap_host.commands",
+      "unit_alive"
+    ],
+    "app_limits": [
+      "/usr/bin/env",
+      "PYTHONPATH=/opt/lablynx/oap-host-current/server",
+      "/opt/lablynx/oap-host-env/bin/python",
+      "-m",
+      "oap_host.commands",
+      "app_step",
+      "limits"
+    ],
+    "app_account": [
+      "/usr/bin/env",
+      "PYTHONPATH=/opt/lablynx/oap-host-current/server",
+      "/opt/lablynx/oap-host-env/bin/python",
+      "-m",
+      "oap_host.commands",
+      "app_step",
+      "account"
+    ],
+    "data_backup": [
+      "/usr/bin/env",
+      "PYTHONPATH=/opt/lablynx/oap-host-current/server",
+      "/opt/lablynx/oap-host-env/bin/python",
+      "-m",
+      "oap_host.commands",
+      "app_step",
+      "backup"
+    ],
+    "data_restore": [
+      "/usr/bin/env",
+      "PYTHONPATH=/opt/lablynx/oap-host-current/server",
+      "/opt/lablynx/oap-host-env/bin/python",
+      "-m",
+      "oap_host.commands",
+      "app_step",
+      "restore"
+    ],
+    "unit_account": [
+      "/usr/bin/env",
+      "PYTHONPATH=/opt/lablynx/oap-host-current/server",
+      "/opt/lablynx/oap-host-env/bin/python",
+      "-m",
+      "oap_host.commands",
+      "app_step",
+      "unit_account"
+    ],
+    "unit_limits": [
+      "/usr/bin/env",
+      "PYTHONPATH=/opt/lablynx/oap-host-current/server",
+      "/opt/lablynx/oap-host-env/bin/python",
+      "-m",
+      "oap_host.commands",
+      "app_step",
+      "unit_limits"
+    ],
+    "unit_backup": [
+      "/usr/bin/env",
+      "PYTHONPATH=/opt/lablynx/oap-host-current/server",
+      "/opt/lablynx/oap-host-env/bin/python",
+      "-m",
+      "oap_host.commands",
+      "app_step",
+      "unit_backup"
+    ],
+    "unit_restore": [
+      "/usr/bin/env",
+      "PYTHONPATH=/opt/lablynx/oap-host-current/server",
+      "/opt/lablynx/oap-host-env/bin/python",
+      "-m",
+      "oap_host.commands",
+      "app_step",
+      "unit_restore"
+    ],
+    "unit_reach": [
+      "/usr/bin/env",
+      "PYTHONPATH=/opt/lablynx/oap-host-current/server",
+      "/opt/lablynx/oap-host-env/bin/python",
+      "-m",
+      "oap_host.commands",
+      "app_step",
+      "unit_reach"
+    ]
+  }
+}
