@@ -182,7 +182,7 @@ def verify_whole(pool, settings, p, q):
     from_id = _int(q["from"], "from") if q.get("from") else None
     to_id = _int(q["to"], "to") if q.get("to") else None
     try:
-        place = outside.open_place(settings)
+        place = outside.open_place(settings, read_only=True)   # the api holds the read key only (D.6116)
     except ValueError:
         place = None                    # a place that can't be opened is the same as none: INCOMPLETE, never PASS
     return compare.whole(pool, place, from_id=from_id, to_id=to_id)

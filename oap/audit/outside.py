@@ -507,15 +507,28 @@ def base_of(s):
     return "%s%s/" % (s.prefix, s.identity)
 
 
-def open_place(cfg):
+def open_place(cfg, read_only=False):
     """The installation's place, or None when no outside copy is set up. A Place put on the settings object by the
-    process that made it (a test's stand-in) is used as it is."""
+    process that made it (a test's stand-in) is used as it is.
+
+    read_only=True opens the verification side only and never reads the add key (#142 line 8.9a, D.6116): the api
+    holds the read key alone (R87 (4), (5): the add key is the worker's), so its audit verification (X-03) must not
+    need the add key's file. The place it gives has no adder and no add probe."""
     given = getattr(cfg, "audit_copy_place", None)
     if given is not None:
         return given
     s = settings_from(cfg)
     if s is None:
         return None
+    if read_only:
+        if isinstance(s, ServiceSettings):
+            verifier = ServiceVerifier(ServiceLink(s.service, read_service_key(s.verify_key_file)), s.identity)
+            return Place(identity=s.identity, adder=None, verifier=verifier,
+                         where="%s (%s)" % (s.service.rstrip("/"), s.identity))
+        base = base_of(s)
+        verifier = Verifier(_Link(s.endpoint, s.bucket, s.region, base, *read_key(s.verify_key_file)))
+        return Place(identity=s.identity, adder=None, verifier=verifier,
+                     where="%s/%s/%s" % (s.endpoint, s.bucket, base))
     if isinstance(s, ServiceSettings):
         add_key, read_key_ = read_service_key(s.add_key_file), read_service_key(s.verify_key_file)
         if add_key == read_key_:

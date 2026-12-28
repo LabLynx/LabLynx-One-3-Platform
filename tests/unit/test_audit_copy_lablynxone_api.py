@@ -331,3 +331,45 @@ def test_tampering_behind_the_service_is_found(fresh, svc, tamper):
         v["lock_mode"], v["retain_until"] = "GOVERNANCE", dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=1)
     ans = compare.whole(fresh, p)
     assert ans["result"] == "FAIL" and ans["ok"] is False, ans
+
+
+# ------------------------------------------------------------- #142 line 8.9a (D.6116): the api holds the read key only
+def test_the_api_opens_the_read_side_without_the_add_keys_file(tmp_path):
+    """The release stack mounts the add key on the worker only (R87 (4)); the api has the read key alone, though both
+    read the same oap.env naming both files. The read-only open never reads the add key's file; the full open (the
+    worker's) still needs it."""
+    cfg = _cfg(tmp_path, OAP_AUDIT_COPY_ADD_KEY_FILE=str(tmp_path / "not-mounted-here"))
+    place = O.open_place(cfg, read_only=True)
+    assert place.adder is None and place.add_probe is None and isinstance(place.verifier, O.ServiceVerifier)
+    assert place.identity == IDENTITY
+    assert place.where == "https://lablynxone-api.example.org/v1/audit-copy (%s)" % IDENTITY
+    with pytest.raises(ValueError, match="cannot be read"):
+        O.open_place(cfg)
+
+
+def test_the_read_side_alone_verifies_the_copy(fresh, svc):
+    """compare.whole needs only the read side: a place with no adder gives the same PASS, and still finds tampering."""
+    _copied(fresh, svc)
+    ro = O.Place(identity=IDENTITY, adder=None,
+                 verifier=O.ServiceVerifier(O.ServiceLink(svc.url, svc.key_of("read"), _plain_http_for_tests=True),
+                                            IDENTITY))
+    assert compare.whole(fresh, ro)["result"] == "PASS"
+    folder = svc.folders[IDENTITY]
+    newest = sorted(n for n in folder if n.startswith("checkpoint/"))[-1]
+    folder[newest][-1]["data"] = folder[newest][-1]["data"].replace(b'"passed":true', b'"passed":false')
+    assert compare.whole(fresh, ro)["result"] == "FAIL"
+
+
+def test_the_api_verification_route_opens_read_only(monkeypatch):
+    """X-03 (oap/audit/read.py verify_whole) asks for the read side only, so the api never needs the add key."""
+    from oap.audit import read as R
+    seen = {}
+
+    def fake_open(settings, read_only=False):
+        seen["read_only"] = read_only
+        return None
+    monkeypatch.setattr(O, "open_place", fake_open)
+    monkeypatch.setattr(compare, "whole", lambda pool, place, **kw: {"place": place})
+    p = type("P", (), {"is_sysadmin": True})()
+    assert R.verify_whole(None, object(), p, {}) == {"place": None}
+    assert seen == {"read_only": True}
