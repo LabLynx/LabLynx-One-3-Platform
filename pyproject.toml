@@ -18,7 +18,7 @@ dependencies = [
   "pydantic==2.14.1",
   "pg8000==1.31.6",
   "nh3==0.3.7",
-  "pypdf==6.21.4",
+  "pypdf==7.2.0",
 ]
 
 [project.optional-dependencies]

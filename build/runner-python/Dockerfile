@@ -20,6 +20,8 @@
 # every pending Debian update installed first (the May base carried 3 critical and 61 high pairs with a published fix:
 # perl-base, util-linux, OpenSSL, zlib...). The build is refused if any update is still pending afterwards; the package
 # tools are removed only after that. scripts/secreport125/imagemodel.py shows what is left of the base's findings: none with a fix.
+# #142 line 8.4c (rc4): the build is also refused without Debian's fixed shadow (passwd, login.defs 1:4.17.5-0+deb13u1,
+# CVE-2026-150246); rc3's runners were reused from a build made before that fix.
 FROM python:3.14.10-slim-trixie@sha256:22eafb370920ad8b429e0aec3fff433e0669968519f5d60469d83729c138b28b
 
 RUN apt-get update \
@@ -27,6 +29,8 @@ RUN apt-get update \
  && ! apt-get -s upgrade | grep -q '^Inst ' \
  && rm -rf /var/lib/apt/lists/* \
  && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' perl-base)" ge "5.40.1-6+deb13u1" \
+ && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' passwd)" ge "1:4.17.5-0+deb13u1" \
+ && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' login.defs)" ge "1:4.17.5-0+deb13u1" \
  && groupadd --system --gid 10001 app \
  && useradd --system --uid 10001 --gid 10001 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin app \
  && install -d -m 0755 /opt/lablynx/app /usr/local/lib/lablynx-runner \
