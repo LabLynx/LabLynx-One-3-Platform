@@ -22,6 +22,7 @@ from ...audit import writer as audit
 from ...auth import principal as principal_mod
 from ...auth import handoff, saml, sessions, signup
 from .. import old_names, sso
+from ...packages import openable
 from ...people import freelimits
 from ...people import labs as labs_mod
 from ...people import labportal as labportal_mod
@@ -376,6 +377,9 @@ def _session_answer(tx, request, p, cookie):
             "read_only": 1 if ro else 0, "can_write": 1 if (p.can_write and (not ro or p.write_exempt)) else 0,
             # #152 R3: the apps the current team may use, or null for every app the site offers
             "apps": signup.team_apps(tx, p.team_id),
+            # #64 LVF6m: the installed applications the current team may open, each with its brand and its own address; the
+            # product's team menu draws the ones the team has switched on (as it draws LabPortal from the labportal part)
+            "applications": openable.for_team(tx, request.app.state.settings, p.team_id),
             # #152 R8, R9, R18: the current team's storage limit and use, and its AI (off on a Free team)
             "limits": freelimits.limits(tx, p.team_id)}
 
