@@ -96,8 +96,11 @@ def test_two_fresh_people_get_two_teams_each_owner_with_only_the_free_app(app, i
         assert team not in free_site.teams.values()                 # not the fixed team, nor any team that existed
         s = b.get("/api/v2/oap/session").json()
         assert s["team"] == team and s["apps"] == [FREE_APP] and s["teams"][0]["is_admin"] == 1
-        assert b.get("/api/v2/oap/team-apps").json() == {"teams": {str(team): [FREE_APP]}, "ai": {str(team): "off"},
-                                                              "plans": {str(team): b.get("/api/v2/oap/team-apps").json()["plans"][str(team)]}}  # own team only
+        ta = b.get("/api/v2/oap/team-apps").json()
+        assert ta == {"teams": {str(team): [FREE_APP]}, "ai": {str(team): "off"},
+                      "plans": {str(team): ta["plans"][str(team)]},
+                      "installed": ta["installed"]}  # own team only; "installed" names the installation's apps (LVF6m)
+        assert isinstance(ta["installed"], list)
         with pool.tx(readonly=True) as tx:
             assert signup.team_apps(tx, team) == [FREE_APP]
             cats = [r["category"] for r in tx.all("SELECT category FROM oap.audit_events WHERE team_id = :t "
