@@ -3796,7 +3796,7 @@
   "method": "GET",
   "path": "/api/v2/oap/team-apps",
   "summary": "The app list of each team that has one, and each Free team's AI setting",
-  "who": "a site administrator or site-scope key reads every list; anyone else only their own teams'",
+  "who": "a site administrator or site-scope key reads every list; anyone else only their own teams'; an application acting for a person with api:site.read reads that person's own teams' lists (a team-scope key only its team's)",
   "lock": "open",
   "access": "none",
   "audited": [

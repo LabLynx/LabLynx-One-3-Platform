@@ -3998,7 +3998,7 @@
   "body": "",
   "response": "{teams: {team id: [apps]}, ai: {team id: 'off'|'on'}}",
   "codes": "200,401",
-  "perm": "a site administrator or site-scope key reads every list; anyone else only their own teams'",
+  "perm": "a site administrator or site-scope key reads every list; anyone else only their own teams'; an application acting for a person with api:site.read reads that person's own teams' lists (a team-scope key only its team's)",
   "probes": [],
   "caps": []
  },

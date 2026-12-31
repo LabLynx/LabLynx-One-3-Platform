@@ -128,6 +128,8 @@ def acting_permission_for(method, path, reading=False):
         return "api:%s.write" % kind if kind else None
     if parts[0] == "oap" and len(parts) == 4 and parts[1] == "teams" and parts[3] == "member-names":
         return "api:users.read"          # a team's member names: people's names, so the people read permission
+    if parts[0] == "oap" and parts[1:] == ["team-apps"]:
+        return "api:site.read"           # #64 LVF6t: the app lists of the person's own teams: site settings, as /info is
     if parts[0] == "oap" and parts[1:] == ["request_actions"]:
         return REQUESTS                  # signing requests: the read permission of the kind it asks about
     if parts[0] == "oap":

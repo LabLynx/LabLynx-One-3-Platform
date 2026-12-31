@@ -15,7 +15,7 @@ from . import old_names
 from .. import errors, logs, ratelimit, writelock
 from ..audit import access
 from ..audit import writer as audit
-from ..auth import address, apikeys, handoff, principal as principal_mod, sessions
+from ..auth import address, apikeys, handoff, principal as principal_mod, sessions, signup
 from ..packages import limits, tickets
 
 WRITE_METHODS = {"POST", "PATCH", "PUT", "DELETE"}
@@ -434,8 +434,15 @@ def _acting(request, p):
     have = limits.enforce_acting(request, request.app.state.pool, p.limit, reading)
     with request.app.state.pool.tx(readonly=True) as tx:
         acting = apikeys.acting_as(tx, p, person, team)
+        # #64 LVF6t: the team's app list is the switch that lets an application into a team (#152 R3). A session's team reach
+        # is fixed when it opens (tickets.open_session), so a team taken off the list later is refused here, on every
+        # request, as a closed route: the application reaches nobody in that team from the moment the list changes.
+        app = p.limit.get("app") if isinstance(p.limit, dict) else None
+        listed = app is None or signup.may_use(tx, team, app)
     if acting is None:              # a session is open only while its person may be named, so with one this is a closed route
         raise _closed() if session else errors.forbidden("That person cannot be acted for.")
+    if not listed:
+        raise _closed()
     wait = request.app.state.limiter.check(ratelimit.caller_id(request, sessions.cookie_name(request.app.state.settings)) + ":person:%d" % acting.user_id)
     request.state.rate_counted = True
     if wait is not None:

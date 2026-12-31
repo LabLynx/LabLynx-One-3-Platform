@@ -435,8 +435,11 @@ def notices_seen(c: Ctx = Depends(ctx), body: Any = Body(None)):
     with c.pool.tx() as tx:
         return {"marked": standing.notices_seen(tx, c.principal.user_id, ids)}
 @router.get("/team-apps", summary="The app list of each team that has one (#152 R3); a team with none may use every app")
+@acts_for
 def team_apps_read(c: Ctx = Depends(ctx)):
-    """A site administrator or a site-scope key reads every list; anyone else only the lists of their own teams."""
+    """A site administrator or a site-scope key reads every list; anyone else only the lists of their own teams. #64 LVF6t:
+    open to an application acting for a person (api:site.read), who reads only their own teams' lists (a team-scope key only
+    its team's), so a product's front can refuse another application to a team whose list leaves it out."""
     p = c.principal
     with c.pool.tx(readonly=True) as tx:
         got = signup.all_team_apps(tx)
@@ -448,8 +451,9 @@ def team_apps_read(c: Ctx = Depends(ctx)):
         ai = {t: a for t, a in ai.items() if t in p.member_teams}
     # "ai": each team whose AI is set by its edition (#152 R9: off on a Free team); a team not named follows the site
     # "plans": each Free team's plan name and storage limit and use (D.5773); an Enterprise team is not named
-    return {"teams": {str(t): a for t, a in sorted(got.items())}, "ai": {str(t): a for t, a in sorted(ai.items())},
-            "plans": {str(t): a for t, a in sorted(plans.items())}}
+    c.request.state.read_team = p.team_id        # an acting read's row names the team it was made in
+    return c.counted({"teams": {str(t): a for t, a in sorted(got.items())}, "ai": {str(t): a for t, a in sorted(ai.items())},
+                      "plans": {str(t): a for t, a in sorted(plans.items())}}, len(got))
 
 
 @router.patch("/session", summary="Switch the session's current team")
