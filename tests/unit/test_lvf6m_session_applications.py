@@ -81,3 +81,37 @@ def test_without_an_address_nothing_is_listed(client, world, cfg, host):
         assert "lvf6m-nowhere" not in listed(client, world)
     finally:
         cfg.web_settings_file = keep
+
+
+# #64 LVF6m review (12-30): the team's app list is the one switch for an application installed through the Platform, so a
+# product's administration must know which applications those are, whatever any team's list says. GET /api/v2/oap/team-apps
+# names them ("installed"): every application the Host reports running, including one a team's list leaves out; never one only
+# asked for, nor one removed.
+TEAM_APPS = "/api/v2/oap/team-apps"
+
+
+def installed(client, world, who="sys"):
+    r = client.get(TEAM_APPS, headers=world.h(who))
+    assert r.status_code == 200, r.text
+    got = r.json()
+    assert isinstance(got.get("installed"), list), got
+    return got["installed"]
+
+
+def test_team_apps_names_every_installed_application_whatever_a_team_list_says(client, world, pool, web, host):
+    pkg = uploaded(client, world, "lvf6m-inst", "1.0.0")
+    assert approve(client, world, pkg).status_code == 200 and want(client, world, "lvf6m-inst", pkg).status_code == 200
+    assert "lvf6m-inst" not in installed(client, world)             # asked for and approved, not yet running
+    assert report(client, host, "lvf6m-inst", pkg).status_code in (200, 201)
+    assert "lvf6m-inst" in installed(client, world)
+    with pool.tx() as tx:
+        tx.run("INSERT INTO oap.site_config (name, value) VALUES (:n, 'lvf6m-other')", n="team_apps_%d" % world.teams["B"])
+    try:
+        assert "lvf6m-inst" not in listed(client, world, "bea")       # the team's list leaves it out: not offered to the team
+        assert "lvf6m-inst" in installed(client, world)              # and still named as installed, for administration
+        assert "lvf6m-inst" in installed(client, world, "bea")       # a member reads the names too (names only, no secret)
+    finally:
+        with pool.tx() as tx:
+            tx.run("DELETE FROM oap.site_config WHERE name = :n", n="team_apps_%d" % world.teams["B"])
+    assert report(client, host, "lvf6m-inst", pkg, action="remove").status_code in (200, 201)
+    assert "lvf6m-inst" not in installed(client, world)

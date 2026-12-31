@@ -446,6 +446,9 @@ def team_apps_read(c: Ctx = Depends(ctx)):
         ai = freelimits.all_team_ai(tx)
         mine = None if (p.is_sysadmin or p.site_scope) else set(p.member_teams)
         plans = freelimits.all_plans(tx, mine)
+        # "installed" (#64 LVF6m review): the applications installed through the Platform, by name; for each of these a
+        # product's administration shows and sets the team's list, the one switch that lets a team use it (names only)
+        installed = openable.installed(tx)
     if not (p.is_sysadmin or p.site_scope):
         got = {t: a for t, a in got.items() if t in p.member_teams}
         ai = {t: a for t, a in ai.items() if t in p.member_teams}
@@ -453,7 +456,7 @@ def team_apps_read(c: Ctx = Depends(ctx)):
     # "plans": each Free team's plan name and storage limit and use (D.5773); an Enterprise team is not named
     c.request.state.read_team = p.team_id        # an acting read's row names the team it was made in
     return c.counted({"teams": {str(t): a for t, a in sorted(got.items())}, "ai": {str(t): a for t, a in sorted(ai.items())},
-                      "plans": {str(t): a for t, a in sorted(plans.items())}}, len(got))
+                      "plans": {str(t): a for t, a in sorted(plans.items())}, "installed": installed}, len(got))
 
 
 @router.patch("/session", summary="Switch the session's current team")

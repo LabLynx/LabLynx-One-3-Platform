@@ -3804,7 +3804,7 @@
   ],
   "params": "",
   "body": "",
-  "response": "{teams: {team id: [apps]}, ai: {team id: 'off'|'on'}}",
+  "response": "{teams: {team id: [apps]}, ai: {team id: 'off'|'on'}, plans: {team id: {plan, storage}}, installed: [app]}",
   "codes": "200,401"
  },
  {

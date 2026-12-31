@@ -19,10 +19,9 @@ from . import record
 from . import tickets as T
 
 
-def for_team(tx, cfg, team_id):
-    """[{app, brand, version, address}] of every installed application the team may open, in name order. [] without a team."""
-    if team_id is None:
-        return []
+def _running(tx):
+    """[(app, manifest, running version)] of every application package wanted for install that the Host reports running,
+    in name order."""
     rows = tx.all("SELECT w.app, p.manifest FROM oap.wanted w JOIN oap.packages p ON p.id = w.package_id "
                   "WHERE w.action = 'install' AND w.app <> :p ORDER BY w.app", p=M.PLATFORM)
     out = []
@@ -31,7 +30,26 @@ def for_team(tx, cfg, team_id):
         if not isinstance(man, dict) or man.get("kind") != "application":
             continue
         version = record.running_version(tx, app)
-        if version is None or not signup.may_use(tx, team_id, app):
+        if version is not None:
+            out.append((app, man, version))
+    return out
+
+
+def installed(tx):
+    """#64 LVF6m (review 12-30): the names of every application installed through the Platform (uploaded, approved, and
+    reported running by the Host), whatever any team's list says, in name order. A product's administration screens read
+    them (GET /api/v2/oap/team-apps "installed") so that, for each of these, they show and change the team's app list, the one
+    switch that lets a team use an application installed this way, and never a switch of their own."""
+    return [app for app, _man, _version in _running(tx)]
+
+
+def for_team(tx, cfg, team_id):
+    """[{app, brand, version, address}] of every installed application the team may open, in name order. [] without a team."""
+    if team_id is None:
+        return []
+    out = []
+    for app, man, version in _running(tx):
+        if not signup.may_use(tx, team_id, app):
             continue
         host = T.app_address(cfg, app)
         if not host:

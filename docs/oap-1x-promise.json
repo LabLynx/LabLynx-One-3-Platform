@@ -2864,7 +2864,7 @@
    "params": "",
    "path": "/api/v2/oap/team-apps",
    "reason": null,
-   "response": "{teams: {team id: [apps]}, ai: {team id: 'off'|'on'}}"
+   "response": "{teams: {team id: [apps]}, ai: {team id: 'off'|'on'}, plans: {team id: {plan, storage}}, installed: [app]}"
   },
   {
    "body": "emails (a list or text of addresses)",
