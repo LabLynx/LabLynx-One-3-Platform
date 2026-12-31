@@ -189,7 +189,7 @@ def all_team_apps(tx):
     out = {}
     for r in tx.all("SELECT name, value FROM oap.site_config WHERE name LIKE 'team\\_apps\\_%' AND NOT is_secret"):
         tail = r["name"][len(APPS_PREFIX):]
-        if tail.isdigit():
+        if tail.isdigit() and r["value"] is not None:      # null: the list was removed (PATCH /config null), every app (LVF6m)
             out[int(tail)] = _split(r["value"])
     for r in tx.all("SELECT lt.team_id, l.apps FROM oap.lab_teams lt JOIN oap.labs l ON l.id = lt.lab_id "
                     "WHERE l.apps IS NOT NULL"):

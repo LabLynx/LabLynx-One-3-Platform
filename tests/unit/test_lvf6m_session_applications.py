@@ -115,3 +115,23 @@ def test_team_apps_names_every_installed_application_whatever_a_team_list_says(c
             tx.run("DELETE FROM oap.site_config WHERE name = :n", n="team_apps_%d" % world.teams["B"])
     assert report(client, host, "lvf6m-inst", pkg, action="remove").status_code in (200, 201)
     assert "lvf6m-inst" not in installed(client, world)
+
+
+def test_a_list_removed_with_null_gives_the_team_every_app_in_every_answer(client, world, pool, web, host):
+    """#64 LVF6m review, rc11 walk on lablynxone-test: PATCH /config {team_apps_<team>: null} is the documented way to remove a
+    team's list ("which gives the team every app"). It left a row whose value is null, which the team app list answer read
+    as an EMPTY list (the team has no app), while the session's `applications` read it as no list (every app)."""
+    pkg = ready(client, world, "lvf6m-null")
+    assert report(client, host, "lvf6m-null", pkg).status_code in (200, 201)
+    name, team = "team_apps_%d" % world.teams["B"], str(world.teams["B"])
+    try:
+        assert client.patch("/api/v2/config", json={name: "lvf6m-other"}, headers=world.h("sys")).status_code == 200
+        assert client.get("/api/v2/oap/team-apps", headers=world.h("sys")).json()["teams"].get(team) == ["lvf6m-other"]
+        assert "lvf6m-null" not in listed(client, world, "bea")
+        assert client.patch("/api/v2/config", json={name: None}, headers=world.h("sys")).status_code == 200
+        assert team not in client.get("/api/v2/oap/team-apps", headers=world.h("sys")).json()["teams"]   # no list: every app
+        assert "lvf6m-null" in listed(client, world, "bea")                                             # and the session agrees
+    finally:
+        with pool.tx() as tx:
+            tx.run("DELETE FROM oap.site_config WHERE name = :n", n=name)
+        report(client, host, "lvf6m-null", pkg, action="remove")
