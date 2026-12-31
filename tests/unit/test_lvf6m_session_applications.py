@@ -55,7 +55,7 @@ def test_a_team_whose_app_list_leaves_it_out_is_not_offered_it(client, world, po
     assert report(client, host, "lvf6m-listed", pkg).status_code in (200, 201)
     assert "lvf6m-listed" in listed(client, world, "bea")
     with pool.tx() as tx:
-        tx.run("INSERT INTO oap.site_config (name, value) VALUES (:n, 'notebook')", n="team_apps_%d" % world.teams["B"])
+        tx.run("INSERT INTO oap.site_config (name, value) VALUES (:n, 'lvf6m-other')", n="team_apps_%d" % world.teams["B"])
     try:
         assert "lvf6m-listed" not in listed(client, world, "bea")
         assert "lvf6m-listed" in listed(client, world, "alice")      # another team is not changed
